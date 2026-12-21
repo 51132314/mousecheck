@@ -55,7 +55,7 @@ partial class Tiny : Window {
     string SourceName(string sid){
         string src;
         if(sid=="")return "手动添加";
-        if(!platforms.TryGetValue(sid,out src))src=sid.StartsWith("google/")?"Antigravity":"Codex";
+        if(!platforms.TryGetValue(sid,out src))src=BridgeSource(sid);
         string[] meta;
         if(names.TryGetValue(sid,out meta))return src+" · "+meta[0]+(meta[2]=="shared"?" · "+sid.Substring(sid.Length-5):"");
         string label;
@@ -405,7 +405,7 @@ partial class Tiny : Window {
             Sep(rows);
             var empty=T("＋  记一件事",14,sage);empty.HorizontalAlignment=HorizontalAlignment.Center;
             if(!test&&!isolated&&!trial&&!demo&&all.Count==0&&recentSession==""){
-                var guide=T("从「管理」接入项目或查看演示",12,muted);
+                var guide=Btn(T("接入编程工具  ›",13,sage),"接入编程工具",BridgeWindow,"#F1F3EA");guide.Height=34;guide.Padding=new Thickness(9,2,9,2);
                 guide.HorizontalAlignment=HorizontalAlignment.Center;guide.Margin=new Thickness(4,12,4,0);rows.Children.Add(guide);
             }
             var start=Btn(empty,"添加待办",()=>Begin(null));start.Height=49;rows.Children.Add(start);
@@ -459,7 +459,8 @@ partial class Tiny : Window {
     readonly Dictionary<string,Action<string>> replies=new Dictionary<string,Action<string>>();
     readonly HashSet<string> watching=new HashSet<string>();
     readonly HashSet<string> returned=new HashSet<string>();
-    static void Output(string s){
+    static bool bridgeSent=false;
+    static void Output(string s){bridgeSent=true;
         var bytes=new System.Text.UTF8Encoding(false).GetBytes(s+"\n");
         var stream=Console.OpenStandardOutput();stream.Write(bytes,0,bytes.Length);stream.Flush();
     }
@@ -470,9 +471,10 @@ partial class Tiny : Window {
             if(src.Length>2000000)return 0;
             var js=new System.Web.Script.Serialization.JavaScriptSerializer();
             var obj=js.Deserialize<Dictionary<string,object>>(src);
+            if(bridge!=""&&!ConvertEvent(obj,bridge,forcedEvent))return 0;
             if(google&&!GoogleEvent(obj))return 0;
             string type=Field(obj,"hook_event_name"),sid=Field(obj,"session_id");
-            if(!test&&!isolated&&!trial&&!google){
+            if(!test&&!isolated&&!trial&&!google&&bridge==""){
                 Guid identifier;
                 if(!Guid.TryParseExact(sid,"D",out identifier)||!String.IsNullOrEmpty(Field(obj,"agent_id")))return 0;
                 string sessionFolder=Path.Combine(folder,"new-sessions");
@@ -516,7 +518,7 @@ partial class Tiny : Window {
                     var result=js.Deserialize<Dictionary<string,object>>(answer.Result);
                     var reason=Field(result,"reason");
                     if(!active&&Field(result,"decision")=="block"&&reason.StartsWith(reminder)&&reason.Length<1600)
-                        Output(google?js.Serialize(new{decision="continue",reason=googleNotice}):js.Serialize(new{decision="block",reason=reason}));
+                        Output(bridge!=""?BridgeAnswer(bridge,reason):google?js.Serialize(new{decision="continue",reason=googleNotice}):js.Serialize(new{decision="block",reason=reason}));
                 }
             }
         }catch(Exception ex){if(test)File.WriteAllText(Path.Combine(folder,"relay-test.txt"),ex.ToString());return test?3:delivery!=""?4:0;}
@@ -1076,7 +1078,7 @@ partial class Tiny : Window {
                     else if(Regex.IsMatch(text,@"^(?:为什么|怎么|什么|哪里|有多少|你好|谢谢|只是问|我只是问)|[?？]$"))watching.Remove(sid);
                 }
                 Save();Refresh();
-                if(!user&&(demo||test||replies.ContainsKey(token))&&(verdict==""||verdict=="continue"))result=Review(sid,text,Field(e,"continued")=="1");
+                if(!user&&(!sid.StartsWith("link/")||sid.StartsWith("link/other/")||sid.StartsWith("link/gemini/"))&&(demo||test||replies.ContainsKey(token))&&(verdict==""||verdict=="continue"))result=Review(sid,text,Field(e,"continued")=="1");
                 if(!user&&verdict=="wait")Note("待确认 · 保留未完成项");
                 if(fail)Note("已用普通模式 · 查看原因",failure+"。本条已用普通模式整理，可在管理中修改模型设置。");
                 if(trial)TraceTrial("items="+ForSession(sid).Count()+" done="+ForSession(sid).Count(v=>v.done));
@@ -1113,7 +1115,7 @@ partial class Tiny : Window {
         Note(NOTES[step]);
     }
     string SendTest(object obj,bool google=false,string flags=""){
-        var p=new System.Diagnostics.ProcessStartInfo(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName,google?"--test --antigravity "+flags:"--test --notify"){
+        var p=new System.Diagnostics.ProcessStartInfo(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName,google?"--test --antigravity "+flags:"--test --notify "+flags){
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=System.Text.Encoding.UTF8};
         using(var relay=System.Diagnostics.Process.Start(p)){
             byte[] sample=System.Text.Encoding.UTF8.GetBytes(json.Serialize(obj));
@@ -1125,8 +1127,233 @@ partial class Tiny : Window {
             return relay.StandardOutput.ReadToEnd().Trim();
         }
     }
+    static readonly string[] AppKeys={"codex","ag","gemini","cursor","copilot","opencode","windsurf","other"};
+    static readonly string[] AppNames={"Codex","Antigravity","Gemini CLI","Cursor","VS Code Copilot","OpenCode","Windsurf","通用接入"};
+    static string bridge="",forcedEvent="";
+    static string BridgeSource(string sid){
+        if(sid.StartsWith("google/"))return "Antigravity";
+        for(int n=2;n<AppKeys.Length;n++)if(sid.StartsWith("link/"+AppKeys[n]+"/"))return AppNames[n];
+        return "Codex";
+    }
+    static string PickField(Dictionary<string,object> data,params string[] keys){
+        foreach(string key in keys){string x=Field(data,key);if(x!="")return x;}return "";
+    }
+    static bool ConvertEvent(Dictionary<string,object> e,string app,string forced){
+        if(!AppKeys.Skip(2).Contains(app)||Field(e,"agent_id")!=""||Field(e,"agentId")!="")return false;
+        string id=PickField(e,"session_id","sessionId","conversation_id","trajectory_id","cascade_id","session");
+        if(!Regex.IsMatch(id,@"^[a-zA-Z0-9_.:-]{1,140}$"))return false;
+        string k=forced!=""?forced:PickField(e,"hook_event_name","hookEventName","agent_action_name","event","role");
+        bool user=new[]{"UserPromptSubmit","userPromptSubmitted","BeforeAgent","beforeSubmitPrompt","pre_user_prompt","user"}.Contains(k);
+        if(!user&&!new[]{"Stop","agentStop","AfterAgent","afterAgentResponse","post_cascade_response","assistant"}.Contains(k))return false;
+        object o;var data=e.TryGetValue("tool_info",out o)?o as Dictionary<string,object>:e;
+        string value=user?PickField(data,"prompt","user_prompt","text","content"):PickField(data,"last_assistant_message","prompt_response","response","text","content");
+        if(String.IsNullOrWhiteSpace(value))return false;
+        e["session_id"]="link/"+app+"/"+id;
+        e["hook_event_name"]=user?"UserPromptSubmit":"Stop";
+        e[user?"prompt":"last_assistant_message"]=value;
+        return true;
+    }
+    static string BridgeAnswer(string app,string reason){var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+        if(app=="gemini")return json.Serialize(new{decision="deny",reason=reason});
+        if(app=="other")return json.Serialize(new{decision="block",reason=reason});
+        return "{}";
+    }
+    static string BridgeConfig(string app,string exe){
+        if(Regex.IsMatch(exe,@"[&|<>%!\x22\x27$\x60\r\n^]"))throw new ArgumentException("请将程序放在不含特殊符号的路径。");
+        var js=new System.Web.Script.Serialization.JavaScriptSerializer();
+        if(app=="opencode")return OC.Replace("EXE_PATH",js.Serialize(exe));
+        var dict=new Dictionary<string,object>();
+        string[] keys=app=="gemini"?new[]{"BeforeAgent","AfterAgent"}:app=="cursor"?new[]{"beforeSubmitPrompt","afterAgentResponse"}:app=="windsurf"?new[]{"pre_user_prompt","post_cascade_response"}:app=="copilot"?new[]{"userPromptSubmitted","agentStop"}:new[]{"UserPromptSubmit","Stop"};
+        foreach(var k in keys){
+            string command="\""+exe+"\" --watch --bridge="+app+" --event="+k;
+
+            if(app=="copilot")dict[k]=new[]{new{type="command",powershell="& '"+exe+"' --watch --bridge="+app+" --event="+k,timeoutSec=50}};
+            else if(app=="cursor"||app=="windsurf")dict[k]=new[]{new{command=command}};
+            else dict[k]=new[]{new{hooks=new[]{new{type="command",command=command,timeout=app=="gemini"?50000:50}}}};
+        }
+        var root=new Dictionary<string,object>{{"hooks",dict}};
+        if(app=="cursor"||app=="copilot")root["version"]=1;
+        return js.Serialize(root);
+    }
+    static string Locate(string key,string[] bins){
+        if(key=="other")return "";
+        string name=key=="copilot"?"code":key=="ag"?"antigravity":key;
+        var dirs=bins.Concat(new[]{"Microsoft VS Code","Cursor","Windsurf","Antigravity","OpenCode"}.SelectMany(x=>new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",x),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),x)})).Concat(new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"npm"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".opencode","bin")});
+        foreach(string dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase)){
+            if(!Regex.IsMatch(dir,@"^[A-Za-z]:\\"))continue;
+            foreach(string ext in new[]{".exe",".cmd",".bat",".ps1"}){
+                try{var p=Path.Combine(dir,name+ext);if(File.Exists(p))return p;}catch{}
+            }
+        }
+        return "";
+    }
+    static string ConfigPath(string key){
+        switch(key){
+            case "gemini":return @".gemini\settings.json";
+            case "cursor":return @".cursor\hooks.json";
+            case "copilot":return @".github\hooks\mousecheck.json";
+            case "windsurf":return @".windsurf\hooks.json";
+            case "opencode":return @".opencode\plugins\mousecheck.js";
+
+            default:return "";
+        }
+    }
+    static bool WriteBridge(string root,string key,string config,bool disconnect){
+        if(!new[]{"gemini","cursor","copilot","windsurf","opencode"}.Contains(key))return false;
+        string path=Path.Combine(root,ConfigPath(key));
+        for(var dir=new DirectoryInfo(Path.GetDirectoryName(path));dir!=null;dir=dir.Parent)
+            if(dir.Exists&&(dir.Attributes&FileAttributes.ReparsePoint)!=0)return false;
+        if(disconnect){
+            if(!File.Exists(path)||File.ReadAllText(path)!=config)return false;
+            File.Delete(path);return true;
+        }
+        if(File.Exists(path))return false;
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write))
+        using(var w=new StreamWriter(f,new System.Text.UTF8Encoding(false)))w.Write(config);
+        return true;
+    }
+    void ChooseBridge(string key){
+        if(key=="codex"||key=="ag"){ConnectProject(key=="ag");return;}
+        try{
+            var exe=System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+            if(key=="other"){
+                var snippet="\""+exe+"\" --watch --bridge=other";
+                Clipboard.SetText(snippet);
+                Ask("info","通用接入 · 已复制命令","每次通知运行一次命令，通过标准输入传入一条 UTF-8 消息。\n用户示例\n{\"session\":\"a1\",\"role\":\"user\",\"text\":\"添加搜索按钮\"}\n最终回复将 user 换成 assistant。同一对话沿用同一编号。");return;
+            }
+            var cfg=BridgeConfig(key,exe);
+
+            using(var pick=new System.Windows.Forms.FolderBrowserDialog{Description="选择要记录的项目文件夹，不是软件安装目录",ShowNewFolderButton=false}){
+                if(pick.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
+                string folderName=pick.SelectedPath;
+                var path=Path.Combine(folderName,ConfigPath(key));
+                bool existing=File.Exists(path);
+                if(existing&&File.ReadAllText(path)!=cfg){
+                    if(Ask("已有设置会保留。复制接入内容供手动合并？"))Clipboard.SetText(cfg);return;
+                }
+                if(!Ask((existing?"断开这个项目？仅移除本工具创建且未修改的配置。":"接入这个项目？只接收新消息。智能模式会发给所选模型。支持催办的工具可能多用一轮。配置包含本机路径，请勿提交到仓库。")+"\n"+path))return;
+                bool ok=WriteBridge(folderName,key,cfg,existing);
+                Ask("info",ok?(existing?"已断开":"配置已写入"):"设置未更改",ok?(existing?"已保留原有待办。":"重新打开项目并核对接入权限。发一条新要求检查记录。再次选择相同项目即可断开。"):"请核对是否已有配置或目录链接。");
+            }
+        }catch{Note("无法接入，请检查目录权限、路径和剪贴板");}
+    }
+
+    const string OC=@"import { spawn } from ""node:child_process"";
+const exe = EXE_PATH;
+function emit(session,role,text) {
+  return new Promise(resolve=>{
+    if(!text || text.length>48000)return resolve();
+    const child=spawn(exe,[""--watch"",""--bridge=opencode""],{stdio:[""pipe"",""ignore"",""ignore""],windowsHide:true});
+    child.on(""error"",resolve); child.on(""close"",resolve); child.stdin.on(""error"",resolve);
+    child.stdin.end(JSON.stringify({session,role,text}));
+  });
+}
+export const Mousecheck = async ({client})=>{
+ const pending = new Map();
+ return {
+  ""chat.message"":async(input,output)=>{
+    const session=input.sessionID;
+    const text=output.parts.filter(p=>p.type===""text""&&!p.synthetic&&!p.ignored).map(p=>p.text).join(""\n"");
+    if(!session||!text)return;
+    pending.set(session,output.message.id);
+    await emit(session,""user"",text);
+  },
+  event:async({event})=>{
+    if(event.type!==""session.idle"")return;
+    const id=event.properties.sessionID;
+    if(!pending.has(id))return;
+    const turn=pending.get(id);
+    pending.delete(id);
+    try{
+      const rows=(await client.session.messages({path:{id},query:{limit:12}})).data;
+      const last=rows.filter(x=>x.info.role===""assistant""&&x.info.parentID===turn&&!x.info.error).pop();
+      if(last)await emit(id,""assistant"",last.parts.filter(p=>p.type===""text""&&!p.ignored&&!p.synthetic).map(p=>p.text).join(""\n""));
+    }catch{}
+  }
+ };
+};";
+    void BridgeWindow(){
+        string title="接入编程工具";
+        var dialog=new Window{Title=title,Icon=base.Icon,FontFamily=FontFamily,Width=Math.Min(500,SystemParameters.WorkArea.Width),
+            SizeToContent=SizeToContent.Height,WindowStyle=WindowStyle.None,AllowsTransparency=true,
+            Background=System.Windows.Media.Brushes.Transparent,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Topmost=true,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,UseLayoutRounding=true};
+        if(!test)dialog.Owner=manager??this;
+        var content=new StackPanel{Margin=new Thickness(19,16,19,17)};
+        var card=new Border{CornerRadius=new CornerRadius(17),Margin=new Thickness(11),BorderBrush=B("#DDE1CE"),BorderThickness=new Thickness(1),Background=B("#FFFFFF"),Child=content,
+            Effect=new System.Windows.Media.Effects.DropShadowEffect{ShadowDepth=2,BlurRadius=12,Opacity=.17,Color=System.Windows.Media.Color.FromRgb(43,55,40)}};
+        var surface=new Grid();surface.Children.Add(card);dialog.Content=surface;
+        var header=G(37,-1,26);header.Height=31;Put(header,MouseFace(),0);
+        var heading=T(title,16);heading.FontWeight=FontWeights.SemiBold;Put(header,heading,1);
+        Put(header,I(cross,"关闭",()=>dialog.DialogResult=false),2);
+        header.MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)dialog.DragMove();};
+        content.Children.Add(header);
+        var intro=T("自动查找安装位置，不启动应用。选择工具后再指定项目。",12,muted);
+        intro.Margin=new Thickness(0,8,0,12);intro.TextWrapping=TextWrapping.Wrap;content.Children.Add(intro);
+        var list=new StackPanel();
+        content.Children.Add(new ScrollViewer{Content=list,MaxHeight=Math.Max(128,SystemParameters.WorkArea.Height-185),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        string[] desc={"记录、核对、催办","Gemini 项目对话","记录、核对、催办","记录、核对","记录要求，回复需宿主提供正文","记录、核对 · 项目插件","记录、核对 · Cascade","复制命令 · 自定义消息来源"};
+        for(int i=0;i<AppKeys.Length;i++){
+            var key=AppKeys[i];var label=AppNames[i];
+            var grid=G(-1,146);grid.Margin=new Thickness(12,6,12,6);
+            var l=new StackPanel();l.Children.Add(T(label,14,ink));l.Children.Add(T(desc[i],11,muted));Put(grid,l,0);
+            var badge=T(i==7?"查看说明  ›":"查找中…",12,sage);
+            badge.HorizontalAlignment=HorizontalAlignment.Right;Put(grid,badge,1);
+            var tile=Btn(grid,label,()=>{dialog.Close();ChooseBridge(key);},"#F7F8F2","#E9EEDD",10);
+            tile.Margin=new Thickness(0,0,0,5);tile.Height=58;list.Children.Add(tile);
+            if(i<7&&!test)System.Threading.Tasks.Task.Run(()=>{
+                string path=Locate(key,(Environment.GetEnvironmentVariable("PATH")??"").Split(';'));
+                Dispatcher.BeginInvoke(new Action(()=>{badge.Text=path!=""?"已找到 · 选项目  ›":"手动选项目  ›";if(path!="")tile.ToolTip=path;}));
+            });
+        }
+        if(test){Expect(list.Children.Count==8,"tools");return;}
+        dialog.ShowDialog();
+    }
+    void BridgeCheck(){
+        BridgeWindow();
+        string root=Path.Combine(Path.GetTempPath(),"mousecheck-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+        try{
+            foreach(var key in new[]{"cursor","gemini","copilot","opencode","windsurf"}){
+                string cfg=BridgeConfig(key,@"C:\Test folder\工具.exe");
+                if(key!="opencode")Expect(json.Deserialize<Dictionary<string,object>>(cfg).ContainsKey("hooks"),"configuration");
+                Expect(WriteBridge(root,key,cfg,false),"write");
+                Expect(!WriteBridge(root,key,cfg+" ",false)&&!WriteBridge(root,key,cfg+" ",true),"preserve");
+                Expect(WriteBridge(root,key,cfg,true),"disconnect");
+            }
+            string cmd=Path.Combine(root,"cursor.cmd");File.WriteAllText(cmd,"");
+            Expect(Locate("cursor",new[]{root})==cmd,"find command");
+        }finally{Directory.Delete(root,true);}
+        var tools=new[]{"gemini","cursor","copilot","windsurf","opencode","other"};
+        foreach(string key in tools){
+            string id="link/"+key+"/sample";
+            string ask="添加搜索按钮",result="已完成：添加搜索按钮";
+            var req=new Dictionary<string,object>();var end=new Dictionary<string,object>();
+            if(key=="cursor"){req["conversation_id"]=end["conversation_id"]="sample";req["hook_event_name"]="beforeSubmitPrompt";req["prompt"]=ask;end["hook_event_name"]="afterAgentResponse";end["text"]=result;}
+            else if(key=="windsurf"){req["trajectory_id"]=end["trajectory_id"]="sample";req["agent_action_name"]="pre_user_prompt";end["agent_action_name"]="post_cascade_response";req["tool_info"]=new{user_prompt=ask};end["tool_info"]=new{response=result};}
+            else if(key=="copilot"){req["sessionId"]=end["sessionId"]="sample";req["event"]="userPromptSubmitted";req["prompt"]=ask;end["event"]="agentStop";end["transcriptPath"]="unknown";}
+            else if(key=="opencode"||key=="other"){req["session"]=end["session"]="sample";req["role"]="user";end["role"]="assistant";req["text"]=ask;end["text"]=result;}
+            else{req["session_id"]=end["session_id"]="sample";req["hook_event_name"]=key=="gemini"?"BeforeAgent":"UserPromptSubmit";end["hook_event_name"]=key=="gemini"?"AfterAgent":"Stop";req["prompt"]=ask;end[key=="gemini"?"prompt_response":"last_assistant_message"]=result;}
+            SendTest(req,false,"--bridge="+key);
+            Expect(ForSession(id).Count()==1&&Origin(id)==BridgeSource(id),"new source "+key);
+            SendTest(end,false,"--bridge="+key);
+            Expect(ForSession(id).Single().done==(key!="copilot"),"receipt "+key);
+            items.RemoveAll(t=>t.session==id);sessions.Remove(id);watching.Remove(id);
+        }
+        string adapter="--bridge=other";
+        string testId="link/other/portable";
+        SendTest(new{session_id="portable",hook_event_name="UserPromptSubmit",prompt="添加搜索按钮；添加保存按钮"},false,adapter);
+        Expect(ForSession(testId).Count()==2,"portable two");
+        var retry=SendTest(new{session_id="portable",hook_event_name="Stop",last_assistant_message="已完成：添加搜索按钮",stop_hook_active=false},false,adapter);
+        Expect(retry.Contains("block")&&retry.Contains("保存按钮")&&!retry.Contains("搜索按钮"),"portable reminder");
+        Expect(SendTest(new{session_id="portable",hook_event_name="Stop",last_assistant_message="还没做好",stop_hook_active=true},false,adapter)=="","once");
+        items.RemoveAll(t=>t.session==testId);sessions.Remove(testId);watching.Remove(testId);
+        Expect(BridgeAnswer("gemini","retry").Contains("deny")&&BridgeAnswer("other","retry").Contains("block"),"retry map");
+    }
+
+
     void PipeCheck(){
-        Listen();
+        Listen();BridgeCheck();
         string id="local-only";
         Func<string,string> say=t=>SendTest(new{session_id=id,hook_event_name="UserPromptSubmit",prompt=t});
         Func<string,bool,string> end=(t,active)=>SendTest(new{session_id=id,hook_event_name="Stop",last_assistant_message=t,stop_hook_active=active});
@@ -1591,10 +1818,17 @@ partial class Tiny : Window {
         autoGoogle=args.Contains("--ag-auto");freeOnly=args.Contains("--ag-free");
         if(test||args.Contains("--offline")||args.Contains("--trial")||args.Contains("--demo"))folder=appDir;
         Directory.CreateDirectory(folder);
-        demo=args.Contains("--demo")||Path.GetFileNameWithoutExtension(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName)=="自动演示";
+        demo=false;
         isolated=args.Contains("--offline");
         trial=args.Contains("--trial");
         delivery=args.Contains("--recover")?"recover":args.Contains("--follow")?"follow":args.Contains("--hook")?"hook":"";
+        bridge=(args.FirstOrDefault(a=>a.StartsWith("--bridge="))??"--bridge=").Substring(9);
+        forcedEvent=(args.FirstOrDefault(a=>a.StartsWith("--event="))??"--event=").Substring(8);
+        if(bridge!=""){
+            int rc=Forward(args.Contains("--watch"),false);
+            if(!bridgeSent&&(bridge=="gemini"||bridge=="cursor"))Output("{}");
+            return rc;
+        }
         if(args.Contains("--antigravity")||args.Contains("--notify")||args.Contains("--watch"))return Forward(args.Contains("--watch"),args.Contains("--antigravity"));
         try{
             if(test&&args.Contains("--tray-check"))return TrayCheck();

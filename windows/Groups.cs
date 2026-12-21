@@ -200,7 +200,7 @@ partial class Tiny {
     readonly Dictionary<string,Button> tabs=new Dictionary<string,Button>(), actions=new Dictionary<string,Button>();
     string Origin(string id){
         string src;
-        return id==""?"手动添加":platforms.TryGetValue(id,out src)?src:id.StartsWith("google/")?"Antigravity":"Codex";
+        return id==""?"手动添加":platforms.TryGetValue(id,out src)?src:BridgeSource(id);
     }
     string ChatTitle(string id){
         string[] meta;
@@ -314,10 +314,10 @@ partial class Tiny {
         }
         if(LiveSettings||test){
             m.Items.Add(ChatOption("模型设置","M2 5 H14 M2 11 H14 M5 3 V7 M11 9 V13",false,()=>{manager.Close();Configure();}));
-            m.Items.Add(ChatOption("接入 Codex 项目…","M5 4 L1 8 L5 12 M11 4 L15 8 L11 12",false,()=>{manager.Close();ConnectProject(false);}));
-            m.Items.Add(ChatOption("接入 Antigravity 项目…","M2 13 L8 2 L14 13 L8 10 Z",false,()=>{manager.Close();ConnectProject(true);}));
+            m.Items.Add(ChatOption("接入编程工具…","M5 4 L1 8 L5 12 M11 4 L15 8 L11 12",false,()=>{manager.Close();BridgeWindow();}));
+
             m.Items.Add(ChatOption("Antigravity 无项目对话…","M2 2 H14 V11 H7 L3 14 V11 H2 Z",false,()=>{manager.Close();FreeGoogle();}));
-            m.Items.Add(ChatOption("离线演示","M4 3 L13 8 L4 13 Z",false,()=>{manager.Close();LaunchDemo();}));
+
 
         }
         return m;

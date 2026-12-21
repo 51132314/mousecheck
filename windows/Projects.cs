@@ -8,9 +8,6 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 partial class Tiny {
-    void LaunchDemo(){
-        Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName,"--demo"){UseShellExecute=true});
-    }
     static string ProjectConfig(bool google,string exe){
         if(Regex.IsMatch(exe,@"[&|<>%!\x22\x27$\x60\r\n^]"))throw new ArgumentException("请把小窗放在名称不含特殊符号的目录。");
         var command="powershell.exe -NoProfile -NonInteractive -Command \"& '"+exe+"' --watch"+(google?" --antigravity":"")+"\"";

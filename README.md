@@ -4,13 +4,13 @@
 
 ## Windows 悬浮窗
 
-从[下载页](https://github.com/51132314/mousecheck/releases)选择 `mousecheck-windows.zip`，解压后打开「别漏了.exe」。在「管理 → 设置 → 离线演示」中观察多个要求如何逐条完成。演示使用虚构消息，无需账号或模型。接入项目、选择模型及断开方法见 [Windows 使用说明](windows/先读我.txt)。
+从[下载页](https://github.com/51132314/mousecheck/releases)选择 `mousecheck-windows.zip`，解压后打开「别漏了.exe」。点「接入编程工具」，选中你实际使用的工具和项目，在新对话中提出要求。可从「管理 → 设置」重新打开接入页。普通模式无需另配模型。接入项目、选择模型及断开方法见 [Windows 使用说明](windows/先读我.txt)。
 
 Windows 10 / 11 客户端采用 C# 和 WPF，可独立运行。它按对话展示清单，支持手工调整、关键词规则和可选的模型审核。实际记录和收工提醒取决于聊天工具提供的通知。下方的 MoonBit 核对模块和网页回放是独立实现，目前 Windows 客户端未调用该模块。
 
 ## MoonBit 网页回放
 
-在 [Releases](https://github.com/51132314/mousecheck/releases) 下载演示压缩包，解压后用浏览器打开 `mousecheck.html`。拖动逐行回放滑块，可以看到中途新增的需求。切换「只看漏项」过滤已处理的任务。把导出结果补上，剩余项会从 1 变成 0。试试把结果改成「助手：准备导出 CSV」，工具会保留这一项。无需安装任何插件。
+在 [Releases](https://github.com/51132314/mousecheck/releases/tag/v0.2.0) 下载演示压缩包，解压后用浏览器打开 `mousecheck.html`。拖动逐行回放滑块，可以看到中途新增的需求。切换「只看漏项」过滤已处理的任务。把导出结果补上，剩余项会从 1 变成 0。试试把结果改成「助手：准备导出 CSV」，工具会保留这一项。无需安装任何插件。
 
 自行构建时，在下方的 `moon build --target js` 之后执行 `node demo.cjs`，得到 `_build/mousecheck.html`。运行 `node demo-test.cjs` 可检查页面脚本的初始展示、补充、重置和编辑行为。页面只用文本节点展示输入，判断逻辑来自同一个 MoonBit 模块。发行包附带 MoonBit 标准库许可与声明。
 
