@@ -73,3 +73,19 @@ test "wide list markers and nested version numbers" {
     content="待办\t版本 1.2.3\t\n待办\t字号 12.5\t\n待办\t按钮变小\t",
   )
 }
+
+///|
+test "role aliases, multiline lists, quotes and tool output" {
+  inspect(
+    @mousecheck.audit(
+      "user:\n1. 搜索标题\n2. 保存文件\nassistant:\n已保存文件\n> 已搜索标题\ntool: 已搜索标题",
+    ),
+    content="待办\t搜索标题\t\n完成\t保存文件\t已保存文件",
+  )
+  inspect(
+    @mousecheck.audit(
+      "用户:导出图片\n~~~\n助手:导出图片已完成\n~~~",
+    ),
+    content="待办\t导出图片\t",
+  )
+}

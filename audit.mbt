@@ -210,19 +210,65 @@ fn reconcile(tasks : Array[Task], reply : String) -> Unit {
 }
 
 ///|
-/// Replay one conversation. Only assistant events can certify a task.
-#export_name("audit")
-pub fn audit(transcript : String) -> String {
+/// Preserve multiline messages while isolating untrusted blocks of code.
+fn replay(transcript : String) -> Array[Task] {
   let tasks : Array[Task] = []
-  for line in transcript.split("\n") {
-    if line.split_once("：") is Some((role, body)) {
-      match role.to_owned() {
-        "用户" => request(tasks, body.to_owned())
-        "助手" => reconcile(tasks, body.to_owned())
-        _ => ()
-      }
+  let mut speaker = ""
+  let mut lines : Array[String] = []
+  let mut fenced = false
+  let flush = fn() {
+    match speaker {
+      "user" => request(tasks, lines.join("\n"))
+      "assistant" => reconcile(tasks, lines.join("\n"))
+      _ => ()
     }
   }
+  for raw in transcript.split("\n") {
+    let line = raw.trim().to_owned()
+    if line.has_prefix("~~~") || line.has_prefix("\x60\x60\x60") {
+      fenced = !fenced
+      continue
+    }
+    if fenced || line.has_prefix(">") {
+      continue
+    }
+    let mut role = ""
+    let mut body = ""
+    for
+      (prefix, r) in [
+        ("用户：", "user"),
+        ("助手：", "assistant"),
+        ("用户:", "user"),
+        ("助手:", "assistant"),
+        ("user:", "user"),
+        ("assistant:", "assistant"),
+        ("system:", "skip"),
+        ("tool:", "skip"),
+        ("系统：", "skip"),
+        ("工具：", "skip"),
+      ] {
+      if line.has_prefix(prefix) {
+        role = r
+        body = line.replace(old=prefix, new="")
+        break
+      }
+    }
+    if role != "" {
+      flush()
+      speaker = role
+      lines = [body]
+    } else if line != "" {
+      lines.push(line)
+    }
+  }
+  flush()
+  tasks
+}
+
+///|
+#export_name("audit")
+pub fn audit(transcript : String) -> String {
+  let tasks = replay(transcript)
   tasks
   .map(fn(t) {
     t.state +
