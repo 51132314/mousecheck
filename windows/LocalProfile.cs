@@ -18,12 +18,25 @@ partial class Tiny {
         return entry.Length==2&&String.Equals(entry[0],exe,StringComparison.OrdinalIgnoreCase)
             &&System.Text.RegularExpressions.Regex.IsMatch(entry[1],@"\A[A-Fa-f0-9]{64}\z");
     }
+    static string primaryExe;
+    static bool SharesProfile(string[] entry,string alias,string exe){
+        if(!String.Equals(alias,exe,StringComparison.OrdinalIgnoreCase)||!IsRegistered(entry,entry.FirstOrDefault())||
+           !Path.IsPathRooted(entry[0])||!File.Exists(entry[0]))return false;
+        using(var sha=SHA256.Create())
+        using(var primary=File.OpenRead(entry[0]))
+        using(var secondary=File.OpenRead(exe))
+            return sha.ComputeHash(primary).SequenceEqual(sha.ComputeHash(secondary));
+    }
     static void LoadRegistration(){
         var path=Path.Combine(providerDir,"registration.txt");
         if(!File.Exists(path))return;
         var entry=File.ReadAllLines(path);
-        if(!IsRegistered(entry,Process.GetCurrentProcess().MainModule.FileName))return;
-        registeredHash=entry[1];folder=appDir;
+        string exe=Process.GetCurrentProcess().MainModule.FileName;
+        if(!IsRegistered(entry,exe)){
+            string link=Path.Combine(providerDir,"shared-entry.txt");
+            if(!File.Exists(link)||!SharesProfile(entry,File.ReadAllText(link).Trim(),exe))return;
+        }
+        primaryExe=entry[0];registeredHash=entry[1];folder=Path.GetDirectoryName(primaryExe);
     }
     static string ProviderRequest(string input){
         if(!existingInstall||test||isolated||trial||demo)throw new InvalidOperationException();

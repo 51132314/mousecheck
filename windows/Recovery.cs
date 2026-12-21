@@ -68,10 +68,11 @@ partial class Tiny {
         return map;
     }
     void RecoveryOptions(){
-        if(!LiveSettings||configuring||busy||writing)return;
-        var dialog=new Window{Title="Codex · 补记",Owner=manager??this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        if(!test&&(!LiveSettings||configuring||busy||writing))return;
+        var dialog=new Window{Title="Codex · 补记",FontFamily=FontFamily,UseLayoutRounding=true,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             ShowInTaskbar=false,Topmost=true,Width=440,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
             WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=System.Windows.Media.Brushes.Transparent};
+        if(!test)dialog.Owner=manager??this;
         var stack=new StackPanel{Margin=new Thickness(22)};
         dialog.Content=new Border{CornerRadius=new CornerRadius(16),BorderBrush=B("#DDE1CE"),BorderThickness=new Thickness(1),Background=B("#FFFFFF"),Child=stack};
         stack.Children.Add(T("Codex · 补记",16,ink));
@@ -82,7 +83,7 @@ partial class Tiny {
             rows.Children.Clear();
             if(scopes.Count==0)rows.Children.Add(T("尚未开启补记",12,muted));
             foreach(var root in scopes.Keys.ToArray()){
-                string name=root;var line=G(-1,65);line.Margin=new Thickness(0,3,0,3);
+                string name=root;var line=G(-1,65);line.Height=30;line.Margin=new Thickness(0,3,0,3);
                 var text=T(name,12,ink);text.TextTrimming=TextTrimming.CharacterEllipsis;text.ToolTip=name;Put(line,text,0);
                 Put(line,Btn(T("移除",12,sage),"停止补记",()=>{UpdateScope(name,false);dialog.Close();},"#F1F3EA"),1);rows.Children.Add(line);
             }
@@ -98,7 +99,18 @@ partial class Tiny {
                 if(Ask("为这个目录开启补记？\n"+root+"\n只处理开启后新发的要求和对应回复，不补读旧消息。智能模式会发给所选模型。"))UpdateScope(root,true);
             }
         },"#F1F3EA"),0);
-        Put(buttons,Btn(T("关闭",13,muted),"关闭",()=>dialog.Close(),"#FFFFFF"),1);stack.Children.Add(buttons);dialog.ShowDialog();
+        Put(buttons,Btn(T("关闭",13,muted),"关闭",()=>dialog.Close(),"#FFFFFF"),1);stack.Children.Add(buttons);
+        if(test){
+            foreach(Button b in buttons.Children)CheckCaption(b,Grid.GetColumn(b)==0?316:78);
+            var ui=(FrameworkElement)dialog.Content;
+            ui.Measure(new System.Windows.Size(440,double.PositiveInfinity));ui.Arrange(new Rect(0,0,440,ui.DesiredSize.Height));ui.UpdateLayout();
+            var pic=new System.Windows.Media.Imaging.RenderTargetBitmap(880,(int)Math.Ceiling(2*ui.ActualHeight),192,192,System.Windows.Media.PixelFormats.Pbgra32);
+            pic.Render(ui);
+            var enc=new System.Windows.Media.Imaging.PngBitmapEncoder();enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(pic));
+            using(var stream=File.Create(Path.Combine(folder,"buttons.png")))enc.Save(stream);
+            return;
+        }
+        dialog.ShowDialog();
     }
     void UpdateScope(string root,bool enable){
         var next=new Dictionary<string,string>(scopes,StringComparer.OrdinalIgnoreCase);

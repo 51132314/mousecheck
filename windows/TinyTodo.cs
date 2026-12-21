@@ -69,6 +69,7 @@ partial class Tiny : Window {
         string[] meta;
         if(names.TryGetValue(sid,out meta))return src+" · "+meta[0]+(meta[2]=="shared"?" · "+sid.Substring(sid.Length-5):"");
         string label;
+        if(captions.TryGetValue(sid,out label))return src+" · "+label;
         if(!aliases.TryGetValue(sid,out label)||label=="新对话"){
             var first=ForSession(sid).FirstOrDefault();
             label=first==null?"新对话":first.title;
@@ -109,7 +110,7 @@ partial class Tiny : Window {
             if(writing)return;
             if(!foldedGroups.Remove(sid))foldedGroups.Add(sid);
             Refresh();
-        });
+        },caption:false);
         title.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         groupButtons[sid]=title;Put(g,title,0);
         var num=T(left.ToString(),11,muted);num.HorizontalAlignment=HorizontalAlignment.Center;Put(g,num,1);
@@ -169,10 +170,16 @@ partial class Tiny : Window {
         c.Children.Add(Shape("m35 29 10-3m-10 5 10 1M17 30l2 3m8-3 2 3",black,null,2.1));
         return new Viewbox{Width=30,Height=25,Stretch=Stretch.Uniform,Child=c};
     }
-    static Button Btn(UIElement content,string name,Action act,string normal="#00000000",string hover="#ECEFE0",double radius=7){
+    static Button Btn(UIElement content,string name,Action act,string normal="#00000000",string hover="#ECEFE0",double radius=7,bool caption=true){
+        var text=content as TextBlock;
+        if(text!=null&&caption){
+            text.TextAlignment=TextAlignment.Center;
+            text.VerticalAlignment=VerticalAlignment.Center;
+        }
         Button b=new Button{Content=content,Cursor=Cursors.Hand,Background=B(normal),BorderThickness=new Thickness(0),Padding=new Thickness(0)};
         var shell=new FrameworkElementFactory(typeof(Border));shell.SetValue(Border.CornerRadiusProperty,new CornerRadius(radius));
         shell.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Button.BackgroundProperty));
+        shell.SetValue(Border.PaddingProperty,new TemplateBindingExtension(Button.PaddingProperty));
         var presenter=new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
         presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);
@@ -296,11 +303,11 @@ partial class Tiny : Window {
         rows=new StackPanel{Margin=new Thickness(12,0,12,0)};
         view=new ScrollViewer{Content=rows,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=Math.Max(144,Math.Min(386,area.Height-150))};
         panel.Children.Add(view);
-        var foot=G(-1,48,66);foot.Margin=new Thickness(14,2,11,8);foot.Height=28;
+        var foot=G(-1,52,66);foot.Margin=new Thickness(14,2,11,8);foot.Height=28;
         status=T("",11.5,muted);status.TextTrimming=TextTrimming.CharacterEllipsis;status.TextAlignment=TextAlignment.Center;status.Margin=new Thickness(6,0,6,0);
         var note=Btn(status,"查看说明或撤销刚才的删除",()=>{if(undo!=null){undo.removed=false;undo=null;Save();Refresh();}else if(!String.IsNullOrEmpty(status.Text)){Ask(status.Text.Contains("已处理 ")||status.Text.Contains("都处理好啦")?"progress":"info",(string)status.Tag??status.Text);}});
         note.HorizontalAlignment=HorizontalAlignment.Left;Put(foot,note,0);mode=Btn(T("",11.5,sage),"切换普通／智能模式",SwitchMode);Put(foot,mode,2);
-        var manageText=T("管理",12,sage);manageText.TextAlignment=TextAlignment.Center;manageButton=Btn(manageText,"管理对话和设置",ShowManager);Put(foot,manageButton,1);
+        var manageText=T("管理",12,sage);manageText.TextAlignment=TextAlignment.Center;manageButton=Btn(manageText,"管理对话和设置",ShowManager);manageButton.Margin=new Thickness(0,0,4,0);Put(foot,manageButton,1);
         panel.Children.Add(foot);
         PreviewKeyDown+=(s,e)=>{
             if(e.Key==Key.Escape){if(writing){writing=false;Refresh();}else SetFold(!collapsed);e.Handled=true;}
@@ -415,8 +422,8 @@ partial class Tiny : Window {
             Sep(rows);
             var empty=T("＋  记一件事",14,sage);empty.HorizontalAlignment=HorizontalAlignment.Center;
             if(!test&&!isolated&&!trial&&!demo&&all.Count==0&&recentSession==""){
-                var guide=Btn(T("接入编程工具  ›",13,sage),"接入编程工具",BridgeWindow,"#F1F3EA");guide.Height=34;guide.Padding=new Thickness(9,2,9,2);
-                guide.HorizontalAlignment=HorizontalAlignment.Center;guide.Margin=new Thickness(4,12,4,0);rows.Children.Add(guide);
+                var guide=Btn(T("接入编程工具  ›",13,sage),"接入编程工具",BridgeWindow,"#F1F3EA");guide.Height=34;guide.Padding=new Thickness(14,0,14,0);
+                guide.MinWidth=166;guide.HorizontalAlignment=HorizontalAlignment.Center;guide.Margin=new Thickness(4,12,4,0);rows.Children.Add(guide);
             }
             var start=Btn(empty,"添加待办",()=>Begin(null));start.Height=49;rows.Children.Add(start);
         }
@@ -442,7 +449,7 @@ partial class Tiny : Window {
             if(open){label.TextWrapping=TextWrapping.Wrap;label.LineHeight=22;}
             else {label.TextTrimming=TextTrimming.CharacterEllipsis;label.Text=Regex.Replace(label.Text,@"\s+"," ");}
             Action flip=()=>{if(!expanded.Remove(a))expanded.Add(a);Refresh();};
-            var title=Btn(label,open?"收起全文":"展开全文",flip,"#00000000","#F8F9F1");title.ToolTip=null;
+            var title=Btn(label,open?"收起全文":"展开全文",flip,"#00000000","#F8F9F1",caption:false);title.ToolTip=null;
             AutomationProperties.SetName(title,a.title);Put(row,title,1);
             var arrow=I(open?up:down,open?"收起":"展开",flip,"#90957F");arrow.Width=23;Put(row,arrow,2);
             rows.Children.Add(row);
@@ -509,6 +516,12 @@ partial class Tiny : Window {
             bool active=obj.ContainsKey("stop_hook_active")&&object.Equals(obj["stop_hook_active"],true);
             var subset=new Dictionary<string,string>{{"session_id",sid},{"hook_event_name",type},{field,value},{"continued",active?"1":""}};
             if(delivery!=""||(!google&&bridge==""&&!test)){subset["delivery"]=delivery==""?"hook":delivery;subset["turn_id"]=Field(obj,"turn_id");}
+            if(bridge!=""||google){
+                string caption=CleanCaption(PickField(obj,"session_title","sessionTitle","conversationTitle","conversation_title","chatTitle","chat_title"));
+                if(caption!="")subset["caption"]=caption;
+                if(Field(obj,"cursorStop")=="1")subset["cursorStop"]="1";
+                if(Field(obj,"generation_id")!="")subset["generation_id"]=Field(obj,"generation_id");
+            }
             if(google){
                 subset.Add("antigravity",Field(obj,"hookEventName"));
                 if(autoGoogle)subset["autoGoogle"]="1";
@@ -1039,6 +1052,8 @@ partial class Tiny : Window {
             }
         }
     }
+    readonly Dictionary<string,string> cursorReady=new Dictionary<string,string>();
+    readonly Dictionary<string,string> cursorTurns=new Dictionary<string,string>();
     async void Drain(){
         if(configuring||writing||busy||pending.Count==0)return;
         busy=true;
@@ -1051,7 +1066,24 @@ partial class Tiny : Window {
                 if(Field(e,"antigravity")!=""&&!AcceptGoogle(e))continue;
                 if(Field(e,"antigravity")!="")platforms[sid]="Antigravity";
                 if(paused.Contains(sid)||(!user&&awaitNew.Contains(sid)))continue;
+                if(Field(e,"caption")!="")captions[sid]=Field(e,"caption");
                 if(type=="SessionStart"&&sid!=""){FocusChat(sid);continue;}
+                if(sid.StartsWith("link/cursor/")){
+                    string generation=Field(e,"generation_id"),previous;
+                    if(user){cursorReady.Remove(sid);cursorTurns[sid]=generation;}
+                    if(!user){
+                        if(!cursorTurns.TryGetValue(sid,out previous)||(previous!=""&&generation!=""&&generation!=previous))continue;
+                        if(Field(e,"cursorStop")=="1"){
+                            string finalText;
+                            cursorTurns.Remove(sid);
+                            if(cursorReady.TryGetValue(sid,out finalText)&&Field(e,"continued")!="1"&&replies.ContainsKey(token))
+                                result=Review(sid,finalText,false);
+                            cursorReady.Remove(sid);
+                            continue;
+                        }
+                        cursorReady.Remove(sid);
+                    }
+                }
                 if(sid==""||(!user&&type!="Stop")||Field(e,"agent_id")!="")continue;
                 string text=Scrub(Field(e,user?"prompt":"last_assistant_message").Trim());
                 if(user&&Forbidden(text))continue;
@@ -1145,8 +1177,9 @@ partial class Tiny : Window {
                     else if(Regex.IsMatch(text,@"^(?:为什么|怎么|什么|哪里|有多少|你好|谢谢|只是问|我只是问)|[?？]$"))watching.Remove(sid);
                 }
                 Save();Refresh();
+                if(!user&&sid.StartsWith("link/cursor/")&&(verdict==""||verdict=="continue"))cursorReady[sid]=text;
                 if(!user&&via=="follow"&&(verdict==""||verdict=="continue"))recoveredVerdicts[sid]=Field(e,"turn_id")+"|"+text;
-                if(!user&&via!="follow"&&(!sid.StartsWith("link/")||sid.StartsWith("link/other/")||sid.StartsWith("link/gemini/"))&&(demo||test||replies.ContainsKey(token))&&(verdict==""||verdict=="continue"))result=Review(sid,text,Field(e,"continued")=="1");
+                if(!user&&via!="follow"&&(!sid.StartsWith("link/")||sid.StartsWith("link/other/")||sid.StartsWith("link/gemini/")||sid.StartsWith("link/opencode/")||sid.StartsWith("link/copilot/")||sid.StartsWith("link/claudecode/"))&&(demo||test||replies.ContainsKey(token))&&(verdict==""||verdict=="continue"))result=Review(sid,text,Field(e,"continued")=="1");
                 if(!user&&verdict=="wait")ReviewNotice(sid,"待确认 · 保留待办");
                 if(intake!=""&&sid==recentSession&&undo==null)Note(intake);if(fail)Note("已用普通模式 · 查看原因",failure+"。本条已用普通模式整理，可在管理中修改模型设置。");
                 if(trial)TraceTrial("items="+ForSession(sid).Count()+" done="+ForSession(sid).Count(v=>v.done));
@@ -1195,8 +1228,8 @@ partial class Tiny : Window {
             return relay.StandardOutput.ReadToEnd().Trim();
         }
     }
-    static readonly string[] AppKeys={"codex","ag","gemini","cursor","copilot","opencode","windsurf","other"};
-    static readonly string[] AppNames={"Codex","Antigravity","Gemini CLI","Cursor","VS Code Copilot","OpenCode","Windsurf","通用接入"};
+    static readonly string[] AppKeys={"codex","ag","gemini","cursor","copilot","opencode","windsurf","other","claudecode"};
+    static readonly string[] AppNames={"Codex","Antigravity","Gemini CLI","Cursor","VS Code Copilot","OpenCode","Windsurf","通用接入","Claude Code"};
     static string bridge="",forcedEvent="";
     static string BridgeSource(string sid){
         if(sid.StartsWith("google/"))return "Antigravity";
@@ -1208,9 +1241,17 @@ partial class Tiny : Window {
     }
     static bool ConvertEvent(Dictionary<string,object> e,string app,string forced){
         if(!AppKeys.Skip(2).Contains(app)||Field(e,"agent_id")!=""||Field(e,"agentId")!="")return false;
-        string id=PickField(e,"session_id","sessionId","conversation_id","trajectory_id","cascade_id","session");
+        string id=app=="cursor"?PickField(e,"conversation_id","session_id"):PickField(e,"session_id","sessionId","conversation_id","trajectory_id","cascade_id","session");
         if(!Regex.IsMatch(id,@"^[a-zA-Z0-9_.:-]{1,140}$"))return false;
         string k=forced!=""?forced:PickField(e,"hook_event_name","hookEventName","agent_action_name","event","role");
+        if(app=="cursor"&&k=="stop"){
+            int loops;object n;
+            bool stop=Field(e,"status")=="completed"&&e.TryGetValue("loop_count",out n)&&Int32.TryParse(Convert.ToString(n),out loops)&&loops==0;
+            e["session_id"]="link/cursor/"+id;e["hook_event_name"]="Stop";e["cursorStop"]="1";
+            e["last_assistant_message"]="";e["stop_hook_active"]=!stop;return true;
+        }
+        if(app=="copilot"&&(object.Equals(e.ContainsKey("stopHookActive")?e["stopHookActive"]:null,true)||
+            (Field(e,"stop_reason")!=""&&Field(e,"stop_reason")!="end_turn")))e["stop_hook_active"]=true;
         bool user=new[]{"UserPromptSubmit","userPromptSubmitted","BeforeAgent","beforeSubmitPrompt","pre_user_prompt","user"}.Contains(k);
         if(!user&&!new[]{"Stop","agentStop","AfterAgent","afterAgentResponse","post_cascade_response","assistant"}.Contains(k))return false;
         object o;var data=e.TryGetValue("tool_info",out o)?o as Dictionary<string,object>:e;
@@ -1223,7 +1264,8 @@ partial class Tiny : Window {
     }
     static string BridgeAnswer(string app,string reason){var json=new System.Web.Script.Serialization.JavaScriptSerializer();
         if(app=="gemini")return json.Serialize(new{decision="deny",reason=reason});
-        if(app=="other")return json.Serialize(new{decision="block",reason=reason});
+        if(app=="cursor")return json.Serialize(new{followup_message=reason});
+        if(app=="other"||app=="claudecode"||app=="copilot"||app=="opencode")return json.Serialize(new{decision="block",reason=reason});
         return "{}";
     }
     static string BridgeConfig(string app,string exe){
@@ -1231,7 +1273,7 @@ partial class Tiny : Window {
         var js=new System.Web.Script.Serialization.JavaScriptSerializer();
         if(app=="opencode")return OC.Replace("EXE_PATH",js.Serialize(exe));
         var dict=new Dictionary<string,object>();
-        string[] keys=app=="gemini"?new[]{"BeforeAgent","AfterAgent"}:app=="cursor"?new[]{"beforeSubmitPrompt","afterAgentResponse"}:app=="windsurf"?new[]{"pre_user_prompt","post_cascade_response"}:app=="copilot"?new[]{"userPromptSubmitted","agentStop"}:new[]{"UserPromptSubmit","Stop"};
+        string[] keys=app=="gemini"?new[]{"BeforeAgent","AfterAgent"}:app=="cursor"?new[]{"beforeSubmitPrompt","afterAgentResponse","stop"}:app=="windsurf"?new[]{"pre_user_prompt","post_cascade_response"}:app=="copilot"?new[]{"userPromptSubmitted","agentStop"}:new[]{"UserPromptSubmit","Stop"};
         foreach(var k in keys){
             string command="\""+exe+"\" --watch --bridge="+app+" --event="+k;
 
@@ -1244,7 +1286,7 @@ partial class Tiny : Window {
         return js.Serialize(root);
     }
     static string Locate(string key,string[] bins){
-        if(key=="other")return "";
+        if(key=="other"||key=="claudecode")return "";
         string name=key=="copilot"?"code":key=="ag"?"antigravity":key;
         var dirs=bins.Concat(new[]{"Microsoft VS Code","Cursor","Windsurf","Antigravity","OpenCode"}.SelectMany(x=>new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",x),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),x)})).Concat(new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"npm"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".opencode","bin")});
         foreach(string dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase)){
@@ -1285,6 +1327,13 @@ partial class Tiny : Window {
         if(key=="codex"||key=="ag"){ConnectProject(key=="ag");return;}
         try{
             var exe=System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+            if(key=="claudecode"){
+                if(Ask("复制 Claude Code 通知配置？\n手动合并到你选择的项目设置后才会接收新要求和结束通知。智能模式会交给所选模型，催办最多追加一轮。这里不会打开软件或改动项目。")){
+                    Clipboard.SetText(BridgeConfig(key,exe));
+                    Note("已复制 · 请自行合并通知设置");
+                }
+                return;
+            }
             if(key=="other"){
                 var snippet="\""+exe+"\" --watch --bridge=other";
                 Clipboard.SetText(snippet);
@@ -1309,38 +1358,71 @@ partial class Tiny : Window {
 
     const string OC=@"import { spawn } from ""node:child_process"";
 const exe = EXE_PATH;
-function emit(session,role,text) {
+const marker=""[别漏了·收工核对]"";
+function emit(session,role,text,session_title="""",continued=false) {
   return new Promise(resolve=>{
-    if(!text || text.length>48000)return resolve();
-    const child=spawn(exe,[""--watch"",""--bridge=opencode""],{stdio:[""pipe"",""ignore"",""ignore""],windowsHide:true});
-    child.on(""error"",resolve); child.on(""close"",resolve); child.stdin.on(""error"",resolve);
-    child.stdin.end(JSON.stringify({session,role,text}));
+    if(!text || text.length>48000)return resolve("""");
+    const child=spawn(exe,[""--watch"",""--bridge=opencode""],{stdio:[""pipe"",""pipe"",""ignore""],windowsHide:true});
+    let result="""";
+    child.stdout.setEncoding(""utf8"");
+    child.stdout.on(""data"",chunk=>{if(result.length<12000)result+=chunk;});
+    child.on(""error"",()=>resolve(""""));
+    child.on(""close"",code=>{
+      try{
+        const r=JSON.parse(result);
+        if(!code&&!continued&&role===""assistant""&&r.decision===""block""&&typeof r.reason===""string""&&r.reason.startsWith(marker)&&r.reason.length<1600)return resolve(r.reason);
+      }catch{}
+      resolve("""");
+    });
+    child.stdin.on(""error"",()=>{});
+    child.stdin.end(JSON.stringify({session,role,text,session_title,stop_hook_active:continued}));
   });
 }
 export const Mousecheck = async ({client})=>{
- const pending = new Map();
+ const pending=new Map(),sent=new Map();
  return {
   ""chat.message"":async(input,output)=>{
     const session=input.sessionID;
     const text=output.parts.filter(p=>p.type===""text""&&!p.synthetic&&!p.ignored).map(p=>p.text).join(""\n"");
     if(!session||!text)return;
-    pending.set(session,output.message.id);
+    const record={id:output.message.id,continued:text.startsWith(marker),working:false};
+    pending.set(session,record);
+    if(record.continued||input.parentID)return;
+    sent.delete(session);
     await emit(session,""user"",text);
   },
   event:async({event})=>{
+    const id=event.properties?.sessionID;
+    if([""session.error"",""session.deleted""].includes(event.type)){pending.delete(id);sent.delete(id);return;}
     if(event.type!==""session.idle"")return;
-    const id=event.properties.sessionID;
-    if(!pending.has(id))return;
     const turn=pending.get(id);
-    pending.delete(id);
+    if(!turn||turn.working||!turn.id)return;
+    turn.working=true;
     try{
-      const rows=(await client.session.messages({path:{id},query:{limit:12}})).data;
-      const last=rows.filter(x=>x.info.role===""assistant""&&x.info.parentID===turn&&!x.info.error).pop();
-      if(last)await emit(id,""assistant"",last.parts.filter(p=>p.type===""text""&&!p.ignored&&!p.synthetic).map(p=>p.text).join(""\n""));
-    }catch{}
+      const path={id};
+      const latest=async()=>{
+        const rows=(await client.session.messages({path,query:{limit:12}})).data;
+        const user=rows.filter(x=>x.info.role===""user"").pop();
+        const last=rows.filter(x=>x.info.role===""assistant"").pop();
+        return user?.info.id===turn.id&&last?.info.parentID===turn.id&&!last.info.error&&last.info.finish===""stop""?last:null;
+      };
+      const last=await latest();
+      if(!last||pending.get(id)!==turn)return;
+      const info=(await client.session.get({path})).data;
+      if(!info||info.parentID||pending.get(id)!==turn)return;
+      const text=last.parts.filter(p=>p.type===""text""&&!p.ignored&&!p.synthetic).map(p=>p.text).join(""\n"");
+      const reason=await emit(id,""assistant"",text,info.title||"""",turn.continued);
+      if(!reason||turn.continued||sent.get(id)===turn.id||pending.get(id)!==turn)return;
+      if((await latest())?.info.id!==last.info.id||pending.get(id)!==turn)return;
+      sent.set(id,turn.id);
+      const options={path,body:{parts:[{type:""text"",text:reason}]}};
+      if(typeof client.session.promptAsync===""function"")await client.session.promptAsync(options);
+      else await client.session.prompt(options);
+    }catch{}finally{if(pending.get(id)===turn)pending.delete(id);}
   }
  };
-};";
+};
+";
     void BridgeWindow(){
         string title="接入编程工具";
         var dialog=new Window{Title=title,Icon=base.Icon,FontFamily=FontFamily,Width=Math.Min(500,SystemParameters.WorkArea.Width),
@@ -1361,12 +1443,12 @@ export const Mousecheck = async ({client})=>{
         intro.Margin=new Thickness(0,8,0,12);intro.TextWrapping=TextWrapping.Wrap;content.Children.Add(intro);
         var list=new StackPanel();
         content.Children.Add(new ScrollViewer{Content=list,MaxHeight=Math.Max(128,SystemParameters.WorkArea.Height-185),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        string[] desc={"记录、核对、催办","Gemini 项目对话","记录、核对、催办","记录、核对","记录要求，回复需宿主提供正文","记录、核对 · 项目插件","记录、核对 · Cascade","复制命令 · 自定义消息来源"};
+        string[] desc={"记录、核对、催办","Gemini 项目对话","记录、核对、催办","记录、核对、催办","通知含回复时才核对和催办","核对、催办 · 项目插件","记录、核对 · Cascade","复制命令 · 自定义消息来源","手动接入 · 仅复制通知配置"};
         for(int i=0;i<AppKeys.Length;i++){
             var key=AppKeys[i];var label=AppNames[i];
             var grid=G(-1,146);grid.Margin=new Thickness(12,6,12,6);
             var l=new StackPanel();l.Children.Add(T(label,14,ink));l.Children.Add(T(desc[i],11,muted));Put(grid,l,0);
-            var badge=T(i==7?"查看说明  ›":"查找中…",12,sage);
+            var badge=T(i>=7?"查看说明  ›":"查找中…",12,sage);
             badge.HorizontalAlignment=HorizontalAlignment.Right;Put(grid,badge,1);
             var tile=Btn(grid,label,()=>{dialog.Close();ChooseBridge(key);},"#F7F8F2","#E9EEDD",10);
             tile.Margin=new Thickness(0,0,0,5);tile.Height=58;list.Children.Add(tile);
@@ -1377,8 +1459,20 @@ export const Mousecheck = async ({client})=>{
         }
         var opt=Btn(T("Codex · 补记设置  ›",12,sage),"选择补记目录",()=>{dialog.Close();RecoveryOptions();},"#F1F3EA");
         opt.Height=36;list.Children.Insert(1,opt);
-        if(test){Expect(list.Children.Count==9,"tools and recovery");return;}
+        if(test){
+            Expect(list.Children.Count==10,"tools and recovery");
+            CheckCaption(opt,390);
+            RecoveryOptions();
+            return;
+        }
         dialog.ShowDialog();
+    }
+    static void CheckCaption(Button button,double width){
+        button.Measure(new Size(width,48));button.Arrange(new Rect(0,0,width,button.DesiredSize.Height));button.UpdateLayout();
+        var text=(TextBlock)button.Content;
+        var pt=text.TranslatePoint(new Point(text.ActualWidth/2,text.ActualHeight/2),button);
+        Expect(text.TextAlignment==TextAlignment.Center&&Math.Abs(pt.X-button.ActualWidth/2)<=1&&
+               Math.Abs(pt.Y-button.ActualHeight/2)<=1,"button caption "+text.Text);
     }
     void BridgeCheck(){
         BridgeWindow();
@@ -1410,6 +1504,34 @@ export const Mousecheck = async ({client})=>{
             Expect(ForSession(id).Single().done==(key!="copilot"),"receipt "+key);
             items.RemoveAll(t=>t.session==id);sessions.Remove(id);watching.Remove(id);
         }
+        string manual="--bridge=claudecode",mid="link/claudecode/fixture";
+        var config=BridgeConfig("claudecode",@"C:\Sample\mousecheck.exe");
+        Expect(config.Contains("UserPromptSubmit")&&config.Contains("Stop")&&config.Contains("--bridge=claudecode"),"manual config only");
+        SendTest(new{session_id="fixture",hook_event_name="UserPromptSubmit",prompt="添加搜索按钮；添加保存按钮"},false,manual);
+        Expect(Origin(mid)=="Claude Code"&&ForSession(mid).Count()==2,"manual source");
+        var response=SendTest(new{session_id="fixture",hook_event_name="Stop",last_assistant_message="已完成：添加搜索按钮",stop_hook_active=false},false,manual);
+        Expect(response.Contains("block")&&response.Contains("保存按钮")&&!response.Contains("搜索按钮"),"manual one reminder");
+        Expect(SendTest(new{session_id="fixture",hook_event_name="Stop",last_assistant_message="还没做好",stop_hook_active=true},false,manual)=="","manual no loop");
+        items.RemoveAll(t=>t.session==mid);sessions.Remove(mid);watching.Remove(mid);
+foreach(string key in new[]{"cursor","opencode","copilot"}){
+            string input="--bridge="+key,sid="link/"+key+"/try";
+            SendTest(new{session_id="try",role="user",session_title="示例标题",text="添加搜索按钮；添加保存按钮"},false,input);
+            Expect(ForSession(sid).Count()==2&&SourceName(sid).Contains("示例标题"),"caption "+key);
+            string vote=SendTest(new{session_id="try",role="assistant",text="已完成：添加搜索按钮"},false,input);
+            if(key=="cursor"){
+                Expect(vote=="{}","no early reminder");
+                vote=SendTest(new{conversation_id="try",status="completed",loop_count=0},false,input+" --event=stop");
+                Expect(vote.Contains("followup_message"),"completed turn");
+                Expect(SendTest(new{conversation_id="try",status="completed",loop_count=1},false,input+" --event=stop")=="{}","cursor once");
+            }else Expect(vote.Contains("block"),"block "+key);
+            Expect(vote.Contains("保存按钮")&&!vote.Contains("搜索按钮"),"scope "+key);
+            items.RemoveAll(t=>t.session==sid);sessions.Remove(sid);watching.Remove(sid);captions.Remove(sid);
+        }
+        SendTest(new{conversation_id="cancelled",role="user",text="添加搜索按钮"},false,"--bridge=cursor");
+        SendTest(new{conversation_id="cancelled",role="assistant",text="仍未完成"},false,"--bridge=cursor");
+        Expect(SendTest(new{conversation_id="cancelled",status="aborted",loop_count=0},false,"--bridge=cursor --event=stop")=="{}","no restart after abort");
+        items.RemoveAll(t=>t.session=="link/cursor/cancelled");sessions.Remove("link/cursor/cancelled");watching.Remove("link/cursor/cancelled");
+
         string adapter="--bridge=other";
         string testId="link/other/portable";
         SendTest(new{session_id="portable",hook_event_name="UserPromptSubmit",prompt="添加搜索按钮；添加保存按钮"},false,adapter);
@@ -1423,7 +1545,12 @@ export const Mousecheck = async ({client})=>{
 
 
     void PipeCheck(){
-        Listen();BridgeCheck();RecoveryCheck();
+        Listen();BridgeCheck();RecoveryCheck();TestSelection();
+        var self=System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+        var registration=new[]{self,new string('F',64)};
+        Expect(SharesProfile(registration,self,self)&&!SharesProfile(registration,"other",self),"registered local shortcut");
+        var fake=Path.Combine(folder,"simulation.dat");File.WriteAllText(fake,"fake");
+        Expect(!SharesProfile(registration,fake,fake),"reject mismatched file");File.Delete(fake);
         string id="local-only";
         Func<string,string> say=t=>SendTest(new{session_id=id,hook_event_name="UserPromptSubmit",prompt=t});
         Func<string,bool,string> end=(t,active)=>SendTest(new{session_id=id,hook_event_name="Stop",last_assistant_message=t,stop_hook_active=active});

@@ -123,7 +123,9 @@ partial class Tiny {
             paused.Remove(sid);hiddenGroups.Remove(sid);
 
         }
+        cursorTurns.Remove(sid);cursorReady.Remove(sid);
         if(action=="delete"){
+            captions.Remove(sid);
             items.RemoveAll(a=>a.session==sid);
             if(undo!=null&&undo.session==sid)undo=null;
             foldedGroups.Remove(sid);expanded.RemoveWhere(a=>a.session==sid);
