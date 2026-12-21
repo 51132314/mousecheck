@@ -300,27 +300,119 @@ fn request(tasks : Array[Task], msg : String) -> Unit {
 }
 
 ///|
+/// Attribute one result to each independent clause, including natural word order.
+fn evidence_key(s : String) -> String {
+  let mut key = clean(s)
+  for
+    (a, b) in [
+      ("右键标题的弹窗", "标题右键菜单"),
+      ("右键标题", "标题右键"),
+      ("标题栏右键", "标题右键"),
+      ("的二级菜单", "菜单"),
+      ("二级菜单", "菜单"),
+      ("管理窗口", "管理"),
+      ("管理面板", "管理"),
+      ("圆角的弹窗", "圆角"),
+      ("圆角弹窗", "圆角"),
+      ("换成", ""),
+      ("改为", ""),
+      ("改成", ""),
+      ("加上", ""),
+      ("增加", ""),
+      ("也", ""),
+      ("现在", ""),
+      ("调整为", ""),
+      ("重新设计", "美化"),
+      ("换肤", "美化"),
+      ("丑丑的", "美化"),
+      ("变好看", "美化"),
+      ("做成", ""),
+      ("变成", ""),
+    ] {
+    key = key.replace_all(old=a, new=b)
+  }
+  key
+}
+
+///|
+fn safe_result(s : String) -> Bool {
+  !has(s, [
+    "未", "不会", "没有", "没", "不支持", "不通过", "不能", "不算",
+    "还差", "失败", "准备", "打算", "我会", "建议", "稍后", "可以做",
+    "如果", "计划", "待确认", "尚需", "？", "?", "同意", "批准", "接下来",
+    "示例", "例如", "可能", "将要", "将会", "只是", "还需", "你说",
+    "并非", "回滚",
+  ])
+}
+
+///|
+fn evidence(t : Task, line : String) -> Bool {
+  if t.title.has_prefix("排查") &&
+    !has(line, ["查明", "查到", "原因是", "定位到", "查清"]) {
+    return false
+  }
+  let k = evidence_key(t.title)
+  let r = evidence_key(line)
+  if k.length() >= 3 && r.contains(k) {
+    return true
+  }
+  if k.has_suffix("美化") &&
+    has(r, ["圆角", "图标", "鼠尾草绿", "样式"]) &&
+    r.contains(k.replace(old="美化", new="")) {
+    return true
+  }
+  if t.title.has_prefix("排查") {
+    return r.contains(k.replace(old="排查", new=""))
+  }
+  matches(t.title, line)
+}
+
+///|
 fn reconcile(tasks : Array[Task], reply : String) -> Unit {
-  for line in segments(reply) {
-    if has(line, [
-        "未", "不会", "没有", "没", "不支持", "不能", "失败", "准备",
-        "打算", "我会", "建议", "稍后", "可以做", "如果", "计划",
-        "待确认", "尚需", "？", "?", "同意", "批准", "接下来",
-      ]) {
+  let mut summary = false
+  for raw in reply.split("\n") {
+    let row = raw.trim().to_owned()
+    if row.has_prefix("已完成：") &&
+      !has(row, ["？", "?", "示例", "尚未"]) {
+      let name = row.replace(old="已完成：", new="").trim().to_owned()
+      let hits = tasks.filter(fn(t) { t.state == "待办" && t.title == name })
+      if hits.length() == 1 {
+        hits[0].state = "完成"
+        hits[0].proof = row
+        continue
+      }
+    }
+    let bullet = row.has_prefix("- ") || row.has_prefix("• ")
+    if !bullet {
+      summary = safe_result(row) &&
+        has(row, [
+          "做好了", "做好啦", "已启用", "已完成以下", "已上线",
+          "改好了",
+        ])
+    }
+    if !safe_result(row) &&
+      has(row, ["其实", "但是", "不过", "并未", "并没有", "回滚"]) {
       continue
     }
-    if !has(line, [
-        "已", "完成", "做好了", "加上了", "添加了", "通过", "修好了",
-        "改好了", "恢复了", "实现了", "生效了",
-      ]) {
-      continue
-    }
-    let found = tasks.filter(fn(t) {
-      t.state == "待办" && matches(t.title, line)
-    })
-    if found.length() == 1 {
-      found[0].state = "完成"
-      found[0].proof = line
+    for line in segments(row) {
+      if !safe_result(line) {
+        continue
+      }
+      if !(bullet && summary) &&
+        !has(line, [
+          "已", "完成", "做好了", "加上了", "添加了", "通过", "修好了",
+          "改好了", "恢复了", "实现了", "生效了", "查明", "查到",
+          "原因是", "定位到", "查清", "改成了", "换成了",
+        ]) {
+        continue
+      }
+      let found = tasks.filter(fn(t) {
+        t.state == "待办" && evidence(t, line)
+      })
+      if found.length() == 1 {
+        found[0].state = "完成"
+        found[0].proof = line
+      }
     }
   }
 }

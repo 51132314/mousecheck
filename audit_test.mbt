@@ -119,3 +119,31 @@ test "stable ordinal revision preserves the subject and previous evidence" {
     content="待办\t搜索\t\n取消\t保存\t取消第2项",
   )
 }
+
+///|
+test "evidence in free prose, scoped lists and exact constraints" {
+  inspect(
+    @mousecheck.audit(
+      "用户：管理也换成圆角的弹窗\n助手：管理窗口已经改成圆角",
+    ),
+    content="完成\t管理也换成圆角的弹窗\t管理窗口已经改成圆角",
+  )
+  inspect(
+    @mousecheck.audit(
+      "用户：搜索标题\n助手：已完成以下\n- 搜索标题",
+    ),
+    content="完成\t搜索标题\t- 搜索标题",
+  )
+  inspect(
+    @mousecheck.audit(
+      "用户：搜索标题\n助手：准备做以下\n- 搜索标题",
+    ),
+    content="待办\t搜索标题\t",
+  )
+  inspect(
+    @mousecheck.audit(
+      "用户：按钮不要阴影\n助手：已完成：按钮不要阴影",
+    ),
+    content="完成\t按钮不要阴影\t已完成：按钮不要阴影",
+  )
+}
