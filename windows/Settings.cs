@@ -13,12 +13,14 @@ partial class Tiny {
     static string modelFile{get{return Path.Combine(folder,"model.dat");}}
     void LoadModel(){
         if(test||demo||isolated||trial)return;
+        if(existingInstall&&!File.Exists(modelFile)){smart=!File.Exists(localFlag);return;}
         try{profile=ModelProfile.Read(modelFile);smart=profile!=null&&profile.Enabled;}
         catch{profile=null;smart=false;failure="请重新设置模型";}
     }
     void SwitchMode(){
         if(demo||isolated||trial||test){Note("离线演示使用普通模式");return;}
         if(busy||writing||configuring){Note("请先结束当前操作");return;}
+        if(existingInstall&&profile==null&&!File.Exists(modelFile)){ToggleExisting();return;}
         if(!smart){Configure();return;}
         profile.Enabled=false;
         try{profile.Save(modelFile);}
@@ -108,7 +110,7 @@ partial class Tiny {
         }
         void ClearSaved(){
             if(MessageBox.Show(this,"清除已保存的模型和密钥，切回普通模式？待办会保留。","别漏了",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            try{if(File.Exists(modelFile))File.Delete(modelFile);key.Clear();Value=null;DialogResult=true;}
+            try{if(existingInstall)File.WriteAllText(localFlag,"local");if(File.Exists(modelFile))File.Delete(modelFile);key.Clear();Value=null;DialogResult=true;}
             catch{error.Text="无法清除，请检查本机存储权限。";}
         }
         public void CheckFields(){

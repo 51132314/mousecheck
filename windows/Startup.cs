@@ -5,7 +5,7 @@ using System.Diagnostics;
 using Microsoft.Win32;
 partial class Tiny {
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
-    const string RunName="TinyTodoContest";
+    static string RunName{get{return existingInstall?"TinyTodoDaily":"TinyTodoContest";}}
     static string RunCommand{get{return "\""+Process.GetCurrentProcess().MainModule.FileName+"\" --show";}}
     static string ReadRun(){
         using(var k=Registry.CurrentUser.OpenSubKey(RunKey))return k==null?null:k.GetValue(RunName) as string;

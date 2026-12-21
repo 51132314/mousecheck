@@ -49,11 +49,11 @@ partial class Tiny {
             while(true){
                 System.Threading.Thread.Sleep(1150);
                 try{
-                    if(!File.Exists(path))continue;
+
                     var focus=Path.Combine(folder,"focus.txt");
                     if(!File.Exists(focus))continue;
                     var tracked=new HashSet<string>(File.ReadAllLines(focus));
-                    using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                    if(File.Exists(path))using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
                         if(f.Length<offset){offset=0;index.Clear();}
                         if(f.Length>offset){
                             f.Position=offset;var end=f.Length;
@@ -71,7 +71,11 @@ partial class Tiny {
                         }
                     }
                     var counts=index.Values.GroupBy(n=>n,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.Count(),StringComparer.OrdinalIgnoreCase);
-                    string raw=parser.Serialize(index.Where(x=>tracked.Contains(x.Key)).ToDictionary(x=>x.Key,x=>new[]{x.Value,"Codex",counts[x.Value]==1?"unique":"shared"}));
+                    var merged=index.Where(x=>tracked.Contains(x.Key)).ToDictionary(x=>x.Key,x=>new[]{x.Value,"Codex",counts[x.Value]==1?"unique":"shared"});
+                    foreach(var pair in sourceLabels)if(tracked.Contains(pair.Key))merged[pair.Key]=(string[])pair.Value.Clone();
+                    foreach(var group in merged.Values.GroupBy(v=>v[0],StringComparer.OrdinalIgnoreCase).Where(g=>g.Count()>1))
+                        foreach(var entry in group)entry[2]="shared";
+                    string raw=parser.Serialize(merged);
                     if(raw!=last){
                         var next=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string,string[]>>(raw);
                         if(next==null||next.Values.Any(v=>v==null||v.Length!=3))continue;
