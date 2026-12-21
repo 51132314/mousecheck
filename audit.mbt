@@ -171,6 +171,68 @@ fn symptom(s : String) -> String? {
 ///|
 
 ///|
+/// An ordinal names the original row, even after earlier work is closed.
+fn revise_by_position(tasks : Array[Task], line : String) -> Bool {
+  if !line.contains("第") {
+    return false
+  }
+  let chinese = [
+    "一", "二", "三", "四", "五", "六", "七", "八", "九", "十",
+  ]
+  for i, t in tasks {
+    let number = (i + 1).to_string()
+    let labels = if i < chinese.length() {
+      [number, chinese[i]]
+    } else {
+      [number]
+    }
+    for n in labels {
+      for suffix in ["项", "条", "个"] {
+        let refname = "第" + n + suffix
+        if line == "取消" + refname || line == refname + "不用做了" {
+          if t.state == "待办" {
+            t.state = "取消"
+            t.proof = line
+          }
+          return true
+        }
+        for verb in ["改成", "换成", "改为"] {
+          let start = refname + verb
+          if !line.has_prefix(start) {
+            continue
+          }
+          let next = line.replace(old=start, new="").trim().to_owned()
+          if next.length() < 2 {
+            return true
+          }
+          let mut title = next
+          let colors = [
+            "红色", "蓝色", "绿色", "白色", "黑色", "黄色", "紫色",
+          ]
+          if colors.contains(next) {
+            for old in colors {
+              if t.title.contains(old) {
+                title = t.title.replace(old~, new=next)
+                break
+              }
+            }
+          }
+          if t.state == "待办" {
+            t.title = title
+          } else if !tasks.any(fn(x) { x.state == "待办" && x.title == title }) {
+            tasks.push({ title, state: "待办", proof: "", })
+          }
+          return true
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
+
+///|
 fn request(tasks : Array[Task], msg : String) -> Unit {
   if has(msg, [
       "举例", "比如说", "假如", "如果", "原样写入", "仅讨论",
@@ -200,6 +262,9 @@ fn request(tasks : Array[Task], msg : String) -> Unit {
         "可以", "好的", "同意", "启用", "继续", "就这样", "谢谢",
         "好吧",
       ].contains(line) {
+      continue
+    }
+    if revise_by_position(tasks, line) {
       continue
     }
     if line.has_prefix("取消") || line.has_prefix("不用") {

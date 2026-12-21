@@ -105,3 +105,17 @@ test "real fault, hypothetical, status query and repeated symptoms" {
     content="待办\t排查待办未自动勾选\t",
   )
 }
+
+///|
+test "stable ordinal revision preserves the subject and previous evidence" {
+  inspect(
+    @mousecheck.audit(
+      "用户：1. 标题居中 2. 红色按钮\n助手：标题已居中\n用户：第二个改成蓝色\n用户：第1条改为标题左对齐",
+    ),
+    content="完成\t标题居中\t标题已居中\n待办\t蓝色按钮\t\n待办\t标题左对齐\t",
+  )
+  inspect(
+    @mousecheck.audit("用户：1. 搜索 2. 保存\n用户：取消第2项"),
+    content="待办\t搜索\t\n取消\t保存\t取消第2项",
+  )
+}
