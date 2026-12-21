@@ -84,21 +84,41 @@ fn segments(text : String) -> Array[String] {
   }
   let chars = normalized.to_array()
   let out : Array[Char] = []
-  for i, c in chars {
-    if c >= '1' &&
-      c <= '9' &&
-      i + 1 < chars.length() &&
-      (chars[i + 1] == '.' || chars[i + 1] == '、' || chars[i + 1] == ')') &&
-      (i + 2 >= chars.length() || chars[i + 2] < '0' || chars[i + 2] > '9') &&
-      (i == 0 || chars[i - 1] != '.') {
-      out.push('\n')
-    } else if i > 0 &&
-      out.last() == Some('\n') &&
-      (c == '.' || c == '、' || c == ')') {
-      continue
-    } else {
-      out.push(c)
+  let mut i = 0
+  while i < chars.length() {
+    let c = chars[i]
+    let paren = c == '(' || c == '（'
+    let start = if paren { i + 1 } else { i }
+    let mut end = start
+    while end < chars.length() && chars[end] >= '0' && chars[end] <= '9' {
+      end += 1
     }
+    if end > start &&
+      end - start <= 2 &&
+      end < chars.length() &&
+      (
+        paren ||
+        i == 0 ||
+        (chars[i - 1] != '.' && !(chars[i - 1] >= '0' && chars[i - 1] <= '9'))
+      ) {
+      let mark = chars[end]
+      let decimal = mark == '.' &&
+        end + 1 < chars.length() &&
+        chars[end + 1] >= '0' &&
+        chars[end + 1] <= '9'
+      if !decimal &&
+        (
+          mark == ')' ||
+          mark == '）' ||
+          (!paren && (mark == '、' || mark == '.' || mark == '．'))
+        ) {
+        out.push('\n')
+        i = end + 1
+        continue
+      }
+    }
+    out.push(c)
+    i += 1
   }
   String::from_array(out)
   .split("\n")

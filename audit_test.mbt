@@ -63,3 +63,13 @@ test "duplicate and progress question" {
     content="待办\t修复登录\t",
   )
 }
+
+///|
+test "wide list markers and nested version numbers" {
+  inspect(
+    @mousecheck.audit(
+      "用户：（9）版本 1.2.3（10）字号 12.5 11、按钮变小",
+    ),
+    content="待办\t版本 1.2.3\t\n待办\t字号 12.5\t\n待办\t按钮变小\t",
+  )
+}
