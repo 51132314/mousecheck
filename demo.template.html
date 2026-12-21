@@ -1,0 +1,28 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>别漏了 · mousecheck</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f4ed;color:#2f382b;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif;margin:0}main{margin:auto;max-width:1030px;padding:6vh 5vw}header{display:flex;align-items:center;gap:12px}svg{width:49px}h1{font-size:24px;margin:0}small,p{color:#667058}small{letter-spacing:.07em}h2{font-size:clamp(28px,4vw,42px);margin:40px 0 4px}p{margin:0 0 24px}section{display:grid;grid-template-columns:1.12fr 1fr;gap:16px}article{padding:22px;border:1px solid #dfe4d6;background:white;border-radius:20px;min-width:0}label,strong{font-weight:650}textarea{border:1px solid #e1e6d9;background:#fafbf7;border-radius:10px;width:100%;min-height:252px;font:15px/1.9 inherit;font-family:inherit;font-size:15px;line-height:1.9;padding:13px;margin:14px 0 8px;resize:vertical;color:inherit}button{padding:10px 14px;border:0;border-radius:12px;cursor:pointer;color:#fff;background:#526641;font:inherit;font-size:14px;margin:3px 6px 0 0}button+button{background:#eff1e6;color:#536345}button:hover{filter:brightness(.95)}ul{padding:0;list-style:none}li{border-top:1px solid #e9ecdf;padding:12px 4px;overflow-wrap:anywhere}li b{font-size:12px;background:#e6eedc;padding:5px 8px;border-radius:7px;margin-right:9px;color:#456239}li.pending b{background:#ffedcd;color:#784e0d}li div{font-size:13px;color:#64705a;margin:5px 0 0 54px}footer{margin-top:22px;font-size:13px;color:#626c54}progress{width:100%;accent-color:#6e8655;margin-top:18px;height:10px}@media(max-width:720px){section{display:block}article{margin-bottom:12px}main{padding-top:20px}h2{margin-top:22px}}
+</style>
+<main><header><svg viewBox="0 0 60 42" fill="none" stroke="#263325" stroke-width="2.6" stroke-linecap="round"><path d="M12 34Q3 34 4 25T13 21M15 34Q5 21 20 16C16 2 34 1 34 14Q43 10 49 23L56 29Q54 35 45 35Z"/><circle cx="42" cy="22" r="1.4"/><path d="M24 16Q20 8 28 11M50 30l9-3M50 31l8 3"/></svg><h1>别漏了</h1><small>mousecheck / MoonBit</small></header>
+<h2>说好了四件事，还差哪一件？</h2><p>编辑左边的对话，看看哪些要求有了明确的完成说明。</p>
+<section><article><label for="chat">对话回放</label><textarea id="chat" maxlength="12000" spellcheck="false">__EXAMPLE__</textarea>
+<button id="finish">补一句导出结果</button><button id="reset">重置示例</button></article>
+<article aria-live="polite"><strong id="summary"></strong><progress id="progress"></progress><ul id="tasks"></ul></article></section>
+<footer>在本地运行，不会上传或保存输入。每行以「用户：」或「助手：」开头。只核对文字证据，不验证交付物。</footer></main>
+<script>const exports={};__MOON__
+const get=id=>document.getElementById(id), chat=get('chat'), demo=chat.value
+function draw(){
+ const rows=exports.audit(chat.value).split('\n').filter(Boolean).map(r=>r.split('\t'))
+ const left=rows.filter(r=>r[0]==='待办').length
+ get('summary').textContent=rows.length?'剩余 '+left+' 项　/　共 '+rows.length+' 项':'还没有识别到要求'
+ get('progress').max=rows.length||1;get('progress').value=rows.length-left
+ get('tasks').replaceChildren()
+ for(const [state,title,proof] of rows.sort((a,b)=>Number(b[0]==='待办')-Number(a[0]==='待办'))){
+  const li=document.createElement('li'),tag=document.createElement('b'),note=document.createElement('div')
+  if(state==='待办')li.className='pending'
+  tag.textContent=state;note.textContent=proof||'还没有找到对应的完成说明'
+  li.append(tag,document.createTextNode(title),note);get('tasks').append(li)
+ }
+}
+chat.oninput=draw;get('finish').onclick=()=>{chat.value+='\n助手：导出 CSV 已完成。';draw()};get('reset').onclick=()=>{chat.value=demo;draw()};draw()
+</script></html>

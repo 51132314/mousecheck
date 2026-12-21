@@ -1,0 +1,16 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
+const src=fs.readFileSync('_build/mousecheck.html','utf8')
+const box=()=>({children:[],append(...xs){this.children.push(...xs)},replaceChildren(){this.children=[]}})
+const nodes={chat:{value:src.split('spellcheck="false">')[1].split('</textarea>')[0]}}
+const document={getElementById(id){return nodes[id]??=box()},createTextNode:t=>t,createElement:box}
+vm.runInNewContext(src.split('<script>')[1].split('</script>')[0],{document})
+assert.equal(nodes.tasks.children.length,4)
+assert.equal(nodes.tasks.children[0].children[1],'导出 CSV')
+nodes.finish.onclick()
+assert.equal(nodes.progress.value,4)
+nodes.reset.onclick()
+assert.equal(nodes.progress.value,3)
+nodes.chat.value='用户：保存文件\n助手：暂未保存文件'
+nodes.chat.oninput()
+assert.equal(nodes.progress.value,0)
+console.log('demo: initial, finish, reset, edit passed')

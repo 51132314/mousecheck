@@ -2,7 +2,13 @@
 
 一个用 MoonBit 写的中文对话核对工具。你提了三个要求，中途又补一个，助手说做好了。还有哪条没交代？
 
-## 试试看
+## 直接打开演示
+
+在 [Releases](https://github.com/51132314/mousecheck/releases) 下载演示压缩包，解压后用浏览器打开 `mousecheck.html`。把导出结果补上，剩余项会从 1 变成 0。试试把结果改成「助手：准备导出 CSV」，工具会保留这一项。无需安装任何插件。
+
+自行构建时，在下方的 `moon build --target js` 之后执行 `node demo.cjs`，得到 `_build/mousecheck.html`。运行 `node demo-test.cjs` 可检查页面脚本的初始展示、补充、重置和编辑行为。页面只用文本节点展示输入，判断逻辑来自同一个 MoonBit 模块。发行包附带 MoonBit 标准库许可与声明。
+
+## 命令行演示
 
 需要 MoonBit 工具链和 Node.js 20 以上版本。无需模型密钥、联网服务或第三方依赖。
 
