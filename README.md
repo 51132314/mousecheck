@@ -4,7 +4,7 @@
 
 ## 直接打开演示
 
-在 [Releases](https://github.com/51132314/mousecheck/releases) 下载演示压缩包，解压后用浏览器打开 `mousecheck.html`。把导出结果补上，剩余项会从 1 变成 0。试试把结果改成「助手：准备导出 CSV」，工具会保留这一项。无需安装任何插件。
+在 [Releases](https://github.com/51132314/mousecheck/releases) 下载演示压缩包，解压后用浏览器打开 `mousecheck.html`。拖动逐行回放滑块，可以看到中途新增的需求。切换「只看漏项」过滤已处理的任务。把导出结果补上，剩余项会从 1 变成 0。试试把结果改成「助手：准备导出 CSV」，工具会保留这一项。无需安装任何插件。
 
 自行构建时，在下方的 `moon build --target js` 之后执行 `node demo.cjs`，得到 `_build/mousecheck.html`。运行 `node demo-test.cjs` 可检查页面脚本的初始展示、补充、重置和编辑行为。页面只用文本节点展示输入，判断逻辑来自同一个 MoonBit 模块。发行包附带 MoonBit 标准库许可与声明。
 
