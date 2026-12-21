@@ -147,3 +147,14 @@ test "evidence in free prose, scoped lists and exact constraints" {
     content="完成\t按钮不要阴影\t已完成：按钮不要阴影",
   )
 }
+
+///|
+test "structured report distinguishes cancelled from completed" {
+  let data = @mousecheck.report(
+    "用户：1. 保存文件 2. 登录 3. 搜索\n用户：取消登录\n助手：文件已保存",
+  )
+  assert_true(data.contains("\"cancelled\":1"))
+  assert_true(data.contains("\"open\":1"))
+  assert_true(data.contains("\"done\":1"))
+  assert_true(data.contains("\"evidence\":\"文件已保存\""))
+}

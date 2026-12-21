@@ -487,3 +487,41 @@ pub fn audit(transcript : String) -> String {
   })
   .join("\n")
 }
+
+///|
+/// Versioned machine-readable report. Keep evidence separate from the task.
+#export_name("report")
+pub fn report(transcript : String) -> String {
+  let tasks = replay(transcript)
+  let rows : Array[Json] = []
+  let mut left = 0
+  let mut done = 0
+  for i, t in tasks {
+    let code = match t.state {
+      "完成" => {
+        done += 1
+        "done"
+      }
+      "取消" => "cancelled"
+      _ => {
+        left += 1
+        "open"
+      }
+    }
+    let item : Json = {
+      "id": Json::Json(i + 1),
+      "title": Json::Json(t.title),
+      "status": Json::Json(code),
+      "evidence": Json::Json(t.proof),
+    }
+    rows.push(item)
+  }
+  let data : Json = {
+    "version": 1,
+    "open": Json::Json(left),
+    "done": Json::Json(done),
+    "cancelled": Json::Json(tasks.length() - left - done),
+    "items": Json::Json(rows),
+  }
+  data.stringify()
+}
