@@ -128,13 +128,70 @@ fn segments(text : String) -> Array[String] {
 }
 
 ///|
+/// Status inquiries are not new work. A symptom may end with a question.
+fn inquiry(s : String) -> Bool {
+  let status = [
+    "改了吗", "做了吗", "做好了吗", "完成了吗", "现在怎么样",
+    "弄好了没", "处理了吗", "有进展吗", "好了吗", "改好了没",
+  ]
+  status.any(fn(q) { s.contains(q) }) &&
+  !has(s, ["顺便", "帮我", "再加", "还要", "请修改"])
+}
+
+///|
+fn symptom(s : String) -> String? {
+  if has(s, [
+      "如果", "假如", "会不会", "比如", "怎么才能", "能不能", "可能",
+    ]) {
+    return None
+  }
+  let mut name = s.trim(chars="？?！!。啊呢呀").to_owned()
+  for
+    prefix in [
+      "可是", "但是", "为什么", "为啥", "怎么", "我的", "这个", "它",
+      "还是", "也", "又",
+    ] {
+    if name.has_prefix(prefix) {
+      name = name.replace(old=prefix, new="")
+    }
+  }
+  if has(name, ["没划掉", "没自动划掉", "没勾上"]) {
+    return Some("排查待办未自动勾选")
+  }
+  if has(name, [
+      "打不开", "闪退", "没反应", "没保存", "不居中", "错位", "点不了",
+      "没记录", "无法加载", "没用", "不显示", "无法导出", "失效",
+      "加载失败",
+    ]) {
+    return Some("排查" + name)
+  }
+  None
+}
+
+///|
+
+///|
 fn request(tasks : Array[Task], msg : String) -> Unit {
   if has(msg, [
       "举例", "比如说", "假如", "如果", "原样写入", "仅讨论",
     ]) {
     return
   }
+  if inquiry(msg) {
+    return
+  }
   for line in segments(msg) {
+    if symptom(line) is Some(title) {
+      if !tasks.any(fn(t) { t.title == title && t.state == "待办" }) {
+        tasks.push({ title, state: "待办", proof: "", })
+      }
+      continue
+    }
+    if has(line, [
+        "通过了离线测试", "请问", "完成情况", "仅供参考", "原话如下",
+      ]) {
+      continue
+    }
     if has(line, [
         "改了吗", "做了吗", "做好了吗", "完成了吗", "现在怎么样",
         "为什么", "怎么判断", "会不会",
@@ -170,13 +227,7 @@ fn request(tasks : Array[Task], msg : String) -> Unit {
         continue
       }
     }
-    let title = if has(line, [
-        "打不开", "闪退", "没反应", "没保存", "不居中", "没划掉",
-      ]) {
-      "排查" + line
-    } else {
-      line
-    }
+    let title = line
     if !tasks.any(fn(t) { t.title == title && t.state == "待办" }) {
       tasks.push({ title, state: "待办", proof: "", })
     }
@@ -225,7 +276,7 @@ fn replay(transcript : String) -> Array[Task] {
   }
   for raw in transcript.split("\n") {
     let line = raw.trim().to_owned()
-    if line.has_prefix("~~~") || line.has_prefix("\x60\x60\x60") {
+    if line.has_prefix("~~~") || line.has_prefix("```") {
       fenced = !fenced
       continue
     }

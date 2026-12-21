@@ -89,3 +89,19 @@ test "role aliases, multiline lists, quotes and tool output" {
     content="待办\t导出图片\t",
   )
 }
+
+///|
+test "real fault, hypothetical, status query and repeated symptoms" {
+  inspect(
+    @mousecheck.audit(
+      "用户：为什么搜索框打不开？\n用户：如果页面没反应怎么办？\n用户：之前说通过了离线测试。这个改了吗",
+    ),
+    content="待办\t排查搜索框打不开\t",
+  )
+  inspect(
+    @mousecheck.audit(
+      "用户：怎么又没划掉？\n用户：可是它也没划掉啊",
+    ),
+    content="待办\t排查待办未自动勾选\t",
+  )
+}
