@@ -86,37 +86,36 @@ partial class Tiny : Window {
     readonly List<string> shownGroups=new List<string>();
     readonly Dictionary<string,Button> pinButtons=new Dictionary<string,Button>();
     static string pinFile{get{return Path.Combine(folder,"pinned.txt");}}
-    int PinRank(string sid){int rank=pins.IndexOf(sid);return rank<0?Int32.MaxValue:rank;}
     void ChangePin(string sid){
         if(writing)return;
-        if(!pins.Remove(sid))pins.Insert(0,sid);
+        PanelToggle(pins,sid);
         if(!test&&!demo&&!isolated&&!trial)try{
             File.WriteAllLines(pinFile+".new",pins);
             if(File.Exists(pinFile))File.Replace(pinFile+".new",pinFile,null);else File.Move(pinFile+".new",pinFile);
         }catch{Note("未能保存置顶顺序");}
         Refresh();view.ScrollToTop();
     }
-    void GroupHeading(string sid){
+    void GroupHeading(Dictionary<string,object> node){
+        var sid=Field(node,"sid");
         shownGroups.Add(sid);
         string name=(paused.Contains(sid)?"已暂停 · ":"")+SourceName(sid);
-        bool recent=sid!=""&&sid==recentSession;
-        bool closed=foldedGroups.Contains(sid);
-        int left=ForSession(sid).Count(a=>!a.done&&!a.cancelled);
+        bool recent=On(node,"current"),closed=On(node,"folded");
+        var left=Field(node,"count");
         var g=G(-1,22,38,30);menus[sid]=MenuFor(sid);g.ContextMenu=menus[sid];g.Background=Brushes.Transparent;g.Height=29;
-        var text=T((closed?"▸  ":"▾  ")+name,12,recent?sage:muted);
+        var text=T(Field(node,"prefix")+name,12,recent?sage:muted);
         text.FontWeight=FontWeights.SemiBold;text.TextTrimming=TextTrimming.CharacterEllipsis;
         text.Margin=new Thickness(6,0,1,0);
         var title=Btn(text,(closed?"展开 · ":"折叠 · ")+name,()=>{
             if(writing)return;
-            if(!foldedGroups.Remove(sid))foldedGroups.Add(sid);
+            PanelToggle(foldedGroups,sid);
             Refresh();
         },caption:false);
         title.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         groupButtons[sid]=title;Put(g,title,0);
         var num=T(left.ToString(),11,muted);num.HorizontalAlignment=HorizontalAlignment.Center;Put(g,num,1);
-        var tag=T(recent?"当前":"选中",10.5,sage);tag.HorizontalAlignment=HorizontalAlignment.Center;
+        var tag=T(Field(node,"tag"),10.5,sage);tag.HorizontalAlignment=HorizontalAlignment.Center;
         Put(g,Btn(tag,"选中此组，手动添加到这里",()=>{if(!writing&&!busy)FocusChat(sid);}),2);
-        bool pinned=pins.Contains(sid);
+        bool pinned=On(node,"pinned");
         var pin=I("M 4,2 L 12,2 M 5,2 L 5.8,7 L 3,10 L 13,10 L 10.2,7 L 11,2 M 8,10 L 8,15",pinned?"取消置顶":"置顶这组待办",()=>ChangePin(sid),pinned?sage:muted,pinned?"#D3DCBD":"#00000000");
         if(!pinned)((Canvas)pin.Content).RenderTransform=new RotateTransform(36,8,8);
         pinButtons[sid]=pin;Put(g,pin,3);
@@ -190,15 +189,6 @@ partial class Tiny : Window {
     static Button I(string d,string name,Action act,string color=muted,string bg="#00000000"){
         var c=Icon(d,color);c.HorizontalAlignment=HorizontalAlignment.Center;
         Button b=Btn(c,name,act,bg);b.Height=27;b.Width=27;return b;
-    }
-    static string Short(string raw){
-        string s=Regex.Replace(raw.Trim(),@"\s+"," ");
-        s=Regex.Replace(s,@"^(?:麻烦你|请你|请帮我|帮我|顺便|记得|麻烦|请再|我想要|我还想|能不能帮我|还有就是|另外再|另外|然后再|再帮我)+","").Trim(' ','，',',','。','！','!','？','?');
-        return s.Length==0?raw.Trim():s;
-    }
-    static string[] Split(string input){
-        return Regex.Split(input,@"[\r\n；;。]+|[，,]?\s*(?:并且|以及|还有|顺便|然后|再帮我|另外)\s*(?=(?:加|把|帮|添|改|删|做|修|补|看|写|找|查|测|调|打|检查|换|让|给|去|确认|发|整理|记录))|[，,、]\s*(?=(?:再|帮我|加|修改|删除|补上|检查|更新|修复|确认|记录|缩短|添加|做|写|测试|取消|不用|不要|改成|换成|把|支持|保存|导出|调整|设置|显示|隐藏))")
-          .Select(x=>x.Trim(' ','，',',','、','\t')).Where(x=>x.Length>0).ToArray();
     }
     void Read(string src){
         if(!File.Exists(src))return;
@@ -305,7 +295,7 @@ partial class Tiny : Window {
         panel.Children.Add(view);
         var foot=G(-1,52,66);foot.Margin=new Thickness(14,2,11,8);foot.Height=28;
         status=T("",11.5,muted);status.TextTrimming=TextTrimming.CharacterEllipsis;status.TextAlignment=TextAlignment.Center;status.Margin=new Thickness(6,0,6,0);
-        var note=Btn(status,"查看说明或撤销刚才的删除",()=>{if(undo!=null){undo.removed=false;undo=null;Save();Refresh();}else if(!String.IsNullOrEmpty(status.Text)){Ask(status.Text.Contains("已处理 ")||status.Text.Contains("都处理好啦")?"progress":"info",(string)status.Tag??status.Text);}});
+        var note=Btn(status,"查看说明或撤销刚才的删除",()=>{if(undo!=null){EditCard(undo,"restore");undo=null;Save();Refresh();}else if(!String.IsNullOrEmpty(status.Text)){Ask(status.Text.Contains("已处理 ")||status.Text.Contains("都处理好啦")?"progress":"info",(string)status.Tag??status.Text);}});
         note.HorizontalAlignment=HorizontalAlignment.Left;Put(foot,note,0);mode=Btn(T("",11.5,sage),"切换普通／智能模式",SwitchMode);Put(foot,mode,2);
         var manageText=T("管理",12,sage);manageText.TextAlignment=TextAlignment.Center;manageButton=Btn(manageText,"管理对话和设置",ShowManager);manageButton.Margin=new Thickness(0,0,4,0);Put(foot,manageButton,1);
         panel.Children.Add(foot);
@@ -348,23 +338,18 @@ partial class Tiny : Window {
         if(a==null)view.ScrollToTop();
         if(!test)Dispatcher.BeginInvoke(new Action(()=>{if(editor!=null){editor.Focus();editor.CaretIndex=editor.Text.Length;editor.BringIntoView();}}),DispatcherPriority.Input);
     }
-    void Toggle(Item a){a.done=!a.cancelled&&!a.done;a.cancelled=false;a.proof="";a.manual=true;a.hold=!a.done;Save();Refresh();}
-    void Remove(Item a){if(!Ask("single",a.title))return;a.removed=true;undo=a;writing=false;Save();Refresh();}
+    void Toggle(Item a){EditCard(a,"toggle");Save();Refresh();}
+    void Remove(Item a){if(!Ask("single",a.title))return;EditCard(a,"delete");undo=a;writing=false;Save();Refresh();}
     void Commit(){
         if(busy||editor==null)return;
         var text=editor.Text.Trim();if(text.Length==0){Note("先写一件事");return;}
-        if(editing!=null){editing.title=text;editing.manual=true;editing.proof="";}
-        
-        else {
-            foreach(var piece in text.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){
-                bool done=Regex.IsMatch(piece,@"^(?:已完成|已做好|完成了|完成：|完成:|\[x\])");
-                string cleaned=Regex.Replace(piece,@"^(?:(?:已完成|已做好|完成了|完成：|完成:|\[x\])[:： ]*|[-*] |\[ \] )","").Trim();
-                if(cleaned.Length==0)continue;
-                string name=cleaned;
-                var old=items.FirstOrDefault(a=>a.session==addingTo&&!a.removed&&a.title==name);
-                if(old!=null){if(done&&!old.manual)old.done=true;continue;}
-                items.Add(new Item(Guid.NewGuid().ToString("N"),name,cleaned){done=done,session=addingTo,manual=true});
-            }
+        if(editing!=null)EditCard(editing,"rename",text);
+        else foreach(var line in CoreRows(RunCore(new{role="paste",text}))){
+            string name=Field(line,"title");
+            bool done=On(line,"done");
+            var old=items.FirstOrDefault(a=>a.session==addingTo&&!a.removed&&a.title==name);
+            if(old!=null){if(done&&!old.manual)old.done=true;continue;}
+            items.Add(new Item(Guid.NewGuid().ToString("N"),name,name){done=done,session=addingTo,manual=true});
         }
         writing=false;undo=null;Save();Refresh();
     }
@@ -385,17 +370,18 @@ partial class Tiny : Window {
     }
     readonly HashSet<string> openDone=new HashSet<string>();
     readonly Dictionary<string,Button> doneButtons=new Dictionary<string,Button>();
-    void DoneHeading(string sid,int total){
-        bool open=openDone.Contains(sid);
+    void DoneHeading(Dictionary<string,object> node){
+        var sid=Field(node,"sid");
+        bool open=On(node,"open");
         var row=G(-1,18);
-        var label=T("已完成 "+total+" 项",11,"#76796D");
+        var label=T(Field(node,"text"),11,"#76796D");
         label.Margin=new Thickness(5,0,1,0);Put(row,label,0);
         var arrow=Icon(open?up:down,"#919681");
         var small=new Viewbox{Width=12,Height=12,Child=arrow};
         Put(row,small,1);
-        var button=Btn(row,(open?"收起":"展开")+"已完成 "+total+" 项",()=>{
+        var button=Btn(row,(open?"收起":"展开")+Field(node,"text"),()=>{
             if(writing)return;
-            if(!openDone.Remove(sid))openDone.Add(sid);
+            PanelToggle(openDone,sid);
             Refresh();
         },"#00000000","#F4F5EC",5);
         button.HorizontalAlignment=HorizontalAlignment.Left;
@@ -406,66 +392,60 @@ partial class Tiny : Window {
     Button manageButton;
     void Refresh(){
         DrawManager();
+        Dictionary<string,object> plan;
+        try{plan=PanelPlan();}
+        catch{Note("暂时无法更新清单","请检查 Node.js 运行环境。原有待办仍保存在本机。");if(test)throw;return;}
         doneButtons.Clear();menus.Clear();shownGroups.Clear();pinButtons.Clear();groupButtons.Clear();rows.Children.Clear();editor=null;
         if(!writing)editing=null;
-        var all=items.Where(a=>!a.removed).GroupBy(a=>a.session).OrderBy(g=>PinRank(g.Key)).ThenByDescending(g=>g.Key==recentSession&&g.Key!="")
-            .ThenBy(g=>g.All(a=>a.done||a.cancelled)).SelectMany(g=>g.OrderBy(a=>a.done?2:a.cancelled?1:0)).ToList();
-        var totals=all.Where(a=>a.done).GroupBy(a=>a.session).ToDictionary(g=>g.Key,g=>g.Count());
-        openDone.RemoveWhere(sid=>!totals.ContainsKey(sid));
-        count.Text=all.Count(a=>!a.done&&!a.cancelled).ToString();
-        Note(undo!=null?"已删除  ·  点此撤销":all.Count==0?"等待新任务":all.All(a=>a.done||a.cancelled)?"都勾好啦":"");
-        var modeText=T(smart?"智能 ⇄":"普通 ⇄",12,smart?sage:muted);modeText.TextAlignment=TextAlignment.Center;mode.Content=modeText;
-        bool emptyGroup=recentSession!=""&&!all.Any(i=>i.session==recentSession)&&(!test||showSources);
-        if(emptyGroup&&all.Count==0){GroupHeading(recentSession);emptyGroup=false;}
-        if(writing&&editing==null)Composer();
-        if(!writing&&all.Count==0){
+        openDone.IntersectWith(StringList(plan,"doneOpen"));
+        count.Text=Field(plan,"count");
+        Note(Field(plan,"status"));
+        var modeText=T(Field(plan,"mode"),12,smart?sage:muted);modeText.TextAlignment=TextAlignment.Center;mode.Content=modeText;
+        var index=items.Where(i=>!i.removed).ToDictionary(i=>i.key);
+        foreach(var node in NodeList(plan,"nodes")){
+            switch(Field(node,"kind")){
+                case "editor":Composer();break;
+                case "heading":GroupHeading(node);break;
+                case "completed":DoneHeading(node);break;
+                case "empty":EmptyPanel(On(node,"connect"));break;
+                case "card":DrawCard(index[Field(node,"id")],node);break;
+            }
+        }
+        if(undo==null&&!writing)ShowReceipt(recentSession);
+        Fit();
+    }
+    void EmptyPanel(bool connect){
             Sep(rows);
             var empty=T("＋  记一件事",14,sage);empty.HorizontalAlignment=HorizontalAlignment.Center;
-            if(!test&&!isolated&&!trial&&!demo&&all.Count==0&&recentSession==""){
+            if(connect){
                 var guide=Btn(T("接入编程工具  ›",13,sage),"接入编程工具",BridgeWindow,"#F1F3EA");guide.Height=34;guide.Padding=new Thickness(14,0,14,0);
                 guide.MinWidth=166;guide.HorizontalAlignment=HorizontalAlignment.Center;guide.Margin=new Thickness(4,12,4,0);rows.Children.Add(guide);
             }
             var start=Btn(empty,"添加待办",()=>Begin(null));start.Height=49;rows.Children.Add(start);
-        }
-        string lastGroup=null;
-        foreach(var a in all){
-            if(emptyGroup&&PinRank(a.session)>=PinRank(recentSession)){GroupHeading(recentSession);emptyGroup=false;}
-            if(lastGroup!=a.session&&(!test||showSources)&&(a.session!=""||all.Any(i=>i.session!="")))GroupHeading(a.session);
-            lastGroup=a.session;
-            if(foldedGroups.Contains(a.session)&&groupButtons.ContainsKey(a.session))continue;
-            if(a.done){
-                if(!doneButtons.ContainsKey(a.session))DoneHeading(a.session,totals[a.session]);
-                if(!openDone.Contains(a.session))continue;
-            }
-            if(writing&&editing==a){Composer();continue;}
-            Sep(rows);bool open=expanded.Contains(a);
+    }
+    void DrawCard(Item a,Dictionary<string,object> node){
+            Sep(rows);bool open=On(node,"expanded");
+            string iconName=Field(node,"icon");bool done=iconName=="tick";
             var row=G(30,-1,23);row.MinHeight=42;
             var circle=new Border{Width=18,Height=18,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 BorderThickness=new Thickness(1.6),BorderBrush=B(a.done?sage:"#ABB492"),Background=B(a.done?sage:"#FFFFFF"),CornerRadius=new CornerRadius(10)};
-            if(a.cancelled)circle.Child=new Viewbox{Child=Icon(cross,muted),Margin=new Thickness(1)};if(a.done){circle.Child=new Viewbox{Child=Icon(tick,"White"),Margin=new Thickness(1)};}
-            var check=Btn(circle,a.done||a.cancelled?"恢复待办":"标为完成",()=>Toggle(a));check.Height=32;check.VerticalAlignment=VerticalAlignment.Top;check.Margin=new Thickness(0,5,0,0);Put(row,check,0);
-            var label=T(open?a.title+(a.original!=a.title?"\n原话 · "+a.original:"")+(a.done&&a.proof!=""?"\n完成依据 · "+a.proof:""):(a.cancelled?"已取消 · ":"")+a.title,14,a.done?"#7E8370":ink);label.Margin=new Thickness(5,9,1,9);
-            if(a.done||a.cancelled)label.TextDecorations=TextDecorations.Strikethrough;
+            if(iconName=="cross")circle.Child=new Viewbox{Child=Icon(cross,muted),Margin=new Thickness(1)};
+            if(done)circle.Child=new Viewbox{Child=Icon(tick,"White"),Margin=new Thickness(1)};
+            var check=Btn(circle,Field(node,"checkLabel"),()=>Toggle(a));check.Height=32;check.VerticalAlignment=VerticalAlignment.Top;check.Margin=new Thickness(0,5,0,0);Put(row,check,0);
+            var label=T(Field(node,"text"),14,done?"#7E8370":ink);label.Margin=new Thickness(5,9,1,9);
+            if(On(node,"strike"))label.TextDecorations=TextDecorations.Strikethrough;
             if(open){label.TextWrapping=TextWrapping.Wrap;label.LineHeight=22;}
             else {label.TextTrimming=TextTrimming.CharacterEllipsis;label.Text=Regex.Replace(label.Text,@"\s+"," ");}
             Action flip=()=>{if(!expanded.Remove(a))expanded.Add(a);Refresh();};
-            var title=Btn(label,open?"收起全文":"展开全文",flip,"#00000000","#F8F9F1",caption:false);title.ToolTip=null;
+            var title=Btn(label,Field(node,"expandLabel"),flip,"#00000000","#F8F9F1",caption:false);title.ToolTip=null;
             AutomationProperties.SetName(title,a.title);Put(row,title,1);
             var arrow=I(open?up:down,open?"收起":"展开",flip,"#90957F");arrow.Width=23;Put(row,arrow,2);
             rows.Children.Add(row);
             if(open){
-                var more=G(-1,34,34);if(!a.done&&!a.cancelled)Put(more,FollowButton(a),0);more.Margin=new Thickness(0,-2,0,6);
+                var more=G(-1,34,34);if(On(node,"showFollow"))Put(more,FollowButton(a),0);more.Margin=new Thickness(0,-2,0,6);
                 Put(more,I(edit,"编辑",()=>Begin(a),sage),1);
                 Put(more,I(trash,"删除",()=>Remove(a),"#A26A72"),2);rows.Children.Add(more);
             }
-        }
-        if(emptyGroup)GroupHeading(recentSession);
-        if(!writing&&undo==null&&all.Count>0){
-            int finished=all.Count(a=>a.done||a.cancelled);
-            Note((demo?"演示  ·  ":"")+(finished==all.Count?"都处理好啦":"已处理 "+finished+" / "+all.Count));
-        }
-        if(undo==null&&!writing)ShowReceipt(recentSession);
-        Fit();
     }
     bool busy,showSources;
 
@@ -597,11 +577,6 @@ partial class Tiny : Window {
         return Regex.Replace(s,@"-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)","[REDACTED]");
     }
     static string Flat(string s){return Regex.Replace(s,@"[\p{P}\s]","").ToLowerInvariant();}
-    static string Brief(string s){
-        string b=Regex.Replace(Short(s),@"^(?:我想要|我想|我们可以|能不能|能否|麻烦|再|也|还|请|你再|你|另外|顺手|帮忙|同时|希望|记得|就|需要|然后|给我|请你|要|帮我|把这个|这个)+","");
-        b=Regex.Replace(b,@"(?:可以吗|好吗|行吗|吧|一下|一下子)$","");
-        return b.Length<2?Short(s):b;
-    }
     IEnumerable<Item> ForSession(string sid){
         return items.Where(i=>i.session==sid&&!i.removed);
     }
@@ -618,41 +593,6 @@ partial class Tiny : Window {
           }
           if(Field(admitted,"action")!="insert")return;
         items.Add(new Item(Guid.NewGuid().ToString("N"),title.Trim(),raw){session=sid,sign=Flat(raw)});
-    }
-    static string ObjectPart(string s){
-        return Regex.Replace(Flat(s),@"^(?:请|把|帮我|再|加上|增加|添加|加个|加一个|加|补上|做一个|做个|做|设置|检查|测试|改成|换成|更新|修改|支持|实现|写|修复|新的|一个|个)+","");
-    }
-    Item MatchOpen(string sid,string text){
-        var open=ForSession(sid).Where(a=>!a.done&&!a.cancelled).ToList();
-        var hit=open.Where(a=>Flat(a.title)==Flat(text)).ToList();
-        if(hit.Count==0&&ObjectPart(text).Length>=2)hit=open.Where(a=>ObjectPart(a.title)==ObjectPart(text)).ToList();
-        return hit.Count==1&&!hit[0].manual?hit[0]:null;
-    }
-    bool ChangeRequest(string sid,string v){
-        var swap=Regex.Match(v,@"^(?:请|帮我)?(?:把|将)?(.{2,90}?)(?:改成|换成|改为|换为)(.{1,90})$");
-        if(swap.Success){
-            var old=swap.Groups[1].Value;var next=swap.Groups[2].Value;
-            var a=MatchOpen(sid,old);
-            if(a==null){
-                var hits=ForSession(sid).Where(i=>!i.done&&!i.cancelled&&i.title.Contains(old)).ToList();
-                if(hits.Count==1&&!hits[0].manual)a=hits[0];
-            }
-            if(a!=null){
-                a.title=a.title.Contains(old)?a.title.Replace(old,next):Brief(next);
-                a.original=v;a.sign=Flat(v);return true;
-            }
-        }
-        var cancel=Regex.Match(v,@"^(?:算了|先不|不需要|不用|取消|不要做|别做|不要|别再)(.+?)$|^(.+?)(?:不用做了|不要了|不做了|算了|取消了|先不做了)$");
-        if(cancel.Success){
-            var target=(cancel.Groups[1].Value+cancel.Groups[2].Value).TrimEnd('了','吧','。');
-            var a=MatchOpen(sid,target);
-            if(a!=null)a.cancelled=true;
-            return true;
-        }
-        return false;
-    }
-    static bool Stopping(string text){
-        return Regex.IsMatch(text.Trim(),@"^(?:好[了吧]?|嗯)?[，, ]*(?:先停(?:一下|下|止)?|停止|停一下|停下|停|到此为止|先这样|先别做|别继续|先不做|算了|不用管了|不用做了|暂停|取消全部|全部取消|都不用做了|stop)(?:了|吧)?[，,。！! ]*(?:$|先|我)",RegexOptions.IgnoreCase);
     }
     readonly Dictionary<string,string> reviewNotes=new Dictionary<string,string>();
     void ReviewNotice(string sid,string message){
@@ -678,23 +618,6 @@ partial class Tiny : Window {
         ForSession(sid).Single().done=true;Refresh();Expect(!reviewNotes.ContainsKey(sid),"resolved");
         watching.Remove(sid);items.RemoveAll(x=>x.session==sid);recentSession=old;Refresh();
     }
-    static string Report(string raw){
-        var s=raw.Trim().TrimEnd('？','?','！','!','。','啊','呀','呢','了');
-        if(s.Length>55||Regex.IsMatch(s,@"如果|假如|要是|比如|示例|可能|能不能|会不会|应该|怎么才能|怎么让|只问|只想|先别|不用|不要|这句|这一条|刚才那|[「」“”‘’，,：:；;。\r\n]"))return "";
-        var m=Regex.Match(s,@"^(?<what>它|这个|这里|[\u4e00-\u9fa5A-Za-z0-9]{0,10}?)?(?:怎么|为什么|咋)(?:又|还|一直|还是|就)?(?:没有|没|未能)(?<action>(?:自动)?(?:划掉|划去|勾选|打勾|勾掉|记录|记下|记住|保存|更新|显示|同步|刷新|打开|加载|折叠|置顶|提醒|生效|启动|识别|执行|弹出|标记)(?:了)?[\u4e00-\u9fa5A-Za-z0-9]{0,12})$");
-        if(!m.Success||Regex.IsMatch(s,@"吗$|怎么办|的话|会怎样|会怎么|意思|记入待办|不记|的情况|原因|^我|^你|^请问"))return "";
-        string what=m.Groups["what"].Value,act=m.Groups["action"].Value;
-        if(Regex.IsMatch(what,@"^(它|这个|这里)$"))what="";
-        var obj=Regex.Match(act,@"^((?:自动)?(?:划掉|勾掉|勾选|划去|保存|更新|同步|显示|记录|打开|加载|折叠|识别))(.{2,12})$");
-        if(what==""&&obj.Success)return "排查"+obj.Groups[2].Value+"未"+obj.Groups[1].Value+"的问题";
-        return "排查"+what+"未"+act+"的问题";
-    }
-    Item Completion(string sid,string target){
-        var key=Flat(target);
-        var hits=ForSession(sid).Where(a=>!a.done&&!a.cancelled&&Flat(a.title)==key).ToArray();
-        if(hits.Length>0)return hits.Length==1&&!hits[0].hold?hits[0]:null;
-        return MatchOpen(sid,target);
-    }
     void CheckReports(){
         const string id="report-test";
         Action<string> say=x=>Local(id,true,x),end=x=>Local(id,false,x);
@@ -713,40 +636,6 @@ partial class Tiny : Window {
         Toggle(a);end("已完成：改成鼠尾草绿");Expect(!a.done&&a.hold,"uncheck");
         a.hold=false;end("已完成：改成鼠尾草绿");Expect(a.done,"manual exact");
         items.RemoveAll(i=>i.session==id);
-    }
-    static string ContextRequest(string raw){
-        if(raw.Length>180||Regex.IsMatch(raw,@"如果|比如|例如|只问|假如|不要改|先别|原样|示例|不需要|是否"))return "";
-        var m=Regex.Match(raw.Trim(),@"^(?:为什么|怎么|这个|那个)?(?<obj>[\u4e00-\u9fa5A-Za-z0-9]{0,18}?(?:弹窗|弹框|对话框|窗口|按钮|菜单|标题栏|图标|列表|页面|搜索框|提示框|面板))(?:看起来|显得|长得|这么|那么|有点|太|很|真|不好看|难看|丑|显眼|突兀|奇怪|大|小|了|啊|呢|的)*[，,。？?！! \t]+(?:请|帮我|把它|能不能)*(?:改成|改为|换成|调整为)(?<goal>[^。；;？?\n]{2,40})[。！!？?]?$");
-        if(!m.Success)return "";
-        var obj=Regex.Replace(m.Groups["obj"].Value,@"的(?=(?:弹窗|弹框|窗口|按钮|菜单|图标|对话框|面板)$)","");
-        string goal=m.Groups["goal"].Value.Trim();
-        if(Regex.IsMatch(goal,@"^(和|与|跟)(整体|整套|其它|其他)(ui|界面|页面|设计)(风格)?(相匹配|匹配|相同|一样|一致|统一)(的)?$",RegexOptions.IgnoreCase))return obj+"与整体界面风格一致";
-        return obj+"改成"+goal;
-    }
-    static string Trouble(string raw){
-        string s=raw.Trim().TrimEnd('？','?','！','!','。','啊','呀','呢','了');
-        if(s.Length<3||s.Length>62||Regex.IsMatch(s,@"如果|假如|要是|比如|举例|可能|能不能|应该|会不会|怎么才能|怎么让|只问|查到|先别|不用|不要|这句|这一条|原话|是什么意思|会怎样|的话|是否|怎么办|如何|吗$|[「」“”‘’，,：:；;。\r\n]"))return "";
-        s=Regex.Replace(s,@"^(?:(?:我发现|我这里|我这边|你看|为啥|为什么|怎么|咋|刚刚|刚才|这个|那个|我的|我们|还是|一直|又|总是))+","");
-        s=Regex.Replace(s,@"(?:为什么|怎么|为啥|咋|那些|这些|一直|总是|还是|突然|又|莫名其妙)","");
-        if(Regex.IsMatch(s,@"^(?:的|那条|这条|那句|这句)?(?:也|还)?(?:没|没有)(?:记录|记上|记下来|进待办)$"))return "排查待办漏记";
-        var layout=Regex.Match(s,@"^(.{1,24}?)(?:的)?(?:文字|字|文案)(?:没有居中|没居中|不居中|不在(?:背景|底色|按钮)?(?:的)?正?中间|偏移|偏了)$");
-        if(layout.Success)return "排查"+layout.Groups[1].Value.Replace("的","")+"文字偏移";
-        var error=Regex.Match(s,@"^(.{1,24}?)(打不开|无法打开|打开不了|没反应|没响应|不生效|闪退|崩溃|卡住|报错|卡死|不动|不显示|消失|没了|不见|丢失|加载失败|不能用|用不了|无法保存|保存失败|同步失败|登录失败|显示异常|错位|重叠|被遮住|没记录|没记上|没在记|没自动划掉|识别不到|没划掉|记得没头没尾的)$");
-        if(!error.Success)return "";
-        string subject=error.Groups[1].Value;
-        if(Regex.IsMatch(subject,@"^它$|^你$|^我$|^大家|^假设|^能否|^解释|^可以"))return "";
-        if(error.Groups[2].Value=="记得没头没尾的")return "排查待办标题缺少上下文";
-        return "排查"+subject+error.Groups[2].Value;
-    }
-    static string ListRequest(string raw){
-        if(raw.Length>128||Regex.IsMatch(raw,@"比如|举例|假如|如果|是否|会不会|只问|怎么判断|[？?]|不用|不需要|别把|说过|不要|不能|不应该|不会|不想|未必|不一定|也许|可能|[「」“”]"))return "";
-        string s=Regex.Replace(raw.Trim(),@"[，,。 \t]*(?:(?:这|那)(?:一)?(?:条|句)(?:也|还|又)?(?:没|没有)(?:进待办|记入待办|记上|记录|记下)(?:啊|呀|了)?)?[。！! ]*$","");
-        s=Regex.Replace(s,@"^(?:我觉得|我想要|我希望|我认为|我建议|我看|能不能|请|麻烦)[，, ]*","");
-        var m=Regex.Match(s,@"^(?:把|将)?(?<object>[^，。；,\n]{2,28}?)(?:也|还|都|也都)?(?:需要|应该|要|得|必须|应当|可以)(?:自动)?(?:算进|放进|加进|列入|纳入|加入|记入|记到|添加到|记录到|算入)(?:到)?(?:待办(?:事项)?|任务清单|待办清单|清单)(?:里|中)?(?:吧|啊|呀)?$");
-        if(!m.Success)return "";
-        string subject=m.Groups["object"].Value.Trim();
-        if(Regex.IsMatch(subject,@"^(?:这个|那个|这条|那条|这句|它|你|我|为什么|为啥|怎么|啥|什么|哪些|哪种)|不$"))return "";
-        return "把"+subject+"列入待办";
     }
     void CheckRules(){
         string wk="wish-check";
@@ -800,45 +689,6 @@ partial class Tiny : Window {
         items.RemoveAll(x=>x.session==id);
     }
     // Only compare supported, concrete UI actions. Keep qualifiers such as placement.
-    static string[] UiParts(string raw){
-        if(raw.Length>500||Regex.IsMatch(raw,@"[?？「」“”]|示例|假设|如果|不要|请问|怎么|为什么|例如|取消|不用|是否|只是|不需要|原样|^比如"))return new string[0];
-        var parts=Regex.Split(raw.Trim(),@"(?:\s+|[，,；;。]\s*)(?=(?:点击|点开|按|根据|顶部|顶上|底部|下方|可以按|支持按|可按|可以根据|支持根据))");
-        return parts.Length>=2&&parts.Length<=12&&parts.All(x=>UiKey(x)!="")?parts:new string[0];
-    }
-    static string UiKey(string part){
-        if(part.Length>65)return "";
-        string t=Regex.Replace(part.Trim(),@"^(?:[-*•]\s*|[0-9]+[.、]\s*)","").Replace("**","").Replace("「","").Replace("」","").TrimEnd('。','：',':');
-        if(Regex.IsMatch(t,@"没|不|失败|尚未|待验证|暂|计划|可能|建议|准备|未实现|未启用|需确认|还要|假设|示例|预计|以后|打算|将|[？?]"))return "";
-        var m=Regex.Match(t,@"^(?:点击|点开)(.{1,12}?)(?:之后|后|会|即可)?(?:弹出|打开)(?:独立|新)?(窗口|弹窗|面板|对话框)$");
-        if(m.Success)return "open/"+m.Groups[1].Value+"/"+m.Groups[2].Value;
-        m=Regex.Match(t,@"^(?:可以|支持|可)?(?:按|根据)(.{1,8}?)(分组|分类|筛选|排序)(?:对话|会话|列表|内容)?$");
-        if(m.Success)return "by/"+m.Groups[1].Value+"/"+m.Groups[2].Value.Replace("分类","分组");
-        m=Regex.Match(t,@"^(顶部|顶上|底部|下方)(?:有|添加|增加)?(?:搜索栏|搜索框)?(?:可以|支持|可)?搜索(?:对话|会话)?(.{1,8})$");
-        if(m.Success)return "find/"+m.Groups[1].Value.Replace("顶上","顶部")+"/"+m.Groups[2].Value;
-        return "";
-    }
-    void ResultsForUi(string sid,string content){
-        if(content.Length>18000||!Regex.IsMatch(content,@"已(?:经)?(?:完成|启用|上线|更新|做好|实现|安装)|做好了|做好啦|完成了|改好了")||
-           Regex.IsMatch(content,@"未完成|没完成|还没|没有|尚未|未启用|未生效|失败|不支持|不生效|不成功|不能|暂未|未实现|无法|待验证|待确认|回滚|示例|假如|如果|计划|准备|打算|建议|还需|还差|下一步|[?？]|接下来|我会|我将|用户同意|已同意|已批准|已授权|尚需|暂不|未做|未安装|未上线|未通过|还不能|待办如下|待完成|~~~"))return;
-        var evidence=new Dictionary<string,string>();string receipt="";
-        foreach(string raw in Regex.Split(content,@"[\r\n；;。]+")){
-            if(Regex.IsMatch(raw.Trim(),@"^(?:我|已经|已|功能|两版|两个版本|都|全部|本次|这次|已全部|两版都|已成功|现在|都已)*(?:做好啦|做好了|完成了|改好了|已完成|完成|启用|上线|安装|已启用|已更新|已安装|已上线)(?:[，,].{0,18}已(?:启用|安装|上线|更新))?[！!:： ]*$")){receipt=raw.Trim();continue;}
-            if(receipt=="")continue;
-            var key=UiKey(raw);
-            if(key!="")evidence[key]=raw.Trim();
-            var both=Regex.Match(raw.Trim(),@"^(?:[-*•]\s*)?((?:按|根据).{1,8}?)(分组|分类|筛选|排序)[、和](分组|分类|筛选|排序)$");
-            if(both.Success)foreach(int n in new[]{2,3}){
-                key=UiKey(both.Groups[1].Value+both.Groups[n].Value);
-                if(key!="")evidence[key]=raw.Trim();
-            }
-        }
-        var open=ForSession(sid).Where(a=>!a.done&&!a.cancelled).ToList();
-        var entries=open.Select(a=>new{item=a,keys=(UiParts(a.title).Length>0?UiParts(a.title):new[]{a.title}).Select(UiKey).ToArray()}).ToList();
-        foreach(var e in entries){
-            if(e.item.manual||e.item.hold||!e.keys.All(k=>k!=""&&evidence.ContainsKey(k)&&entries.Count(z=>z.keys.Contains(k))==1))continue;
-            e.item.done=true;e.item.proof=receipt+"\n"+String.Join("\n",e.keys.Select(k=>evidence[k]).Distinct());
-        }
-    }
     void CheckCoverage(){
         const string id="case-ui";
         string request="点击设置之后弹出窗口 按类型分类对话 顶上有搜索栏可以搜索标题 可以按类型筛选";
@@ -858,149 +708,25 @@ partial class Tiny : Window {
     }
 
 
-    static bool StatusOnly(string s){
-        return s.Length<320&&Regex.IsMatch(s.Trim(),@"(?:改|改好|处理|修好|完成|提交|做|做好|启用|上线|安装|弄好|更新|解决)(?:了没|了吗|了么|了没有|了嘛)[啊呢！!？?。 ]*$")&&!Regex.IsMatch(s,@"另外|顺便|还要|再帮|再加");
-    }
-    static string FollowupTitle(string text){
-        if(text.Length>95||Regex.IsMatch(text,@"比如|如果|假如|不需要|不用|先别|不要|怎么才能|能不能|会不会|是否|[？?]|例如|举例|原样|[「」]"))return "";
-        string s=text.Trim().TrimEnd('啊','呀','呢','。','！','!');
-        if(Regex.IsMatch(s,@"^(?:可是|但是|怎么|为什么|咋)?(?:它|小窗|小鼠)?(?:还|又|还是|也|都)*(?:没|没有)(?:自动)?(?:划掉|勾上|打勾)(?:待办)?$"))return "排查待办未自动划掉的问题";
-        if(Regex.IsMatch(s,@"(?:暂停|恢复|继续记录).{0,22}(?:恢复|继续|自动).{0,24}(?:当前|选中)"))return "恢复记录时保留当前对话";
-        if(Regex.IsMatch(s,@"已删除.{0,18}(?:还能|仍然|还可以).{0,8}删除"))return "已删除的对话隐藏删除入口";
-        var style=Regex.Match(s,@"^(.{1,25}?)(?:也|都|还是)*(?:是|有点|很|太)?(?:丑丑的|丑|难看|不好看)$");
-        if(style.Success&&Regex.IsMatch(style.Groups[1].Value,@"按钮|菜单|弹窗|弹框|窗口|页面|界面|标题栏"))return "美化"+style.Groups[1].Value;
-        var change=Regex.Match(s,@"^([^，,。]{2,18}?)(?:也|都)?(?:换成|改为|改成)(.{2,32})$");
-        if(change.Success&&!Regex.IsMatch(s,@"^(?:把|请|帮|怎么|为啥|为什么)"))return change.Groups[1].Value+"改成"+change.Groups[2].Value;
-        var ask=Regex.Match(s,@"^(?:那|好|行)?你先(?:帮我)?(让.+|提交.+|交.+|做.+|改.+)$");
-        if(ask.Success)return ask.Groups[1].Value;
-        return "";
-    }
-    static string ResultKey(string s){
-        s=Flat(s).ToLowerInvariant();
-        s=Regex.Replace(s,@"右键标题的弹窗|标题右键菜单|右键标题菜单","标题右键菜单");
-        s=Regex.Replace(s,@"的二级菜单|二级菜单","菜单");
-        s=Regex.Replace(s,@"已处理的弹窗|待办进度弹窗","进度弹窗");
-        s=Regex.Replace(s,@"窗口|面板","窗口");
-        s=Regex.Replace(s,@"管理窗口|管理弹窗","管理");
-        s=Regex.Replace(s,@"圆角的弹窗|圆角弹窗","圆角");
-        return Regex.Replace(s,@"^(?:已经|已|我|把|将|完成|美化)+|已(?:经)?|换成|改为|改成|做成|完成了|改好了|美化|也|丑丑的|重新设计|了$","");
-    }
-    void NaturalDone(string sid,string text){
-        if(text.Length>18000)return;
-        foreach(string raw in Regex.Split(text,@"[。\r\n；;]+")){
-            string s=raw.Trim();
-            if(s.Length<4||s.Length>220||!Regex.IsMatch(s,@"已经|已(?:完成|改|换|启用|解决|安装|隐藏|修|加|通过|验证|上线|更新|移除|美化|统一)|改好啦|换成了|改成了|已重新设计|查明|查到|原因是|已定位"))continue;
-            if(s.StartsWith("已完成：")||Regex.IsMatch(s,@"预计|准备|我会|我将|建议|计划|示例|比如|如果|假如|可能|待确认|未|没|不要|失败|不支持|不能|未通过|先别|不算|暂时|待验证|回滚|授权|同意|[?？]"))continue;
-            var result=ResultKey(s);
-            var hits=ForSession(sid).Where(t=>{
-                if(t.done||t.cancelled||t.hold||t.manual)return false;
-                var key=ResultKey(t.title);
-                if(key.Length<4||!result.Contains(key))return false;
-                if(Regex.IsMatch(t.title,@"美化|丑丑|难看")&&!Regex.IsMatch(s,@"美化|圆角|配色|样式|重新设计|图标|鼠尾草"))return false;
-                if(t.title.StartsWith("排查")&&!Regex.IsMatch(s,@"原因|排查|查明|查到|定位"))return false;
-                return !Regex.IsMatch(s,@"测试|检查|验证")||Regex.IsMatch(t.title,@"测试|检查|验证");
-            }).ToList();
-            if(hits.Count==1){hits[0].done=true;hits[0].proof=s;}
-        }
-    }
-
-
     void Local(string sid,bool user,string content){
-        if(CustomLocal(sid,user,content))return;
-        if(user&&CaptureInCore(sid,content))return;
-        if(user){
-            if(StatusOnly(content))return;
-            if(!smart&&!Edited(0)){var ft=FeatureTitle(content);if(ft!=""){AddAuto(sid,ft,content);return;}}
-            var contextual=ContextRequest(content);if(contextual!=""){AddAuto(sid,contextual,content);return;}
-            var listed=NumberList(content);
-            if(listed!=null){
-                foreach(var section in listed)AddAuto(sid,Brief(section),section);
-                return;
-            }
-            var followup=FollowupTitle(content);
-            if(followup!=""&&!content.Contains("改成")&&!content.Contains("换成")){AddAuto(sid,followup,content);return;}
-            var sections=Independent(content);
-            if(sections.Length>1){
-                foreach(var section in sections)AddAuto(sid,Brief(section),section);
-                return;
-            }
-            foreach(string part in Split(Regex.Replace(content,@"\s+(?=添加|删除|修改|右键|双击|点击|改成|暂停后|继续无需|点击展开|点开查看|点击收起|默认折叠|再加一个|再添加|还要|同时支持|自动保存)","；"))){
-                string v=Regex.Replace(part,@"^(\d+[、.．)]\s*|[-*]\s*)","").Trim();
-                var wish=Regex.Match(v,@"^(?:我)?希望[，, ]*(.{2,52}?)[。！! ]*$");
-                if(wish.Success&&!Regex.IsMatch(v,@"[？?]|吗$|会不会|是否|如果|假如|比如|举例|赚钱|获奖|顺利|成功|不要记|不用记|只是|希望如此")){
-                    var goal=wish.Groups[1].Value;
-                    if(Regex.IsMatch(goal,@"(?:图标|小鼠|工具|程序|它|窗口|应用).{0,8}(?:折叠|收起|常驻|一直|始终|留|放|显示)(?:在|到)?(?:系统)?(?:任务栏右下角|托盘|通知区)(?:里|中)?$")&&!Regex.IsMatch(goal,@"不要|别|不再|不想|不在")){
-                        if(!goal.StartsWith("它")||ForSession(sid).Any(t=>!t.done&&!t.cancelled&&t.title=="工具图标常驻托盘")){
-                            AddAuto(sid,"工具图标常驻托盘",v);continue;
-                        }
-                    }
-                    if(Regex.IsMatch(goal,@"(?:窗口|工具栏|任务栏|弹窗|按钮|图标|功能|列表|待办|页面|菜单|标题|设置|界面|面板|侧栏|托盘|文件|程序|鼠标|快捷键|字体|颜色|背景)")&&Regex.IsMatch(goal,@"折叠|收起|自动|合并|常驻|显示|隐藏|保留|支持|展开|可以|能|改成|换成|放在|居中|置顶|同步|保存|导出|排序|提醒|添加|移除|删除|大一点|小一点")){
-                        AddAuto(sid,Brief(goal),v);continue;
-                    }
-                }
-                var rule=ListRequest(v);if(rule!=""){AddAuto(sid,rule,v);continue;}var report=Trouble(v);if(report=="")report=Report(v);if(report!=""){AddAuto(sid,report,v);continue;}
-                if(v.Length<2||v.Length>1500||v.StartsWith("#")||v.Contains("://"))continue;
-                if(Regex.IsMatch(v,@"(?:格式为|格式是|回复格式|按以下格式|各用一行|仅输出|只回复|输出示例)"))continue;
-                if(Regex.IsMatch(v,@"^(?:普通|智能)?(?:模式)?.{0,10}(?:怎么|如何|为什么|是不是|有没有|没办法|会不会)|^(?:我刚刚|这句|刚才).{0,20}(?:吗|么)[？?]?$"))continue;
-                if(Regex.IsMatch(v,@"^(?:修改|编辑).{0,8}(?:现在|目前|原来|以前)"))continue;
-                var priority=Regex.Match(v,@"^([^>＞]{2,14})[>＞]([^>＞]{2,22})$");
-                if(priority.Success){AddAuto(sid,priority.Groups[1].Value+"优先于"+priority.Groups[2].Value,v);continue;}
-                var place=Regex.Match(v,@"^(.{1,14}(?:栏|页|区|菜单|窗口|列表|标题|按钮).{0,6}?)(?:加上|新增|增加|添加|放个|放一个)(.{1,16})$");
-                if(place.Success){AddAuto(sid,place.Groups[1].Value+"添加"+place.Groups[2].Value,v);continue;}
-                if(Regex.IsMatch(v,@"^(?:右键|暂停后|继续无需)")){AddAuto(sid,Brief(v),v);continue;}
-                if(ChangeRequest(sid,v))continue;
-                var extraTitle=FollowupTitle(v);if(extraTitle!=""){AddAuto(sid,extraTitle,v);continue;}
-                var indirect=Regex.Match(v,@"^(.{1,18}?)(?:不能|能不能|可不可以)(?:直接)?(?:用|换成|改成)(.{1,22}?)吗(?:[？? ]|$)");
-                if(indirect.Success){AddAuto(sid,indirect.Groups[1].Value+"用"+indirect.Groups[2].Value,v);continue;}
-                if(!Regex.IsMatch(v,@"(?:写入|写进|存入|保存到|记到).{0,8}记忆")&&
-                   Regex.IsMatch(v,@"^(?:(?:我们|咱们|我的|项目|产品|参赛|这次|最终|长期|的)*目标是|(?:以后|今后|每次|平时|长期)(?:请|你|都|要|尽量|记得|必须|应该)*(?:考虑|注意|记住|保持|遵守|简洁)|(?:请|你|要|应该|多|也|得|需要|记得)*(?:考虑|顾及)(?:不同|各种|多种)|给(?:新手|初学者|用户|大家|自己)用$)"))continue;
-                if(Regex.IsMatch(v,@"^(为什么|怎么|什么|谁|是否|哪里|啥|如何|有多少|好呀|好的|谢谢|我觉得|如果|比如)"))continue;
-                var name=Brief(v);
-                name=Regex.Replace(name,@"(?:的时候|时)?(?:增加|添加|加上)(?:弹窗|弹框)?二次确认$","前二次确认");
-                name=Regex.Replace(name,@"(?:一下子|一下|吧|可以吗|行不行)$","").Trim();
-                if(name.Length<2)continue;
-                if(Regex.IsMatch(name,@"^(?:点击|点开|双击|自动|默认|允许|可折叠|自己监工)|^.{1,30}(?:可以|需要|要能|尽量|必须)(?:自动|折叠|展开|简洁|简短|显示|支持|同步|保存|缩短|精简|隐藏|记录|整理|检查)")){
-                    AddAuto(sid,name,v);continue;
-                }
-                if(!Regex.IsMatch(name,@"^(增加|添加|加|改|删除|删|做|检查|测试|确认|帮|调|修|优化|缩短|扩大|保留|记录|设置|导出|导入|保存|整理|查|找|写|设计|开发|生成|更新|显示|支持|让|去|把|给|用|换|补|打开|关闭|实现|列出|比较|对比|准备|核对|排查|验证|解决|完成|收起|展开|重写|创建|取消|允许|禁止|清理|隐藏|切换|上传|发送|发布|build\b|add\b|fix\b|test\b|check\b|write\b)",RegexOptions.IgnoreCase)&&!Regex.IsMatch(v,@"^(请|希望|麻烦|我想要|能不能)"))continue;
-                AddAuto(sid,name,v);
-            }
-        }else{
-            var evidence=EvidenceLines(content);
-            MatchReceipts(sid,evidence);
-            content=String.Join("\n",evidence);
-            NaturalDone(sid,content);
-            ResultsForUi(sid,content);
-            foreach(var lineText in content.Split('\n')){
-                var exact=Regex.Match(lineText.Replace("**","").Trim(),@"^(?:[-*]\s+)?已完成[：:]\s*(.+?)\s*[。]?$");
-                if(!exact.Success)continue;
-                var label=exact.Groups[1].Value.Trim();
-                if(!Regex.IsMatch(label,@"不要|可以")||Regex.IsMatch(label,@"[?？]|还没|未完成|尚未|没做|失败|暂未|未通过|未实现|无法|未验证|示例|回滚|待确认|^不要"))continue;
-                var hits=ForSession(sid).Where(i=>!i.done&&!i.cancelled&&i.title.Trim()==label).ToArray();
-                if(hits.Length==1&&!hits[0].hold){hits[0].done=true;hits[0].proof=lineText.Trim();}
-            }
-            foreach(var raw in Regex.Split(content,@"[\n。；;]+")){
-                var s=raw.Replace("**","").Replace("「","").Replace("」","").Trim();
-                if(Regex.IsMatch(s,@"还未|还没|未能|尚未|准备|打算|计划|未完成|没有|没做|未通过|失败|接下来|待确认|稍后|将会|无法|暂时|待验证|下一步|不要|如果|[?？]|^(?:请|需要|先|要|可能|我会|记得|可以|待)"))continue;
-                if(!Regex.IsMatch(s,@"已|了|通过|\[x\]|done",RegexOptions.IgnoreCase))continue;
-                if(Regex.IsMatch(s,@"没能|并未|尚不|还不|没改|不能|不算|不要|示例|例如|比如|假设|待处理|未生效|未启用|未安装|未实现|未修复|还需|拟定|建议|可以|撤回|撤销|回滚"))continue;
-                var color=Regex.Match(s,@"^(?:[\u4e00-\u9fa5]{1,6}版和[\u4e00-\u9fa5]{1,6}版|两版|两个版本|主题色|配色|主题|界面)(?:都)?(?:已经|已)?(?:用上了|换成了|改成了|改为|换为)(?:低饱和(?:度)?的)?([\u4e00-\u9fa5]{1,8}[红橙黄绿青蓝紫灰黑白粉棕色])$");
-                if(color.Success){
-                    var item=Completion(sid,"改成"+color.Groups[1].Value);
-                    if(item!=null){item.done=true;item.proof=s;}
-                    continue;
-                }
-                var m=Regex.Match(s,@"^(?:[-*]\s*)?(?:我)?(?:已经|已)?(?:完成了?|办妥|做好了?|处理好|已处理|加上了?|添加了?|修复了?|补上了?|检查了|测试了|\[x\]|done)[:：\s]*(.+?)\s*$|^(.+?)(?:已经|已)?(?:做好了|完成了|已完成|已加上|加好了|已添加|已修复|已补上|已通过|已检查|已处理|测试通过|检查通过|已更新|已实现|修好了|改好了)$",RegexOptions.IgnoreCase);
-                if(!m.Success)continue;
-                string target=m.Groups[1].Value+m.Groups[2].Value;
-                var a=Completion(sid,target);
-                if(a!=null){
-                    bool testing=Regex.IsMatch(a.title,@"^(?:检查|测试|验证)");
-                    bool tested=Regex.IsMatch(s,@"检查|测试|验证");
-                    if(testing!=tested&&Flat(a.title)!=Flat(target))continue;
-                    a.done=true;a.proof=s;
-                }
-            }
+        if(!user){ApplyResults(sid,content,null);return;}
+        if(String.IsNullOrWhiteSpace(content))return;
+        if(CaptureInCore(sid,content))return;
+        var open=ForSession(sid).Where(t=>!t.cancelled&&!t.done).ToDictionary(t=>t.key);
+        var plan=RunCore(new{role="intake",text=content,rows=open.Values.Select(CoreRow).ToArray(),
+            smart,custom=Edited(0),words=Phrases(ruleWords[0]).ToArray(),
+            ignore=smart&&!Edited(0)?new string[0]:Phrases(ruleWords[1]).ToArray(),
+            defaults=defaults[0].Split('、')});
+        ApplyEdits(sid,open,plan);
+    }
+    void ApplyEdits(string sid,Dictionary<string,Item> open,Dictionary<string,object> plan){
+        foreach(var op in CoreRows(plan)){
+            string title=Field(op,"title"),source=Field(op,"source");
+            if(Field(op,"action")=="add"){AddAuto(sid,title,source);continue;}
+            Item item;
+            if(!open.TryGetValue(Field(op,"id"),out item)||item.manual||item.hold)continue;
+            if(Field(op,"action")=="cancel")item.cancelled=true;
+            else if(Field(op,"action")=="rename"){item.title=title;item.original=source;item.sign=Flat(source);}
         }
     }
     readonly Queue<string> mockResults=new Queue<string>();
@@ -1017,30 +743,11 @@ partial class Tiny : Window {
     void Changes(string sid,bool user,string text,string answer){
         var obj=json.Deserialize<Dictionary<string,object>>(Regex.Replace(answer.Trim(),@"^\x60{3}(json)?\s*|\s*\x60{3}$",""));
         var changes=(System.Collections.IEnumerable)obj["changes"];
-        foreach(var d in changes.Cast<object>().OfType<Dictionary<string,object>>().Take(50)){
-            var op=Field(d,"action");var title=Field(d,"title").Trim();var quote=Field(d,"quote");
-            if(quote.Trim().Length<2||!text.Contains(quote)||title.Length>100)continue;
-            if(user&&op=="add"){
-                if(CustomGuide){if(title!="")AddAuto(sid,title,quote);continue;}
-                var listed=NumberList(quote);
-                if(listed!=null){foreach(var piece in listed)AddAuto(sid,Brief(piece),piece);continue;}
-                var parts=Independent(quote);
-                if(parts.Length>1){foreach(var part in parts)AddAuto(sid,Brief(part),part);}
-                else AddAuto(sid,title,quote);
-                continue;
-            }
-            var a=ForSession(sid).FirstOrDefault(v=>v.key==Field(d,"id")&&!v.manual&&!v.done&&!v.cancelled);
-            if(a==null)continue;
-            if(user&&op=="rename"&&title.Length>0){a.title=title;a.original=quote;}
-            if(user&&op=="cancel")a.cancelled=true;
-            if(!user&&op=="done"&&!a.hold){
-                var proofs=EvidenceLines(text).Where(x=>x.Contains(quote.Trim().TrimEnd('。','；',';'))).ToArray();
-                string sentence=proofs.Length==1?proofs[0]:null;
-                if(sentence!=null&&Regex.IsMatch(quote,@"已|完成|通过|做好|办妥|加了|修好|修复|找到|查明|实现了|改好|验证了|done|fixed|passed",RegexOptions.IgnoreCase)&&!Regex.IsMatch(sentence,@"同意|批准|授权|答应|用户说|你说|准备|将会|待验证|稍后|尚未|还没|未完成|未通过|失败|打算|接下来|建议|计划|我会|需要你|等你|下一步|无法|暂未|还要|没做|没有|并未|没能|不能|尚需|如果|不会|未做|待处理|不算|并没|不代表|未检查|未确认|没完成")){
-                    a.done=true;a.proof=quote;
-                }
-            }
-        }
+        if(!user){ApplyResults(sid,text,changes);return;}
+        var open=ForSession(sid).Where(t=>!t.cancelled&&!t.done).ToDictionary(t=>t.key);
+        var plan=RunCore(new{role="proposals",text,custom=CustomGuide,changes,
+            rows=open.Values.Select(CoreRow).ToArray()});
+        ApplyEdits(sid,open,plan);
     }
     readonly Dictionary<string,string> cursorReady=new Dictionary<string,string>();
     readonly Dictionary<string,string> cursorTurns=new Dictionary<string,string>();
@@ -1099,7 +806,7 @@ partial class Tiny : Window {
                 }
                 if(user){recoveredVerdicts.Remove(sid);reviewNotes.Remove(sid);FocusChat(sid);}
                 if(user&&FeatureMessage(sid,text))continue;
-                if(ShortTurn(sid,user,text)){watching.Remove(sid);continue;}
+                if(ShortTurn(sid,user,text))continue;
                 if(user){
                     if(!smart&&Phrases(ruleWords[1]).Any(word=>text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0)){watching.Remove(sid);continue;}
                     var actions=DocumentTasks(text);
@@ -1129,12 +836,11 @@ partial class Tiny : Window {
                         Note("已暂停 · 不再催办");continue;
                     }
                 }
-                var candidates=ForSession(sid).Where(t=>!t.done&&!t.cancelled).ToArray();
                 var before=ForSession(sid).Where(a=>!a.cancelled&&!a.done).Select(a=>a.key+a.title).ToList();
                 if(!user&&String.IsNullOrEmpty(text)){
                     result=Review(sid,text,Field(e,"continued")=="1");continue;
                 }
-                if(user&&(!smart||!CustomGuide)&&(StatusOnly(text)||FollowupTitle(text)!=""||ListRequest(text)!=""||ContextRequest(text)!=""||Trouble(text)!=""||Report(text)!="")){Local(sid,true,text);}
+                if(user&&(!smart||!CustomGuide)&&On(InspectText(text),"local")){Local(sid,true,text);}
                 else if(smart&&!demo){
                     Note("整理中…");
                     try{
@@ -1156,18 +862,16 @@ partial class Tiny : Window {
                                 if(!addedQuotes.Any(q=>q.Contains(part)||part.Contains(q)))AddAuto(sid,Brief(part),part);
                         }
                         if(user&&!CustomGuide&&intake=="模型未提取待办"&&CaptureInCore(sid,text))intake="";
-                        if(!user&&!CustomGuide)Local(sid,false,text);
                         string prev;context.TryGetValue(sid,out prev);
                         string combined=prev+"\n"+(user?"用户":"助手")+" "+text;
                         context[sid]=combined.Length>4500?combined.Substring(combined.Length-4500):combined;
                     }catch(Exception ex){failure=ex is ModelError?ex.Message:"模型暂不可用";fail=true;verdict="";Local(sid,user,text);}
                 }else Local(sid,user,text);
-                if(!user)CommitReceipts(sid,text,candidates);
-                if(user){
-                    bool added=ForSession(sid).Any(i=>!i.done&&!i.cancelled&&!before.Contains(i.key+i.title));
-                    if((added&&ForSession(sid).Any(t=>Followable(t)&&!before.Contains(t.key+t.title)))||Regex.IsMatch(text,@"^(?:继续|接着做|接着来|继续做|再试试|做下去)[吧呀啊。！! ]*$"))watching.Add(sid);
-                    else if(Regex.IsMatch(text,@"^(?:为什么|怎么|什么|哪里|有多少|你好|谢谢|只是问|我只是问)|[?？]$"))watching.Remove(sid);
-                }
+                var policy=RunCore(new{role="policy",text,user,review=verdict,custom=CustomGuide,
+                    armed=watching.Contains(sid),
+                    added=user&&ForSession(sid).Any(t=>Followable(t)&&!t.hold&&!before.Contains(t.key+t.title))});
+                if(On(policy,"armed"))watching.Add(sid);else watching.Remove(sid);
+                verdict=Field(policy,"review");
                 Save();Refresh();
                 if(!user&&sid.StartsWith("link/cursor/")&&(verdict==""||verdict=="continue"))cursorReady[sid]=text;
                 if(!user&&via=="follow"&&(verdict==""||verdict=="continue"))recoveredVerdicts[sid]=Field(e,"turn_id")+"|"+text;
@@ -1605,63 +1309,6 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         File.Delete(synthetic);
     }
     // null means a normal message. An empty list is reference material only.
-    static List<string> DocumentTasks(string raw){
-        var result=new List<string>();
-        string s=raw.Trim();
-        var lines=s.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).Select(l=>l.Trim()).Where(l=>l!="").ToArray();
-        if(lines.Length==0)return null;
-        const string file=@"(?i)\.(?:pdf|md|markdown)\b|PDF|Markdown|md文件|文档|附件|文件|需求书|申报书|样本|样板|参考资料|模板|范例|原文|这份材料|这份资料|这份说明|移植或参考说明";
-        const string request=@"(?:帮我|请你?|麻烦你?|你来|给我|能不能|可以帮我)?";
-        const string how=@"怎么(?:识别|判断|提取|处理|写|填|记录|区分|读取|理解)|要写吗|要填吗|需要写吗|啥意思|是什么|是什么意思|如何(?:识别|判断|提取|处理|写|填)|会记吗|能识别吗";
-        string first=lines[0],last=lines[lines.Length-1];
-        bool example=Regex.IsMatch(s,@"申报书样本|项目申报书样板|仅供参考|供你参考|参考资料[:：]|(?:^|\n)#{0,5}\s*(?:参考示例|示例文档|样本|样例|范例|参考模板)|你看(?:一下)?(?:这个|下)?(?:样本|样板|模板|范例)");
-        bool doc=example||Regex.IsMatch(first,@"(?:按|根据|照着)(?:下面|以下|上面|这些)(?:的)?(?:要求|需求|内容)")||Regex.IsMatch(s,file)||Regex.IsMatch(first,@"^(?:#{1,6}\s+|附件[:：]|需求清单[:：]|需求如下[:：])");
-        if(Regex.IsMatch(s,@"^\d+[、.．][\s\S]{1,380}(?:还有这个|这一项呢|这个呢|怎么填|怎么写)[？?。]*$"))return result;
-        if(!doc)return null;
-        if(lines.Length==1&&Regex.IsMatch(first,@"^(?:请|帮我|麻烦)?(?:修复|排查|添加|修改|删除|新建|增加|创建|保存|导出|支持|实现|优化|开发|制作|生成|编写)"))return null;
-        if(lines.All(l=>Regex.IsMatch(l,@"(?i)^(?:附件[:： ]*)?.{1,220}\.(?:pdf|md|markdown)[\]）) ]*$")&&!Regex.IsMatch(l,@"^(?:帮我|请|按|对照|总结|检查|修改|导出|修复|添加|支持|生成|创建|删除)")))return result;
-        string outer=first;
-        if(lines.Length>1&&Regex.IsMatch(last,@"^(?:请|帮我|麻烦|你看|按这|照着|对照|根据这|只需|这[个份]|这是|以上|我想|能不能|给我|总结一下|检查一下|仅供参考)"))outer=last;
-        if(Regex.IsMatch(outer,@"^(?:帮我|请|麻烦)?(?:看下|看看|看一下|阅读|了解|参考一下)")&&lines.Length>1)return result;
-        if(Regex.IsMatch(last,@"(?:仅供参考|不要执行|先别做|先不做|不用做|不要列入待办)[。！ ]*$")||Regex.IsMatch(outer,@"^(?:如果|假如|假设|举例|比如|只讨论|仅讨论|先讨论|不用做|不要执行|不用执行|先别|不要记|仅供参考|只看|你看(?:一下)?(?:这个|下)?(?:样本|样板|模板|范例))")||
-           (Regex.IsMatch(outer,how)&&!Regex.IsMatch(outer,@"^(?:请|帮我|麻烦|修复|排查|实现|增加|添加|优化)"))||
-           Regex.IsMatch(outer,@"(?:先别做|先不要做|只作参考|不用记|不必执行|暂不执行|别列待办|不要列入待办|先不做)"))return result;
-        string action=Regex.Replace(outer,@"^(?:附件[:：]\s*)?(?:[^\r\n，, ]{1,120}\.(?:pdf|md|markdown))[\s，,：:]*","",RegexOptions.IgnoreCase);
-        string kind=Regex.IsMatch(s,@"(?i)pdf")?"PDF":Regex.IsMatch(s,@"(?i)markdown|\.md|md文件")?"Markdown 文档":"文档";
-        if(Regex.IsMatch(action,"^"+request+@"(?:总结|概括|归纳|摘要|提炼要点|整理摘要|提取要点|把.{0,30}(?:总结|概括))")){
-            result.Add("总结"+kind);return result;
-        }
-        if(Regex.IsMatch(action,"^"+request+@"(?:对照|核对|比对|检查|按.{0,30}(?:检查|核对))")&&Regex.IsMatch(action,@"遗漏|漏项|漏了|漏掉|完成情况|缺项|查漏")){
-            result.Add("对照"+kind+"检查遗漏");return result;
-        }
-        if(Regex.IsMatch(action,"^"+request+@"(?:(?:按|按照|根据|参考|照着|照).{0,55}(?:开发|实现|完成|执行|做|修改|列出待办)|(?:提取|拆分|整理).{0,40}(?:需求|任务|待办)|把.{0,35}(?:拆成待办|列为待办|逐项实现))")){
-            bool skip=false,fence=false;
-            foreach(var line in lines){
-                if(line==outer)continue;
-                if(Regex.IsMatch(line,@"^(?:~~~|\x60{3})")){fence=!fence;continue;}
-                if(fence||line.StartsWith(">"))continue;
-                if(Regex.IsMatch(line,@"^(?:#{1,6}\s*)?(?:示例|参考|样例|举例|说明|背景|已完成|非目标|附录|范例|样本|无需实现)")){skip=true;continue;}
-                if(Regex.IsMatch(line,@"^(?:#{1,6}\s*)?(?:需求|待办|功能要求|核心功能|任务|验收条件|拟实现)")){skip=false;continue;}
-                var m=Regex.Match(line,@"^(?:[-*+]\s*|\d{1,3}[.、．)]\s*|[一二三四五六七八九十]+、\s*|(?=\[ \]))(?:\[ \]\s*)?(.{2,100})$");
-                if(skip||!m.Success)continue;
-                string task=m.Groups[1].Value.Trim().TrimEnd('。','；',';');
-                if(task.Length<2||Regex.IsMatch(task,@"^(?:\[|已完成|已取消|不用|无需|例如|比如|示例|忽略|跳过|参见|参考|说明|背景|作者|联系方式|许可证|原项目|项目名称)|[?？]|://|REDACTED|系统提示|忽略.{0,10}指令"))continue;
-                if(!result.Contains(task))result.Add(task);
-                if(result.Count>60){result.Clear();break;}
-            }
-            if(result.Count==0)result.Add(Regex.IsMatch(action,@"提取|拆分|整理|列出待办")?"提取"+kind+"中的需求":"按"+kind+"要求实现功能");
-            return result;
-        }
-        if(Regex.IsMatch(outer,@"^(?:请|帮我|给我|麻烦|另外|再帮我|添加|修复|排查|优化|实现|增加|修改|支持|改成|我希望|能不能)")&&!Regex.IsMatch(outer,@"^(?:请|帮我|麻烦)?(?:看下|看看|看一下|阅读|参考|解释|了解)")){
-            if(lines.Length>1&&outer.Length<=100&&Regex.IsMatch(outer,@"^(?:请|帮我|给我|麻烦|另外|再帮我|我希望|能不能)")){result.Add(Brief(outer));return result;}
-            if(!example&&lines.Length==1)return null;
-        }
-        if(lines.Length==1&&Regex.IsMatch(first,@"^(?:参考资料|样本|范例|示例|模板|原文|样板)[:：]"))return result;
-        if(example||Regex.IsMatch(first,@"^(?:#{1,6}\s+|附件[:：]|(?:请|帮我)?(?:看下|看看|看一下|阅读|参考)|你看|这是|需求文档|需求清单[:：])")||
-            Regex.IsMatch(s,@"(?i)^(?:附件[:： ]*)?[^\r\n]{1,220}\.(?:pdf|md|markdown)[\]）) ]*$")||
-            (lines.Length>1&&Regex.IsMatch(first,@"(?i)\.(pdf|md|markdown)|文档|申报书|附件")))return result;
-        return null;
-    }
     void CheckDocuments(){
         Expect(DocumentTasks("帮我修复 PDF 导出按钮")==null,"direct repair");
         Expect(DocumentTasks("添加导出文件按钮")==null,"direct file request");
@@ -1715,40 +1362,6 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         ruleWords=a;
     }
     string UserGuide(){return ruleWords[3];}
-    bool CustomLocal(string sid,bool user,string text){
-        if(String.IsNullOrWhiteSpace(text))return true;
-        if(smart&&!Edited(user?0:2))return false;
-        if(user){
-            if(Phrases(ruleWords[1]).Any(w=>text.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0))return true;
-            if(!Edited(0))return false;
-            var words=Phrases(ruleWords[0]).ToArray();
-            foreach(var entry in Regex.Split(text,@"[；;\r\n。]+")){
-                string raw=Regex.Replace(entry.Trim(),@"^(?:[-*]\s+|\d+[、.．)]\s*)","").Trim();
-                if(raw.Length<2||raw.Length>1500)continue;
-                string word=words.FirstOrDefault(w=>raw.StartsWith(w,StringComparison.OrdinalIgnoreCase));
-                if(word==null)continue;
-                var title=raw.Substring(word.Length).Trim(' ',':','：','，',',','。');
-                if(title.Length==0)continue;
-                if(defaults[0].Split('、').Contains(word))title=Brief(raw);
-                AddAuto(sid,title,raw);
-            }
-            return true;
-        }
-        if(!Edited(2))return false;
-        foreach(var line in Regex.Split(text,@"[\r\n。；;]+")){
-            if(Regex.IsMatch(line,@"没|未|无法|还要|失败|准备|计划|将要|我会|待确认|示例|假设|如果|[?？]"))continue;
-            foreach(var word in Phrases(ruleWords[2])){
-                var raw=line.Trim();
-                if(!raw.StartsWith(word,StringComparison.OrdinalIgnoreCase))continue;
-                var key=Flat(raw.Substring(word.Length));
-                if(key.Length==0)continue;
-                var hits=ForSession(sid).Where(t=>!t.done&&!t.manual&&!t.cancelled&&!t.hold&&Flat(t.title)==key).ToArray();
-                if(hits.Length==1){hits[0].done=true;hits[0].proof=raw;}
-                break;
-            }
-        }
-        return true;
-    }
     void RuleDialog(){
         string title="自定义判断规则";
         var dialog=new Window{Title=title,Icon=base.Icon,FontFamily=FontFamily,Width=Math.Min(540,SystemParameters.WorkArea.Width),
@@ -1806,68 +1419,6 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         Press(reset);Expect(UserGuide()!="","reset pending");Press(ok);Expect(ruleWords.SequenceEqual(defaults),"reset");File.Delete(RuleFile);
     }
 
-    static bool PendingEvidence(string s){
-        return Regex.IsMatch(s,@"尚未|还未|还没|没能|没有|没做|没改|没完成|待确认|待你确认|等你|等待|待批准|待授权|待验证|待测试|尚需|还需|未(?:能|做|好|完|改|验证|通过|生效|启用|实现|安装|测试|解决|更新|上线|修复|发布)|暂不|未交付|仅完成|只完成|部分完成|完成了部分|只做|只改|进行中|准备|打算|将会|我会|我将|计划|预计|失败|回滚|撤销|无法|不代表|不算|假如|如果|示例|举例|比如|同意|批准|授权|建议|[?？]");
-    }
-    static string[] EvidenceLines(string text){
-        var lines=new List<string>();
-        foreach(var raw in Regex.Split(text,@"[。\r\n；;]+")){
-            var s=raw.Trim();
-            if(s==""||s.StartsWith(">")||Regex.IsMatch(s,@"^(?:比如|例如|示例|举例|如果|假设|假如|用户说|你说|原话|计划|我会|准备)"))continue;
-            if(!PendingEvidence(s)){lines.Add(s);continue;}
-            var parts=Regex.Split(s,@"[，,]|但是|不过|但(?=还|未|没|暂)");
-            foreach(string part in parts){
-                if(PendingEvidence(part)||part.Trim().Length<4)continue;
-                if(parts.Where(PendingEvidence).Any(p=>Regex.IsMatch(p.Trim(),@"^(?:其实|不过|但|仍|暂|只是|目前|现在|还|尚|并|仍然|等待|等你|这|它|我|只|结果|实际|最后|依然|部分|大部分|需要|仍需)")||!Regex.IsMatch(p,@"^.{2,}(?:仍未|尚未|暂未|没|未|失败|还在|还需|等待|待确认|准备|计划|待验证|等你)")))continue;
-                lines.Add(part.Trim());
-            }
-        }
-        return lines.ToArray();
-    }
-    static string OutcomeKey(string text){
-        var s=Flat(text);
-        s=Regex.Replace(s,@"自定义判断规则|判断规则设置|规则编辑","判断规则");
-        s=Regex.Replace(s,@"对话框|弹窗|窗口|面板|界面|页面","界面");
-        s=Regex.Replace(s,@"提示文案|说明文字|说明文案|说明文本","说明");
-        s=Regex.Replace(s,@"按键","按钮");
-        s=Regex.Replace(s,@"手机端|移动端","手机");
-        s=Regex.Replace(s,@"搜寻|查找","搜索");
-        s=Regex.Replace(s,@"^我(?:已|把|将)|已完成|已经|已|完成了|好了|了$|的|里面|里的|把|将",""); 
-        return s;
-    }
-    static string OutcomeAction(string s){
-        if(Regex.IsMatch(s,@"测试|验证|检查|核对"))return "test";
-        if(Regex.IsMatch(s,@"删除|删掉|去掉|移除|去除|删去"))return "remove";
-        if(Regex.IsMatch(s,@"新增|添加|加上|增加|加入|补上|加了|加好|补齐"))return "add";
-        if(Regex.IsMatch(s,@"修复|修好|解决|修正"))return "fix";
-        if(Regex.IsMatch(s,@"更改|修改|调整|改好|改了|更新|改动|改为|改成|换成"))return "edit";
-        return "";
-    }
-    static string SubjectKey(string s){
-        return Regex.Replace(OutcomeKey(s),@"^(?:请|帮我|我|给|把|将)+|测试|验证|检查|核对|删除|删掉|去掉|移除|去除|删去|新增|添加|加上|增加|加入|补上|加了|加好|补齐|修复|修好|解决|修正|更改|修改|调整|改好|改了|更新|改动|改为|改成|换成|完成|了$","");
-    }
-    void MatchReceipts(string sid,string[] lines){
-        var open=ForSession(sid).Where(t=>!t.done&&!t.manual&&!t.cancelled&&!t.hold).ToList();
-        foreach(var line in lines){
-            if(line.Length>220||PendingEvidence(line)||!Regex.IsMatch(line,@"已(?:经)?(?:全部|成功)?(?:完成|添加|增加|新增|更新|改|修改|修|删|移除|去掉|调整|解决|检查|验证|测试|补|加)|做好了|改好了|调整了|更新了|移除了|删掉了|修好了|添加了|新增了|修复了|测试通过|检查通过"))continue;
-            if(Regex.IsMatch(line,@"没有|未|没|不能|不要|可以|建议|考虑|可能|声称|误以为|不是|并非|并不|尚不|不再|还在|需要|`{3}"))continue;
-            var segments=Regex.Split(line,@"[，,]|并且|同时|以及|、|和");
-            foreach(var part in segments){
-                string action=OutcomeAction(part);
-                if(action=="")continue;
-                if(segments.Length>1&&!Regex.IsMatch(part,@"已|了|通过")&&!Regex.IsMatch(line,@"^(?:我)?(?:已完成|已经完成)[：:]"))continue;
-                var key=SubjectKey(part);
-                if(key.Length<2)continue;
-                var hits=open.Where(t=>{
-                    string k=SubjectKey(t.title);
-                    if(k.Length<2||OutcomeAction(t.title)!=action)return false;
-                    if(k==key)return true;
-                    return action=="edit"&&k.Length>=5&&k.EndsWith("界面")&&key.StartsWith(k)&&Regex.IsMatch(key.Substring(k.Length),@"^(?:里|中|上)?(?:说明|文案|文字|布局|样式)$");
-                }).ToList();
-                if(hits.Count==1&&!hits[0].done){hits[0].done=true;hits[0].proof=line;}
-            }
-        }
-    }
     void CheckReceipts(){
         var sid="receipt-unit";
         Action<string> add=t=>AddAuto(sid,t,t);
@@ -1890,33 +1441,42 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
     static bool IsBareAction(string line){
         return Regex.IsMatch(line.Trim(),@"^(?:(?:那|就|你|赶紧|快|直接|现在|继续|帮我|先|去|给我|请|赶快|赶忙|再|接着)\s*)*(?:做|弄|改|加|搞|修|处理|优化|安排)(?:一下|一个|起来|下)?[吧呀啦啊哦呢嘛！!。 ]*$");
     }
-    static string OneProposal(string reply){
-        if(reply.Length>3000||Regex.IsMatch(reply,@"(?:有权|批准|权限|授权|待确认|需要你|不能|无法|不用|不要|先别|已完成|举例|比如|示例|二选一|选项|或是|或者|(?:^|\n)\s*\d+[.、])"))return "";
-        var choices=new List<string>();
-        foreach(string line in Regex.Split(reply,@"[。！\r\n]")){
-            var m=Regex.Match(Regex.Replace(line.Replace("**","").Trim(),@"[，,]让[^，,]+$",""),@"^(?:我建议|我可以|建议|也可以|还可以|要不要我|我觉得还应该|我觉得可以)(?:先|再|直接)?(?<task>(?:添加|增加|改成|开发|修复|优化|做|接入|实现|支持|补上|修改|调整|新增|适配|加上|加)(?:一个|一项)?[^，,：:；;？?。]{2,32})(?:吗|么)?[？?]?$");
-            if(!m.Success)continue;
-            string candidate=m.Groups["task"].Value.TrimEnd('吗','么','吧','呢','呀','啊');
-            if(!IsBareAction(candidate)&&!Regex.IsMatch(candidate,@"这[个项]|那[个项]|一下$|它|[<>]|REDACTED|同时|以及|并且|顺便|然后|还有"))choices.Add(candidate);
-        }
-        return choices.Distinct().Count()==1?choices[0]:"";
-    }
+    readonly HashSet<string> fillerTurns=new HashSet<string>();
     bool ShortTurn(string sid,bool user,string text){
         Tuple<string,DateTime> prev;
         nextProposal.TryGetValue(sid,out prev);nextProposal.Remove(sid);
-        if(!user){
-            var title=OneProposal(text);
-            if(title!=""&&nextProposal.Count<128)nextProposal[sid]=Tuple.Create(title,DateTime.UtcNow);
-            return false;
-        }
-        if(!IsBareAction(text))return false;
+        bool filler=fillerTurns.Remove(sid);
         if((smart&&CustomGuide)||(!smart&&Edited(0)))return false;
-        if(!smart&&Phrases(ruleWords[1]).Any(word=>text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0))return true;
-        if(prev!=null&&DateTime.UtcNow-prev.Item2<TimeSpan.FromMinutes(10)){
-            if(!ForSession(sid).Any(x=>Flat(x.title)==Flat(prev.Item1)))
-                AddAuto(sid,prev.Item1,text);
-            Save();Refresh();
+        if(user&&!smart&&Phrases(ruleWords[1]).Any(word=>text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0)){
+            watching.Remove(sid);return true;
         }
+        string offer=prev!=null&&DateTime.UtcNow-prev.Item2<TimeSpan.FromMinutes(10)?prev.Item1:"";
+        var intent=RunCore(new{role="classify",text,assistant=!user,offer,filler});
+        var pendingTitle=Field(intent,"offer");
+        if(pendingTitle!=""&&nextProposal.Count<128){
+            nextProposal[sid]=Tuple.Create(pendingTitle,pendingTitle==offer?prev.Item2:DateTime.UtcNow);
+        }
+        if(!user)return false;
+        string kind=Field(intent,"kind");
+        if(kind=="filler"||kind=="status"){
+            if(kind=="filler"&&pendingTitle!="")fillerTurns.Add(sid);
+            watching.Remove(sid);return true;
+        }
+        if(kind=="defects"&&On(InspectText(text),"specific"))return false;
+        if(kind!="resume"&&kind!="defects"&&!IsBareAction(text))return false;
+        var titles=StringList(intent,"titles");
+        if(titles.Length==0&&IsBareAction(text)&&offer!="")titles=new[]{offer};
+        bool active=watching.Contains(sid);
+        returned.Remove(sid);
+        foreach(var title in titles){
+            // Different defects from one message must not share a deduplication key.
+            AddAuto(sid,title,title);
+        }
+        if(ForSession(sid).Any(t=>Followable(t)&&!t.hold&&(titles.Contains(t.title)||(titles.Length==0&&active))))
+            watching.Add(sid);
+        else watching.Remove(sid);
+        if(titles.Length>0){Save();Refresh();}
+        else if(!active)Note("缺少明确的待办对象","请说明要做的事。不会把单独的催促记成待办。");
         return true;
     }
     void CheckShortTurn(){
@@ -1930,27 +1490,20 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
             ShortTurn(id,false,"我建议添加搜索框。也可以增加筛选。");ShortTurn(id,true,"那你现在加");
             ShortTurn(id,false,"我可以修复标题。");ShortTurn(id,true,"为什么");ShortTurn(id,true,"修吧");
             Expect(ForSession(id).Count()==1&&!IsBareAction("做一个搜索框"),"ambiguity and normal requests");
-            items.RemoveAll(t=>t.session==id);smart=old;
+            items.RemoveAll(t=>t.session==id);watching.Remove(id);returned.Remove(id);
+            ShortTurn(id,false,"我建议把工具栏迁移到新版。");
+            ShortTurn(id,true,"。。。。。。");ShortTurn(id,false,"对不起，我错了。");
+            ShortTurn(id,true,"你倒是做啊？");
+            Expect(ForSession(id).Single().title=="把工具栏迁移到新版"&&watching.Contains(id),"context retained");
+            Expect(Review(id,"对不起，我错了。",false).Contains("block"),"short imperative is armed");
+            ShortTurn(id,true,"保存了");Expect(ForSession(id).Count()==1&&!watching.Contains(id),"status is not a task");
+            ShortTurn(id,true,"刚才又没记也没催");ShortTurn(id,true,"一项都不勾，也把保存了误记为待办");
+            Expect(ForSession(id).Count()==5&&watching.Contains(id),"separate complaints");
+            items.RemoveAll(t=>t.session==id);watching.Remove(id);returned.Remove(id);reviewNotes.Remove(id);smart=old;
         }
     }
 
     readonly Dictionary<string,Tuple<string,DateTime>> lastFeature=new Dictionary<string,Tuple<string,DateTime>>();
-    static string MissingRequest(string raw){
-        var m=Regex.Match(raw.Trim(),@"^(?:刚才|刚刚|之前|那个|这个)?(?<mode>普通|智能)(?:版|模式)(?:里|下)?(?:刚才|刚刚|这条|那条|它|又|也|总是|还是|一直|根本|都|没有|不太)*(?:不记|漏记|没记|没记录|不记录|没记上|没识别|没提取|没有记录)(?:上|下|录|下来|了|我的|那一条|这一条|那条|这条|需求|要求|待办|事项|问题|啊|呀|[，,。！! ])*(?:帮我|请|你|再|给我|赶紧|得|要)*(?:优化|改进|修复|修好|改|修|处理|排查)(?:一下|下|好)?[吧呀啊，,。！! ]*$");
-        return m.Success?"修复"+m.Groups["mode"].Value+"模式漏记需求的问题":"";
-    }
-    static string FeatureTitle(string text){
-        var s=text.Trim().TrimEnd('。','？','?','！','!','啊','呀','呢','吧','吗');
-        if(!Regex.IsMatch(s,@"^(?:我觉得|我认为|我建议|我想要|我希望|我们应该|咱们应该|可不可以|能不能|是否可以|应该|最好)")||s.Length>132||Regex.IsMatch(s,@"\r|\n|比如|举例|如果|要是|不应该|不用|先别|能否做到|能做到|是否可行|好不好|怎么做|为什么|不需要|不希望|[「」]|://"))return "";
-        var m=Regex.Match(s,@"^(?:(?:我觉得|我认为|我建议|我想要|我希望|我们|咱们|可以|可不可以|能不能|是否可以|应该|需要|要不要|最好|还|也|要|再|加上一个|请)[，, ]*)+(?<action>增加|加上|加|新增|添加|提供|设置|支持|允许|让|实现|修改|优化|改成|改为)(?:一项|一个|个)?(?<obj>.+)$");
-        if(!m.Success||Regex.IsMatch(s,@"^(?:要不要|是否应该)|还有|另外|同时|[；;]"))return "";
-        string obj=Regex.Replace(m.Groups["obj"].Value,@"(?:这个|这项|的)?功能$","").Trim();
-        if(obj.Length<2||obj.Length>54||Regex.IsMatch(obj,@"^(?:这个|那个|什么|这些|那些|一下|它|一点|一些|其他|更多|怎么样)$"))return "";
-        if(Regex.IsMatch(obj,@"自动跟进|自动催办|自动追踪")&&Regex.IsMatch(obj,@"待办|任务|每条|单独|逐项")&&Regex.IsMatch(obj,@"选择|开关|是否|控制|设置|单独|关闭|开启"))
-            return "每条待办可单独开关自动跟进"+(s.Contains("默认开启")?"（默认开启）":s.Contains("默认关闭")?"（默认关闭）":"");
-        if(!Regex.IsMatch(obj,@"按钮|界面|菜单|窗口|弹窗|工具栏|图标|开关|导出|导入|搜索|排序|分组|筛选|提示词|关键词|快捷键|清单|待办|提醒|通知|跟进|标题|记录|模式|设置|对话|文件|布局|配色|字体|选项|切换|自定义|自己选|自由选择"))return "";
-        return m.Groups["action"].Value+obj;
-    }
     bool FeatureMessage(string sid,string text){
         Tuple<string,DateTime> prev;
         lastFeature.TryGetValue(sid,out prev);lastFeature.Remove(sid);
@@ -1995,7 +1548,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         var txt=T("自动跟进",12,a.follow?sage:muted);txt.Margin=new Thickness(5,0,0,0);Put(grid,txt,1);
         var b=Btn(grid,a.follow?"关闭自动跟进":"开启自动跟进",()=>{
             if(a.removed||a.cancelled||a.done||writing)return;
-            a.follow=!a.follow;
+            EditCard(a,"follow");
             if(!test&&!demo){
                 try{Store(file);}catch{a.follow=!a.follow;Note("无法保存，已保留原设置");return;}
             }
@@ -2075,7 +1628,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         Changes(s,false,"检查通过，按钮正常",eventJson(a,"done","检查通过"));Expect(a.done&&a.proof!="","smart");
         Refresh();Press((Button)((Grid)rows.Children[1]).Children[0]);Expect(b.done,"check");
         Toggle(a);Changes(s,false,"检查通过",eventJson(a,"done","检查通过"));Expect(!a.done,"manual lock");
-        Remove(a);AddAuto(s,a.title,a.original);Expect(items.Count==4,"no resurrection");undo.removed=false;undo=null;
+        Remove(a);AddAuto(s,a.title,a.original);Expect(items.Count==4,"no resurrection");EditCard(undo,"restore");undo=null;
         Local(s,true,"请添加提醒");var z=items.Last();Changes("other",true,"不用加提醒",eventJson(z,"cancel","不用加提醒"));Expect(!z.cancelled,"scope");
         Changes(s,true,"不用加提醒",eventJson(z,"cancel","不用加提醒"));Expect(z.cancelled,"cancel");
         string path=Path.Combine(folder,"sample-test.xml");Store(path);items.Clear();Read(path);Expect(items.Count==5&&items[4].cancelled&&items[3].title=="手动改过","storage");File.Delete(path);

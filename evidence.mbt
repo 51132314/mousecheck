@@ -1,0 +1,301 @@
+///|
+/// Screen a complete sentence before matching clauses. A qualification such as
+/// “waiting for confirmation” can invalidate the preceding affirmative clause.
+fn pending_line(s : String) -> Bool {
+  rx(
+    s, "尚未|还未|还没|没能|没有|没做|没改|没完成|待确认|待你确认|等你|等待|待批准|待授权|待验证|待测试|尚需|还需|未(?:能|做|好|完|改|验证|通过|生效|启用|实现|安装|测试|解决|更新|上线|修复|发布)|暂不|未交付|仅完成|只完成|部分完成|完成了部分|只做|只改|进行中|准备|打算|将会|我会|我将|计划|预计|失败|回滚|撤销|无法|不代表|不算|假如|如果|示例|举例|比如|同意|批准|授权|建议|声称|误以为|不是|并非|不支持|还在|暂时|可能|尚不|没通过|不生效|不成功|待处理|没有通过|下一步|部分成果|[?？]",
+  )
+}
+
+///|
+fn action_name(s : String) -> String {
+  for
+    (key, pattern) in [
+      ("test", "测试|验证|检查|核对"),
+      ("remove", "删除|删掉|去掉|移除|去除|删去"),
+      ("add", "新增|添加|加上|增加|加入|补上|加了|加好|补齐"),
+      ("fix", "修复|修好|解决|修正"),
+      (
+        "edit", "更改|修改|调整|改好|改了|更新|改动|改为|改成|换成",
+      ),
+    ] {
+    if rx(s, pattern) {
+      return key
+    }
+  }
+  ""
+}
+
+///|
+fn subject_key(s : String) -> String {
+  let mut key = flat_key(s)
+  for
+    (pattern, value) in [
+      ("自定义判断规则|判断规则设置|规则编辑", "判断规则"),
+      ("对话框|弹窗|窗口|面板|界面|页面", "界面"),
+      ("提示文案|说明文字|说明文案|说明文本", "说明"),
+      ("按键", "按钮"),
+      ("手机端|移动端", "手机"),
+      ("搜寻|查找", "搜索"),
+      (
+        "^我(?:已|把|将)|已完成|已经|已|完成了|好了|了$|的|里面|里的|把|将",
+        "",
+      ),
+      (
+        "^(?:请|帮我|我|给|把|将)+|测试|验证|检查|核对|删除|删掉|去掉|移除|去除|删去|新增|添加|加上|增加|加入|补上|加了|加好|补齐|修复|修好|解决|修正|更改|修改|调整|改好|改了|更新|改动|改为|改成|换成|完成|了$",
+        "",
+      ),
+    ] {
+    key = sub(key, pattern, value)
+  }
+  key
+}
+
+///|
+fn same_operation(title : String, line : String) -> Bool {
+  let verb = action_name(line)
+  if verb == "" || action_name(title) != verb {
+    return false
+  }
+  let object = subject_key(title)
+  let result = subject_key(line)
+  if object.length() < 2 {
+    return false
+  }
+  if object == result {
+    return true
+  }
+  verb == "edit" &&
+  object.length() >= 5 &&
+  object.has_suffix("界面") &&
+  result.has_prefix(object) &&
+  rx(
+    result.replace(old=object, new=""),
+    "^(?:里|中|上)?(?:说明|文案|文字|布局|样式)$",
+  )
+}
+
+///|
+fn style_key(s : String) -> String {
+  let mut key = flat_key(s)
+  for
+    (pattern, value) in [
+      (
+        "右键标题的弹窗|标题右键菜单|右键标题菜单", "标题右键菜单",
+      ),
+      ("的二级菜单|二级菜单", "菜单"),
+      ("已处理的弹窗|待办进度弹窗", "进度弹窗"),
+      ("窗口|面板", "窗口"),
+      ("管理窗口|管理弹窗", "管理"),
+      ("圆角的弹窗|圆角弹窗", "圆角"),
+      (
+        "^(?:已经|已|我|把|将|完成|美化)+|已(?:经)?|换成|改为|改成|做成|完成了|改好了|美化|也|丑丑的|重新设计|了$",
+        "",
+      ),
+    ] {
+    key = sub(key, pattern, value)
+  }
+  key
+}
+
+///|
+fn natural_equivalent(title : String, line : String) -> Bool {
+  if title.has_prefix("排查") &&
+    !rx(line, "定位|查明|原因|查到|排查") {
+    return false
+  }
+  if rx(title, "美化|丑丑|难看") &&
+    !rx(line, "美化|圆角|配色|样式|重新设计|图标|鼠尾草") {
+    return false
+  }
+  if rx(line, "测试|检查|验证") && !rx(title, "测试|检查|验证") {
+    return false
+  }
+  let name = style_key(title)
+  name.length() >= 4 && style_key(line).contains(name)
+}
+
+///|
+fn mark_unique(
+  rows : Array[Row],
+  proof : String,
+  select : (String) -> Bool,
+  manual~ : Bool = false,
+) -> Bool {
+  let hits = rows.filter(fn(r) {
+    r.task.state == "待办" &&
+    !r.held &&
+    (!r.manual || manual) &&
+    select(r.task.title)
+  })
+  if hits.length() != 1 {
+    return false
+  }
+  hits[0].task.state = "完成"
+  hits[0].task.proof = proof
+  true
+}
+
+///|
+/// A list needs an explicit summary and evidence for each part of a compound
+/// task. Evidence cannot be reused for an unrelated task sharing a keyword.
+fn grouped_results(rows : Array[Row], text : String) -> Unit {
+  let mut summary = ""
+  let proof : Map[String, String] = Map([])
+  for raw in text.split("\n") {
+    let line = raw.trim().to_owned()
+    if rx(
+        line, "^(?:我|已经|已|功能|两版|两个版本|都|全部|本次|这次|已全部|两版都|已成功|现在|都已)*(?:做好啦|做好了|完成了|改好了|已完成|完成|启用|上线|安装|已启用|已更新|已安装|已上线)(?:[，,].{0,18}已(?:启用|安装|上线|更新))?[！!:： ]*$",
+      ) {
+      summary = line
+      continue
+    }
+    if summary == "" {
+      continue
+    }
+    let key = ui_key(line)
+    if key != "" {
+      proof[key] = line
+    }
+    let m = captures(
+      line, "^(?:[-*•]\\s*)?((?:按|根据).{1,8}?)(分组|分类|筛选|排序)[、和](分组|分类|筛选|排序)$",
+    )
+    if m.length() > 0 {
+      for i in [2, 3] {
+        proof[ui_key(m[1] + m[i])] = line
+      }
+    }
+  }
+  if proof.is_empty() {
+    return
+  }
+  let pending = rows.filter(fn(r) { r.task.state == "待办" })
+  let keys = pending.map(fn(r) {
+    let parts = ui_parts(r.task.title)
+    if parts.is_empty() {
+      [ui_key(r.task.title)]
+    } else {
+      parts.map(ui_key)
+    }
+  })
+  for i, r in pending {
+    if r.manual || r.held {
+      continue
+    }
+    let evidence : Array[String] = [summary]
+    if keys[i].every(fn(k) {
+        k != "" &&
+        proof.contains(k) &&
+        keys.filter(fn(group) { group.contains(k) }).length() == 1
+      }) {
+      for k in keys[i] {
+        if !evidence.contains(proof[k]) {
+          evidence.push(proof[k])
+        }
+      }
+      r.task.state = "完成"
+      r.task.proof = evidence.join("\n")
+    }
+  }
+}
+
+///|
+fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
+  let custom = flag(input, "custom")
+  let manual = flag(input, "desktop")
+  let words = strings(input, "completionWords")
+  if !custom {
+    grouped_results(rows, usable)
+  }
+  for raw in usable.split("\n") {
+    let s = raw.trim().to_owned().replace_all(old="**", new="")
+    if s == "" {
+      continue
+    }
+    if custom {
+      for w in words {
+        if w != "" && s.to_lower().has_prefix(w.to_lower()) && !pending_line(s) {
+          let rest = flat_key(s.to_lower().replace(old=w.to_lower(), new=""))
+          if rest != "" {
+            ignore(mark_unique(rows, s, fn(t) { flat_key(t) == rest }))
+          }
+          break
+        }
+      }
+      continue
+    }
+    let exact = captures(s, "^(?:[-*]\\s+)?已完成[：:]\\s*(.+?)\\s*$")
+    if exact.length() > 0 &&
+      mark_unique(rows, s, fn(t) { t == exact[1] }, manual~) {
+      continue
+    }
+    if s.length() > 220 ||
+      pending_line(s) ||
+      rx(
+        s, "没|未|不能|不要|不算|不再|仅供|示例|建议|拟定|要做|以后|假设|不打算|^(请|需要|先|要|可能|记得|可以|待)",
+      ) {
+      continue
+    }
+    if !rx(
+        s, "已|了|通过|\\[x\\]|done|查明|查到|原因是|找到|修好|已定位",
+      ) {
+      continue
+    }
+    let color = captures(
+      s, "^(?:[\\u4e00-\\u9fa5]{1,6}版和[\\u4e00-\\u9fa5]{1,6}版|两版|两个版本|主题色|配色|主题|界面)(?:都)?(?:已经|已)?(?:用上了|换成了|改成了|改为|换为)(?:低饱和(?:度)?的)?([\\u4e00-\\u9fa5]{1,8}[红橙黄绿青蓝紫灰黑白粉棕色])$",
+    )
+    if color.length() > 0 {
+      ignore(
+        mark_unique(
+          rows,
+          s,
+          fn(t) { flat_key(t) == "改成" + color[1] },
+          manual~,
+        ),
+      )
+      continue
+    }
+    let parts = divide(s, "[，,]|并且|同时|以及|、|和")
+    for part in parts {
+      if !rx(part, "已|了|通过") &&
+        !rx(s, "^(?:我)?(?:已完成|已经完成)[：:]") {
+        continue
+      }
+      if rx(
+          s, "已|完成|做好了|改好了|调整了|更新了|移除了|删掉了|修好了|添加了|新增了|修复了|测试通过|检查通过|加好了",
+        ) {
+        ignore(mark_unique(rows, s, fn(t) { same_operation(t, part) }))
+      }
+    }
+    if rx(
+        s, "已经|已(?:完成|改|换|启用|解决|安装|隐藏|修|加|通过|验证|上线|更新|移除|美化|统一)|改好啦|换成了|改成了|已重新设计|查明|查到|原因是|已定位",
+      ) &&
+      !s.has_prefix("已完成：") &&
+      mark_unique(rows, s, fn(t) { natural_equivalent(t, s) }) {
+      continue
+    }
+    let m = captures(
+      s, "^(?:[-*]\\s*)?(?:我)?(?:已经|已)?(?:完成了?|办妥|做好了?|处理好|已处理|加上了?|添加了?|修复了?|补上了?|检查了|测试了|\\[x\\]|done)[:：\\s]*(.+?)\\s*$|^(.+?)(?:已经|已)?(?:做好了|完成了|已完成|已加上|加好了|已添加|已修复|已补上|已通过|已检查|已处理|测试通过|检查通过|已更新|已实现|修好了|改好了)$",
+    )
+    if m.length() > 0 {
+      let target = m[1] + m[2]
+      if mark_unique(rows, s, fn(t) { flat_key(t) == flat_key(target) }) {
+        continue
+      }
+      let obj = object_key(target)
+      if obj.length() >= 2 {
+        ignore(
+          mark_unique(rows, s, fn(t) {
+            object_key(t) == obj &&
+            rx(t, "^(检查|测试|验证)") == rx(s, "检查|测试|验证") &&
+            (
+              action_name(s) == "" ||
+              action_name(t) == "" ||
+              action_name(t) == action_name(s)
+            )
+          }),
+        )
+      }
+    }
+  }
+}

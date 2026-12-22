@@ -113,7 +113,7 @@ partial class Tiny {
         if(action=="pause"&&!Ask("pause",SourceName(sid),"保留已有待办。暂停期间不记录，恢复后不补读。"))return;
         if(action=="delete"&&(hiddenGroups.Contains(sid)||!ForSession(sid).Any()))return;
         if(action=="delete"&&!Ask("group",SourceName(sid),"将删除全部 "+ForSession(sid).Count()+" 项，无法撤销。"+(paused.Contains(sid)?"记录仍会暂停，可在管理中恢复。":"有新要求时会重新显示。")))return;
-        watching.Remove(sid);returned.Remove(sid);context.Remove(sid);
+        watching.Remove(sid);returned.Remove(sid);context.Remove(sid);nextProposal.Remove(sid);fillerTurns.Remove(sid);
         lastDelivery.Remove(sid+"/user");lastDelivery.Remove(sid+"/answer");
         activeTurns.RemoveWhere(t=>t.StartsWith(sid,StringComparison.Ordinal));
         awaitNew.Add(sid);
@@ -258,10 +258,14 @@ partial class Tiny {
     }
     void DrawManager(){
         if(manager==null)return;
-        var ids=items.Where(i=>!i.removed).Select(i=>i.session).Concat(sessions.Where(s=>names.ContainsKey(s))).Concat(paused).Concat(new[]{recentSession}.Where(s=>s!="")).Distinct()
-            .Where(s=>!hiddenGroups.Contains(s)||paused.Contains(s)).ToList();
-        var sources=ids.Select(Origin).Distinct().OrderBy(s=>s=="Codex"?0:s=="Antigravity"?1:2).ToList();
-        if(!sources.Contains(chosen))chosen="";
+        var groups=items.Where(i=>!i.removed).ToLookup(i=>i.session);
+        var ids=groups.Select(g=>g.Key).Concat(sessions.Where(s=>names.ContainsKey(s))).Concat(paused)
+            .Concat(new[]{recentSession}.Where(s=>s!="")).Distinct();
+        var display=RunCore(new{role="manager",current=recentSession,pins=pins.ToArray(),chosen,query=search.Text,
+            chats=ids.Select(id=>new{sid=id,name=ChatTitle(id),source=Origin(id),hidden=hiddenGroups.Contains(id),
+                paused=paused.Contains(id),hasItems=groups.Contains(id),count=groups[id].Count(t=>!t.done&&!t.cancelled).ToString()}).ToArray()});
+        var sources=StringList(display,"sources");
+        chosen=Field(display,"chosen");
         if(!tabs.Keys.SequenceEqual(new[]{""}.Concat(sources))||(string)filters.Tag!=chosen){
             filters.Children.Clear();tabs.Clear();filters.Tag=chosen;
             foreach(var src in new[]{""}.Concat(sources)){
@@ -269,40 +273,34 @@ partial class Tiny {
                 button.Margin=new Thickness(0,0,6,0);tabs[key]=button;filters.Children.Add(button);
             }
         }
-        results.Children.Clear();actions.Clear();int count=0;
-        var keyword=search.Text.Trim();
-        foreach(var src in sources.Where(s=>chosen==""||s==chosen)){
-            var group=ids.Where(id=>Origin(id)==src&&ChatTitle(id).IndexOf(keyword,StringComparison.OrdinalIgnoreCase)>=0)
-              .OrderBy(PinRank).ThenByDescending(id=>id==recentSession).ThenBy(ChatTitle).ToList();
-            if(group.Count==0)continue;
-            count+=group.Count;
-            var caption=T(src+"   "+group.Count,12,sage);caption.FontWeight=FontWeights.SemiBold;caption.Margin=new Thickness(6,12,0,5);results.Children.Add(caption);
-            foreach(var id in group){
-                var sid=id;bool stopped=paused.Contains(sid);string name=ChatTitle(sid);
+        results.Children.Clear();actions.Clear();
+        foreach(var group in NodeList(display,"blocks")){
+            var caption=T(Field(group,"caption"),12,sage);caption.FontWeight=FontWeights.SemiBold;caption.Margin=new Thickness(6,12,0,5);results.Children.Add(caption);
+            foreach(var entry in NodeList(group,"entries")){
+                string sid=Field(entry,"sid"),name=Field(entry,"name");bool stopped=On(entry,"paused");
                 var row=G(-1,66,33);row.Height=52;
                 var labels=new StackPanel{Margin=new Thickness(8,0,4,0),VerticalAlignment=VerticalAlignment.Center};
                 var label=T(name,13.5);label.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(label);
-                int n=ForSession(sid).Count(a=>!a.done&&!a.cancelled);
-                var detail=T((stopped?"已暂停  ·  ":sid!=""&&sid==recentSession?"当前  ·  ":"")+(pins.Contains(sid)?"已置顶  ·  ":"")+n+" 项待办",11.5,muted);labels.Children.Add(detail);
+                var detail=T(Field(entry,"detail"),11.5,muted);labels.Children.Add(detail);
                 var jump=Btn(labels,name,()=>{
                     if(writing||busy){resultCount.Text="请先结束当前编辑或整理";return;}
                     if(hiddenGroups.Contains(sid))return;
                     foldedGroups.Remove(sid);SetFold(false);FocusChat(sid);manager.Close();
                     Dispatcher.BeginInvoke(new Action(()=>{if(groupButtons.ContainsKey(sid))groupButtons[sid].BringIntoView();}));
                 });
-                if(hiddenGroups.Contains(sid)||sid=="")jump.IsEnabled=false;
+                jump.IsEnabled=On(entry,"jump");
                 Put(row,jump,0);
-                if(sid!=""){
-                    var action=Pill(stopped?"继续":"暂停",()=>{if(writing||busy){resultCount.Text="请先结束当前编辑或整理";return;}ChangeGroup(sid,stopped?"resume":"pause");DrawManager();},stopped);
+                if(Field(entry,"button")!=""){
+                    var action=Pill(Field(entry,"button"),()=>{if(writing||busy){resultCount.Text="请先结束当前编辑或整理";return;}ChangeGroup(sid,stopped?"resume":"pause");DrawManager();},stopped);
                     Label(action,(stopped?"继续记录":"暂停记录")+" · "+name);actions[sid]=action;Put(row,action,1);
                 }
                 Button more=null;more=I("M 3,8 h .5 M 7.7,8 h .5 M 12.5,8 h .5","更多操作 · "+name,()=>{var m=MenuFor(sid);m.PlacementTarget=more;m.IsOpen=true;});
-                if(!hiddenGroups.Contains(sid)&&ForSession(sid).Any())Put(row,more,2);
+                if(On(entry,"menu"))Put(row,more,2);
                 results.Children.Add(new Border{Child=row,BorderBrush=B(line),BorderThickness=new Thickness(0,0,0,1)});
             }
         }
-        if(count==0){var empty=T(keyword==""?"还没有对话":"没有匹配的对话",14,muted);empty.HorizontalAlignment=HorizontalAlignment.Center;empty.Margin=new Thickness(0,40,0,0);results.Children.Add(empty);}
-        resultCount.Text="共 "+count+" 个对话";
+        if(Field(display,"empty")!=""){var empty=T(Field(display,"empty"),14,muted);empty.HorizontalAlignment=HorizontalAlignment.Center;empty.Margin=new Thickness(0,40,0,0);results.Children.Add(empty);}
+        resultCount.Text=Field(display,"count");
     }
 
 

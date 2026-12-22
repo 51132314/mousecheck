@@ -101,6 +101,9 @@ fn stop_request(text : String) -> Bool {
 
 ///|
 fn symptom_title(text : String) -> String? {
+  if repair_request(text) {
+    return None
+  }
   if has(text, [
       "不勾已完成", "没自动勾", "不自动勾", "不打勾", "没打勾",
       "不划掉", "没划掉", "漏勾",
@@ -244,29 +247,27 @@ fn accept_hint(
   custom : Bool,
 ) -> Unit {
   let id = str(hint, "id")
-  let quote = str(hint, "proof").trim().to_owned()
-  if quote.length() < 2 || !reply.contains(quote) || !valid_result(quote) {
-    return
-  }
-  let hits = reply
-    .replace_all(old="。", new="\n")
-    .replace_all(old="；", new="\n")
-    .split("\n")
-    .filter(fn(x) { x.contains(quote.trim(chars="。；").to_owned()) })
-    .collect()
-  if hits.length() != 1 || !valid_result(hits[0].to_owned()) {
+  let quote = str(hint, "proof").trim(chars=" 。；;\n\r").to_owned()
+  if quote.length() < 2 || !quoted_proof(reply, quote) {
     return
   }
   if !custom &&
     !has(quote, [
       "已", "完成", "通过", "做好", "办妥", "加了", "修好", "修复",
       "找到", "查明", "实现了", "改好", "验证了", "done", "fixed", "passed",
-      "写进了", "保存了", "修正了", "恢复了",
+      "写进了", "保存了", "修正了", "恢复了", "加好了", "更新了",
+      "修改了", "换成了", "删掉了", "补上了", "启用了", "提交了",
+      "做完了",
     ]) {
     return
   }
   for r in rows {
     if r.id == id && r.task.state == "待办" && !r.held && !r.manual {
+      if repair_request(r.task.title) &&
+        rx(quote, "原因|定位|查明|查清|排查") &&
+        !rx(quote, "已修|修好|修复了|解决了|已解决|改好了") {
+        continue
+      }
       r.task.state = "完成"
       r.task.proof = quote
     }
@@ -295,7 +296,7 @@ fn split_results(rows : Array[Row], text : String) -> String {
       ]) {
       continue
     }
-    if valid_result(s) {
+    if explicit_receipt(rows, s) || (valid_result(s) && !pending_line(s)) {
       lines.push(s)
       continue
     }
@@ -310,10 +311,15 @@ fn split_results(rows : Array[Row], text : String) -> String {
       continue
     }
     for i, part in pieces {
-      if !valid_result(part) {
+      if !valid_result(part) || pending_line(part) {
         continue
       }
       let rest = pieces[1 - i]
+      if rx(
+          rest, "^(?:其实|不过|但|仍|暂|只是|目前|现在|还|尚|并|仍然|等待|等你|这|它|我|只|结果|实际|最后|依然|部分|大部分|需要|仍需)",
+        ) {
+        continue
+      }
       if !has(rest, [
           "还没", "尚未", "未完成", "没有", "仍未", "未做", "暂未",
           "准备",
@@ -322,9 +328,25 @@ fn split_results(rows : Array[Row], text : String) -> String {
       }
       let first = rows.filter(fn(r) { evidence(r.task, part) })
       let second = rows.filter(fn(r) { evidence(r.task, rest) })
-      if first.length() == 1 &&
-        second.length() == 1 &&
-        first[0].id != second[0].id {
+      let subject = subject_key(part)
+      let other = subject_key(rest)
+      if (
+          first.length() == 1 &&
+          second.length() == 1 &&
+          first[0].id != second[0].id
+        ) ||
+        (
+          rx(
+            rest, "^.{2,}(?:仍未|尚未|暂未|没|未|失败|还在|还需|等待|待确认|准备|计划|待验证)",
+          ) &&
+          subject.length() >= 2 &&
+          other.length() >= 2 &&
+          !rest.contains(subject) &&
+          !has(rest, [
+            "其中", "一半", "部分", "剩余", "还差", "还要", "还需",
+            "还在",
+          ])
+        ) {
         lines.push(part)
       }
     }
@@ -349,7 +371,7 @@ fn evaluate(rows : Array[Row], reply : String) -> Unit {
       fenced = !fenced
       continue
     }
-    if fenced || !valid_result(line) {
+    if fenced || (!valid_result(line) && !explicit_receipt(rows, line)) {
       continue
     }
     lines.push(
@@ -357,6 +379,16 @@ fn evaluate(rows : Array[Row], reply : String) -> Unit {
       .replace_all(old="**", new="")
       .replace_all(old="已完成:", new="已完成："),
     )
+  }
+  for line in lines {
+    if explicit_receipt(rows, line) {
+      for t in tasks {
+        if t.state == "待办" && receipt_names(t.title, line) {
+          t.state = "完成"
+          t.proof = line
+        }
+      }
+    }
   }
   reconcile(tasks, lines.join("\n"))
 }
@@ -370,12 +402,63 @@ fn reminder_for(left : Array[String]) -> String {
 
 ///|
 fn advance(input : Json) -> Json {
+  match str(input, "role") {
+    "policy" => return follow_policy(input)
+    "proposals" => return proposed_edits(input)
+    "inspect" => return inspect_text(input)
+    "intake" => return desktop_capture(input)
+    "classify" => return classify(input)
+    "manager" => return manager_view(input)
+    "uiParts" =>
+      return {
+        "engine": "mousecheck/moonbit",
+        "parts": Json::Json(ui_parts(str(input, "text"))),
+      }
+    "panel" => return panel(input)
+    "edit" => return edit_card(input)
+    "panel-action" => return panel_action(input)
+    "paste" => return pasted_items(input)
+    _ => ()
+  }
   if str(input, "role") == "candidate" {
     return admit(input)
   }
   let rows = decode_rows(input)
   let role = str(input, "role")
   let text = str(input, "text").trim().to_owned()
+  let turn = if role == "user" || role == "assistant" {
+    classify({
+      "text": Json::string(text),
+      "assistant": Json::boolean(role == "assistant"),
+      "offer": prop(input, "offer"),
+      "filler": prop(input, "filler"),
+    })
+  } else {
+    Json::empty_object()
+  }
+  let structured = if role != "user" {
+    None
+  } else if document_tasks(text) is Some(actions) {
+    Some(actions)
+  } else if numbered_items(text) is Some(items) {
+    Some(items.map(brief))
+  } else if repair_request(text) &&
+    has(text, [
+      "不打勾", "没打勾", "没自动勾", "漏勾", "没划掉", "不划掉",
+    ]) &&
+    segments(text).length() == 1 &&
+    !inquiry(text) {
+    Some([brief(text)])
+  } else {
+    None
+  }
+  let kind = if structured is Some(_) {
+    "structured"
+  } else if flag(input, "conservative") && str(turn, "kind") == "defects" {
+    "normal"
+  } else {
+    str(turn, "kind")
+  }
   let mut armed = flag(input, "armed")
   let mut sent = flag(input, "sent")
   let mut changed = false
@@ -383,7 +466,37 @@ fn advance(input : Json) -> Json {
   let mut reason = ""
   let paused = flag(input, "paused")
   if !paused && role == "user" {
-    if stop_request(text) {
+    if kind == "status" || kind == "filler" {
+      armed = false
+    } else if kind == "resume" || kind == "defects" || kind == "structured" {
+      let titles = structured.unwrap_or(strings(turn, "titles"))
+      for title in titles {
+        if !rows.any(fn(r) { r.task.title == title && r.task.state == "待办" }) {
+          let mut id = "m" + (rows.length() + 1).to_string()
+          while rows.any(fn(r) { r.id == id }) {
+            id = id + "x"
+          }
+          rows.push({
+            id,
+            task: { title, state: "待办", proof: "", },
+            held: false,
+            manual: false,
+            follow: true,
+          })
+          changed = true
+        }
+      }
+      armed = rows.any(fn(r) {
+        r.follow &&
+        !r.held &&
+        r.task.state == "待办" &&
+        (
+          titles.contains(r.task.title) ||
+          (kind == "resume" && titles.length() == 0 && flag(input, "armed"))
+        )
+      })
+      sent = false
+    } else if stop_request(text) {
       armed = false
       if has(text, ["全部取消", "取消全部", "都不用做了"]) {
         for r in rows {
@@ -407,8 +520,12 @@ fn advance(input : Json) -> Json {
   if !paused && role == "assistant" && text != "" {
     let usable = split_results(rows, text)
     for hint in array_field(input, "hints") {
-      accept_hint(rows, usable, hint, flag(input, "custom"))
+      let source = str(hint, "proof").trim(chars=" 。；;\n\r").to_owned()
+      if source != "" && text.contains(source) {
+        accept_hint(rows, usable, hint, flag(input, "custom"))
+      }
     }
+    apply_evidence(rows, usable, input)
     if !flag(input, "custom") {
       evaluate(rows, usable)
     }
@@ -451,6 +568,8 @@ fn advance(input : Json) -> Json {
     "changed": Json::boolean(changed),
     "armed": Json::boolean(armed),
     "sent": Json::boolean(sent),
+    "offer": prop(turn, "offer"),
+    "filler": Json::boolean(kind == "filler"),
     "left": Json::Json(left),
     "rows": Json::array(rows.map(encode_row)),
   }

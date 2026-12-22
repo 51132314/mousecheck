@@ -40,6 +40,8 @@ pub fn hook(raw : String, previous : String) -> String {
     "role": Json::string(if user { "user" } else { "assistant" }),
     "text": Json::string(text),
     "armed": prop(state, "armed"),
+    "offer": prop(state, "offer"),
+    "filler": prop(state, "filler"),
     "sent": prop(state, "sent"),
     "paused": prop(state, "paused"),
     "continued": prop(event, "stop_hook_active"),
@@ -61,6 +63,8 @@ pub fn hook(raw : String, previous : String) -> String {
     "paused": prop(state, "paused"),
     "armed": prop(next, "armed"),
     "sent": prop(next, "sent"),
+    "offer": prop(next, "offer"),
+    "filler": prop(next, "filler"),
   }
   let output : Json = {
     "state": snapshot,

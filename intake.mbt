@@ -1,0 +1,175 @@
+///|
+/// Keep the transcript on the caller's side. Only one turn is inspected here.
+fn inspect_text(input : Json) -> Json {
+  let t = str(input, "text")
+  let numbered = numbered_items(t) is Some(_)
+  let doc = document_tasks(t)
+  let miss = miss_request(t)
+  let list = list_request(t)
+  let direct = status_only(t) ||
+    followup_title(t) != "" ||
+    list != "" ||
+    context_request(t) != "" ||
+    fault_request(t) != ""
+  {
+    "engine": "mousecheck/moonbit",
+    "brief": Json::string(brief(t)),
+    "feature": Json::string(feature_request(t)),
+    "miss": Json::string(miss),
+    "numbered": Json::boolean(numbered),
+    "parts": Json::Json(independent(t)),
+    "document": Json::boolean(doc is Some(_)),
+    "doc": Json::Json(doc.unwrap_or([])),
+    "local": Json::boolean(direct),
+    "specific": Json::boolean(numbered || list != "" || miss != ""),
+    "stop": Json::boolean(
+      rx(
+        t.trim().to_owned(),
+        "^(?:好[了吧]?|嗯)?[，, ]*(?:先停(?:一下|下|止)?|停止|停一下|停下|停|到此为止|先这样|先别做|别继续|先不做|算了|不用管了|不用做了|暂停|取消全部|全部取消|都不用做了|stop)(?:了|吧)?[，,。！! ]*(?:$|先|我)",
+      ),
+    ),
+  }
+}
+
+///|
+/// An ambiguous edit may not overwrite either task.
+fn find_edit(rows : Array[Row], phrase : String, partial : Bool) -> Row? {
+  let key = flat_key(phrase)
+  let obj = object_key(phrase)
+  let mut hits = rows.filter(fn(r) { flat_key(r.task.title) == key })
+  if hits.is_empty() && obj.length() >= 2 {
+    hits = rows.filter(fn(r) { object_key(r.task.title) == obj })
+  }
+  if partial && hits.is_empty() {
+    hits = rows.filter(fn(r) { r.task.title.contains(phrase) })
+  }
+  if hits.length() == 1 && !hits[0].held && !hits[0].manual {
+    Some(hits[0])
+  } else {
+    None
+  }
+}
+
+///|
+fn desktop_capture(input : Json) -> Json {
+  let ops : Array[Json] = []
+  let result : Json = {
+    "engine": "mousecheck/moonbit",
+    "rows": Json::array(ops),
+  }
+  let t = str(input, "text").trim().to_owned()
+  fn add(title : String, source : String) -> Unit {
+    if title != "" {
+      ops.push({
+        "action": "add",
+        "title": Json::string(title),
+        "source": Json::string(source),
+      })
+    }
+  }
+  if t == "" ||
+    strings(input, "ignore").any(fn(w) { t.to_lower().contains(w.to_lower()) }) {
+    return result
+  }
+  if flag(input, "custom") {
+    let defaults = strings(input, "defaults")
+    for entry in divide(t, "[；;\\r\\n。]+") {
+      let raw = sub(
+          entry.trim().to_owned(),
+          "^(?:[-*]\\s+|\\d+[、.．)]\\s*)",
+          "",
+        )
+        .trim()
+        .to_owned()
+      if raw.length() < 2 || raw.length() > 1500 {
+        continue
+      }
+      for word in strings(input, "words") {
+        if word != "" && raw.to_lower().has_prefix(word.to_lower()) {
+          let rest = raw[word.length():].trim(chars=" :：，,。").to_owned()
+          if rest != "" {
+            add(if defaults.contains(word) { brief(raw) } else { rest }, raw)
+          }
+          break
+        }
+      }
+    }
+    return result
+  }
+  if status_only(t) {
+    return result
+  }
+  let feature = if flag(input, "smart") { "" } else { feature_request(t) }
+  if feature != "" {
+    add(feature, t)
+    return result
+  }
+  let context = context_request(t)
+  if context != "" {
+    add(context, t)
+    return result
+  }
+  if numbered_items(t) is Some(items) {
+    for item in items {
+      add(brief(item), item)
+    }
+    return result
+  }
+  let follow = followup_title(t)
+  if follow != "" && !t.contains("改成") && !t.contains("换成") {
+    add(follow, t)
+    return result
+  }
+  let pieces = independent(t)
+  if pieces.length() > 1 {
+    for item in pieces {
+      add(brief(item), item)
+    }
+    return result
+  }
+  let rows = decode_rows(input)
+  let tray = rows.any(fn(r) { r.task.title == "工具图标常驻托盘" })
+  for
+    part in divide(
+      sub(
+        t, "\\s+(?=添加|删除|修改|右键|双击|点击|改成|暂停后|继续无需|点击展开|点开查看|点击收起|默认折叠|再加一个|再添加|还要|同时支持|自动保存)",
+        "；",
+      ),
+      "[\\r\\n；;。]+|[，,]?\\s*(?:并且|以及|还有|顺便|然后|再帮我|另外)\\s*(?=(?:加|把|帮|添|改|删|做|修|补|看|写|找|查|测|调|打|检查|换|让|给|去|确认|发|整理|记录))|[，,、]\\s*(?=(?:再|帮我|加|修改|删除|补上|检查|更新|修复|确认|记录|缩短|添加|做|写|测试|取消|不用|不要|改成|换成|把|支持|保存|导出|调整|设置|显示|隐藏))",
+    ) {
+    let v = sub(part, "^(\\d+[、.．)]\\s*|[-*]\\s*)", "").trim().to_owned()
+    if v == "" {
+      continue
+    }
+    let swap = captures(
+      v, "^(?:请|帮我)?(?:把|将)?(.{2,90}?)(?:改成|换成|改为|换为)(.{1,90})$",
+    )
+    if swap.length() > 0 && find_edit(rows, swap[1], true) is Some(row) {
+      let name = if row.task.title.contains(swap[1]) {
+        row.task.title.replace_all(old=swap[1], new=swap[2])
+      } else {
+        brief(swap[2])
+      }
+      row.task.title = name
+      ops.push({
+        "action": "rename",
+        "id": Json::string(row.id),
+        "title": Json::string(name),
+        "source": Json::string(v),
+      })
+      continue
+    }
+    let cancel = captures(
+      v, "^(?:算了|先不|不需要|不用|取消|不要做|别做|不要|别再)(.+?)$|^(.+?)(?:不用做了|不要了|不做了|算了|取消了|先不做了)$",
+    )
+    if cancel.length() > 0 {
+      let key = sub(cancel[1] + cancel[2], "[了吧。]+$", "")
+      if find_edit(rows, key, false) is Some(row) {
+        ops.push({ "action": "cancel", "id": Json::string(row.id) })
+      }
+      continue
+    }
+    add(plain_request(v, tray), v)
+  }
+  result
+}

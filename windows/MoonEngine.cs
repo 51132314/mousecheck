@@ -93,18 +93,22 @@ partial class Tiny {
         }
         return true;
     }
-    // Legacy UI rules and model answers are proposals. Revert tentative matches
-    // before calling the engine; only accepted evidence can close an unlocked row.
-    void CommitReceipts(string sid,string text,Item[] candidates){
-        var open=candidates.Where(i=>!i.removed&&!i.cancelled&&!i.hold&&!i.manual&&i.session==sid).ToArray();
-        if(open.Length==0)return;
-        var hints=open.Where(t=>t.done).Select(t=>new{id=t.key,proof=t.proof}).ToArray();
-        foreach(var t in open){if(t.done){t.done=false;t.proof="";}}
-        bool custom=smart?CustomGuide:Edited(2);
-        var state=RunCore(new{role="assistant",text,rows=open.Select(CoreRow).ToArray(),hints,custom,notify=false});
+    // Only MoonBit can accept a receipt. Never write a provisional checkmark.
+    void ApplyResults(string sid,string text,System.Collections.IEnumerable advice){
+        var open=ForSession(sid).Where(i=>!i.cancelled&&!i.hold&&!i.done).ToDictionary(i=>i.key);
+        if(open.Count==0)return;
+        var changes=advice??new object[0];
+        var hints=changes.Cast<object>().OfType<Dictionary<string,object>>().Take(50)
+            .Where(x=>Field(x,"action")=="done")
+            .Select(x=>new{id=Field(x,"id"),proof=Field(x,"quote")}).ToArray();
+        bool usingModel=advice!=null;
+        bool custom=usingModel?CustomGuide:Edited(2);
+        var keywords=custom&&!usingModel?Phrases(ruleWords[2]).ToArray():new string[0];
+        var state=RunCore(new{role="assistant",text,rows=open.Values.Select(CoreRow).ToArray(),
+            desktop=true,hints,custom,completionWords=keywords,notify=false});
         foreach(var r in CoreRows(state)){
-            var hit=open.FirstOrDefault(t=>t.key==Field(r,"id"));
-            if(hit==null||Field(r,"status")!="done"||Field(r,"proof")=="")continue;
+            Item hit;
+            if(!open.TryGetValue(Field(r,"id"),out hit)||Field(r,"status")!="done"||Field(r,"proof")=="")continue;
             hit.done=true;hit.proof=Field(r,"proof");
         }
     }
@@ -121,5 +125,32 @@ partial class Tiny {
             default:reviewNotes.Remove(sid);break;
         }
         return "{}";
+    }
+    static bool On(Dictionary<string,object> data,string key){
+        object value;return data.TryGetValue(key,out value)&&object.Equals(value,true);
+    }
+    static IEnumerable<Dictionary<string,object>> NodeList(Dictionary<string,object> data,string key){
+        return ((System.Collections.IEnumerable)data[key]).Cast<Dictionary<string,object>>();
+    }
+    static string[] StringList(Dictionary<string,object> data,string key){
+        return ((System.Collections.IEnumerable)data[key]).Cast<string>().ToArray();
+    }
+    static void PanelToggle(ICollection<string> list,string key){
+        var state=RunCore(new{role="panel-action",action="toggle",key,values=list.ToArray()});
+        var values=StringList(state,"values");
+        list.Clear();foreach(var s in values)list.Add(s);
+    }
+    static void EditCard(Item a,string action,string value=""){
+        var next=RunCore(new{role="edit",action,value,a.title,a.done,a.cancelled,a.removed,a.proof,a.manual,held=a.hold,a.follow});
+        a.title=Field(next,"title");a.proof=Field(next,"proof");a.done=On(next,"done");a.cancelled=On(next,"cancelled");
+        a.removed=On(next,"removed");a.manual=On(next,"manual");a.hold=On(next,"held");a.follow=On(next,"follow");
+    }
+    Dictionary<string,object> PanelPlan(){
+        return RunCore(new{role="panel",current=recentSession,smart,writing,editing=editing==null?"":editing.key,
+            headings=!test||showSources,connect=!test&&!isolated&&!trial&&!demo,undo=undo!=null,
+            pins=pins.ToArray(),folded=foldedGroups.ToArray(),doneOpen=openDone.ToArray(),
+            items=items.Where(a=>!a.removed).Select(a=>new{id=a.key,sid=a.session,a.done,a.cancelled,a.title,
+                expanded=expanded.Contains(a),original=expanded.Contains(a)?a.original:"",
+                proof=expanded.Contains(a)?a.proof:""}).ToArray()});
     }
 }
