@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "51132314/mousecheck"
+
+// Values
+pub fn audit(String) -> String
+
+pub fn hook(String, String) -> String
+
+pub fn live(String) -> String
+
+pub fn report(String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

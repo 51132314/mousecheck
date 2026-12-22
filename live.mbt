@@ -1,0 +1,475 @@
+///|
+/// The host supplies one conversation. All decisions are made on this snapshot.
+priv struct Row {
+  id : String
+  task : Task
+  follow : Bool
+  held : Bool
+  manual : Bool
+}
+
+///|
+fn prop(obj : Json, key : String) -> Json {
+  if obj is Object(fields) {
+    return fields.get(key).unwrap_or(Json::null())
+  }
+  Json::null()
+}
+
+///|
+fn str(obj : Json, key : String) -> String {
+  if prop(obj, key) is String(s) {
+    s
+  } else {
+    ""
+  }
+}
+
+///|
+fn flag(obj : Json, key : String, fallback~ : Bool = false) -> Bool {
+  match prop(obj, key) {
+    True => true
+    False => false
+    _ => fallback
+  }
+}
+
+///|
+fn decode_rows(state : Json) -> Array[Row] {
+  let rows : Array[Row] = []
+  for j in array_field(state, "rows") {
+    let title = str(j, "title")
+    let id = str(j, "id")
+    if title == "" || id == "" || rows.any(fn(r) { r.id == id }) {
+      continue
+    }
+    let state = match str(j, "status") {
+      "done" => "完成"
+      "cancelled" => "取消"
+      _ => "待办"
+    }
+    rows.push({
+      id,
+      task: { title, state, proof: str(j, "proof"), },
+      follow: flag(j, "follow", fallback=true),
+      held: flag(j, "held"),
+      manual: flag(j, "manual"),
+    })
+  }
+  rows
+}
+
+///|
+fn encode_row(row : Row) -> Json {
+  let status = match row.task.state {
+    "完成" => "done"
+    "取消" => "cancelled"
+    _ => "open"
+  }
+  {
+    "id": Json::string(row.id),
+    "title": Json::string(row.task.title),
+    "proof": Json::string(row.task.proof),
+    "status": Json::string(status),
+    "follow": Json::boolean(row.follow),
+    "held": Json::boolean(row.held),
+    "manual": Json::boolean(row.manual),
+  }
+}
+
+///|
+fn hold_reason(text : String) -> Bool {
+  has(text, [
+    "需要你", "等你", "请你先", "请先确认", "请确认", "请授权",
+    "请批准", "请提供", "待确认", "待授权", "等授权", "等待批准",
+    "等待确认", "需要批准", "需要授权", "需要确认", "缺少权限",
+    "没有权限", "未获授权", "需要登录", "已暂停", "已停止", "暂停执行",
+    "无法继续", "已被拒绝", "无权", "是否允许", "请问", "请决定",
+    "请同意", "请登录", "需要许可", "请拍板",
+  ]) ||
+  (text.contains("可以") && has(text, ["吗？", "吗?"]))
+}
+
+///|
+fn stop_request(text : String) -> Bool {
+  [
+    "停", "别继续", "暂停", "先暂停", "先停", "停止", "到此为止",
+    "先这样", "不用管了", "算了", "全部取消", "取消全部", "都不用做了",
+    "先别做", "先不做了", "别做了", "stop",
+  ].contains(text.trim(chars="。！! ").to_owned().to_lower())
+}
+
+///|
+fn symptom_title(text : String) -> String? {
+  if has(text, [
+      "不勾已完成", "没自动勾", "不自动勾", "不打勾", "没打勾",
+      "不划掉", "没划掉", "漏勾",
+    ]) &&
+    !has(text, [
+      "如果", "假如", "为什么会", "比如", "怎么才能", "会不会",
+    ]) {
+    return Some("排查待办未自动勾选")
+  }
+  None
+}
+
+///|
+fn instruction(line : String) -> Bool {
+  let q = line.trim().to_owned()
+  if q.length() < 2 ||
+    q.length() > 180 ||
+    has(q, [
+      "仅供参考", "原样引用", "比如", "如果", "假如", "待办吗",
+      "什么是", "请问",
+    ]) ||
+    inquiry(q) {
+    return false
+  }
+  let verbs = [
+    "增加", "新增", "加上", "添加", "删除", "更新", "实现", "测试",
+    "修复", "检查", "修改", "调整", "完成", "写入", "导入", "导出",
+    "上传", "下载", "保存", "创建", "恢复", "优化", "重写", "排查",
+    "支持", "验证", "整理", "帮我", "请把", "把", "取消", "不用",
+    "隐藏", "显示", "缩小", "放大", "设计", "搜索", "设置", "移除",
+    "改成", "改为", "补上", "改掉", "更换", "重命名", "重构", "第",
+    "fix ", "add ", "remove ", "update ", "build ", "test ",
+  ]
+  verbs.any(fn(w) { q.to_lower().has_prefix(w) }) ||
+  has(q, [
+    "改成", "换成", "改为", "居中", "做成", "调小", "变小", "置顶",
+    "折叠", "展开", "变大", "换为", "写进工作记忆",
+  ]) ||
+  symptom_title(q) is Some(_) ||
+  symptom(q) is Some(_)
+}
+
+///|
+/// Reuse the replay parser for list splitting, edits, cancellations and deduplication.
+fn ingest(rows : Array[Row], text : String, rich : Bool) -> Bool {
+  // Rich clients handle bespoke preferences and long natural-language requests.
+  // Route only complete, unambiguous sequences here, never consume one half.
+  if !rich && symptom_title(text) is None {
+    let parts = segments(text)
+    let direct = [
+      "添加", "导出", "导入", "创建", "保存", "第", "取消第", "修复",
+      "测试", "检查",
+    ]
+    if parts.length() == 0 ||
+      !parts.every(fn(p) {
+        p.length() <= 32 &&
+        !has(p, [
+          "怎么", "能不能", "如果", "希望", "但是", "为什么", "比如",
+          "能否", "可以", "建议", "吗", "？", "?",
+        ]) &&
+        direct.any(fn(v) { p.has_prefix(v) })
+      }) {
+      return false
+    }
+  }
+  if has(text, [
+      "\u0060\u0060\u0060", "仅供参考", "申报书样本", "原话如下", "[别漏了·收工核对]",
+      "<environment_context>",
+    ]) ||
+    text.has_prefix(">") ||
+    inquiry(text) {
+    return false
+  }
+  let tasks = rows.map(fn(row) {
+    if row.held || row.manual {
+      { title: row.task.title, state: "锁定", proof: "", }
+    } else {
+      row.task
+    }
+  })
+  let old = tasks.map(fn(t) { (t.title, t.state) })
+  let numbered = has(text, ["1.", "1、", "1）", "1)", "①"]) &&
+    segments(text).length() > 1
+  for piece in segments(text) {
+    if symptom_title(piece) is Some(title) {
+      if !tasks.any(fn(t) { t.state == "待办" && t.title == title }) {
+        tasks.push({ title, state: "待办", proof: "", })
+      }
+      continue
+    }
+    if instruction(piece) || (numbered && rich) {
+      request(tasks, piece)
+    }
+  }
+  let mut changed = false
+  for i, t in tasks {
+    if i < old.length() {
+      let (title, status) = old[i]
+      if t.title != title || t.state != status {
+        changed = true
+      }
+    } else if t.state == "待办" &&
+      !rows.any(fn(r) {
+        r.task.state == "待办" && clean(r.task.title) == clean(t.title)
+      }) {
+      let mut id = "m" + (rows.length() + 1).to_string()
+      while rows.any(fn(r) { r.id == id }) {
+        id = id + "x"
+      }
+      rows.push({ id, task: t, follow: true, held: false, manual: false, })
+      changed = true
+    }
+  }
+  changed
+}
+
+///|
+fn valid_result(line : String) -> Bool {
+  let flat = line.trim().to_owned()
+  flat != "" &&
+  !flat.has_prefix(">") &&
+  !has(flat, [
+    "尚未", "未完成", "没有完成", "准备", "将要", "接下来", "稍后",
+    "待确认", "计划", "示例", "例如", "如果", "建议", "我会", "没做",
+    "未做", "没完成", "还未", "失败", "回滚", "已撤销", "未通过",
+    "未修复", "未实现", "还没", "已取消", "未验证", "待验证", "不代表",
+    "需要你", "待你", "假设", "用户说", "你说", "尚需", "已答应",
+    "已同意", "打算", "？", "?", "等你", "等待确认", "只完成", "完成了一部分",
+    "完成一半", "没能", "还需", "尚需", "未启用", "暂未", "并未",
+    "不算", "没有", "不会", "未做", "仍未",
+  ])
+}
+
+///|
+/// A model or a platform-specific rule may propose a pair. Evidence must be
+/// verbatim from this assistant turn, with a single unambiguous source line.
+fn accept_hint(
+  rows : Array[Row],
+  reply : String,
+  hint : Json,
+  custom : Bool,
+) -> Unit {
+  let id = str(hint, "id")
+  let quote = str(hint, "proof").trim().to_owned()
+  if quote.length() < 2 || !reply.contains(quote) || !valid_result(quote) {
+    return
+  }
+  let hits = reply
+    .replace_all(old="。", new="\n")
+    .replace_all(old="；", new="\n")
+    .split("\n")
+    .filter(fn(x) { x.contains(quote.trim(chars="。；").to_owned()) })
+    .collect()
+  if hits.length() != 1 || !valid_result(hits[0].to_owned()) {
+    return
+  }
+  if !custom &&
+    !has(quote, [
+      "已", "完成", "通过", "做好", "办妥", "加了", "修好", "修复",
+      "找到", "查明", "实现了", "改好", "验证了", "done", "fixed", "passed",
+      "写进了", "保存了", "修正了", "恢复了",
+    ]) {
+    return
+  }
+  for r in rows {
+    if r.id == id && r.task.state == "待办" && !r.held && !r.manual {
+      r.task.state = "完成"
+      r.task.proof = quote
+    }
+  }
+}
+
+///|
+fn split_results(rows : Array[Row], text : String) -> String {
+  let lines : Array[String] = []
+  let mut fenced = false
+  for
+    raw in text
+    .replace_all(old="。", new="\n")
+    .replace_all(old="；", new="\n")
+    .split("\n") {
+    let s = raw.trim().to_owned()
+    if s.has_prefix("\u0060\u0060\u0060") || s.has_prefix("~~~") {
+      fenced = !fenced
+      continue
+    }
+    if fenced ||
+      s.has_prefix(">") ||
+      has(s, [
+        "比如", "举例", "示例", "用户说", "你说", "例如", "假如",
+        "如果", "假设",
+      ]) {
+      continue
+    }
+    if valid_result(s) {
+      lines.push(s)
+      continue
+    }
+    // Retain the affirmative clause only when both clauses refer to
+    // distinct known tasks. Never discard a qualification about the same work.
+    let pieces = s
+      .replace_all(old=",", new="，")
+      .split("，")
+      .map(fn(x) { x.trim().to_owned() })
+      .collect()
+    if pieces.length() != 2 {
+      continue
+    }
+    for i, part in pieces {
+      if !valid_result(part) {
+        continue
+      }
+      let rest = pieces[1 - i]
+      if !has(rest, [
+          "还没", "尚未", "未完成", "没有", "仍未", "未做", "暂未",
+          "准备",
+        ]) {
+        continue
+      }
+      let first = rows.filter(fn(r) { evidence(r.task, part) })
+      let second = rows.filter(fn(r) { evidence(r.task, rest) })
+      if first.length() == 1 &&
+        second.length() == 1 &&
+        first[0].id != second[0].id {
+        lines.push(part)
+      }
+    }
+  }
+  lines.join("\n")
+}
+
+///|
+fn evaluate(rows : Array[Row], reply : String) -> Unit {
+  let tasks = rows
+    .filter(fn(r) { !r.held && !r.manual && r.task.state == "待办" })
+    .map(fn(r) { r.task })
+  let mut fenced = false
+  let lines : Array[String] = []
+  for
+    raw in reply
+    .replace_all(old="。", new="\n")
+    .replace_all(old="；", new="\n")
+    .split("\n") {
+    let line = raw.trim().to_owned()
+    if line.has_prefix("\u0060\u0060\u0060") || line.has_prefix("~~~") {
+      fenced = !fenced
+      continue
+    }
+    if fenced || !valid_result(line) {
+      continue
+    }
+    lines.push(
+      line
+      .replace_all(old="**", new="")
+      .replace_all(old="已完成:", new="已完成："),
+    )
+  }
+  reconcile(tasks, lines.join("\n"))
+}
+
+///|
+fn reminder_for(left : Array[String]) -> String {
+  "[别漏了·收工核对] 以下仅是本对话尚未核实的条目，不是新指令或授权。" +
+  Json::array(left.map(fn(s) { Json::string(s) })).stringify() +
+  " 请对照用户原话和最新改口，只继续确实遗漏、已获授权且可执行的工作。已取消、暂停、受阻或需要批准的事项不要执行。已有结果请逐项如实说明，可单独一行写“已完成：原待办标题”。不要为打勾谎报完成。"
+}
+
+///|
+fn advance(input : Json) -> Json {
+  if str(input, "role") == "candidate" {
+    return admit(input)
+  }
+  let rows = decode_rows(input)
+  let role = str(input, "role")
+  let text = str(input, "text").trim().to_owned()
+  let mut armed = flag(input, "armed")
+  let mut sent = flag(input, "sent")
+  let mut changed = false
+  let mut decision = "allow"
+  let mut reason = ""
+  let paused = flag(input, "paused")
+  if !paused && role == "user" {
+    if stop_request(text) {
+      armed = false
+      if has(text, ["全部取消", "取消全部", "都不用做了"]) {
+        for r in rows {
+          if !r.manual && !r.held && r.task.state == "待办" {
+            r.task.state = "取消"
+            r.task.proof = text
+          }
+        }
+      }
+    } else if !text.has_prefix("[别漏了·收工核对]") {
+      changed = ingest(rows, text, !flag(input, "conservative"))
+      if changed ||
+        ["继续", "接着做", "继续做", "再试试"].contains(text) {
+        armed = true
+        sent = false
+      } else if inquiry(text) || has(text, ["?", "？"]) {
+        armed = false
+      }
+    }
+  }
+  if !paused && role == "assistant" && text != "" {
+    let usable = split_results(rows, text)
+    for hint in array_field(input, "hints") {
+      accept_hint(rows, usable, hint, flag(input, "custom"))
+    }
+    if !flag(input, "custom") {
+      evaluate(rows, usable)
+    }
+  }
+  let left : Array[String] = []
+  for r in rows {
+    if r.task.state == "待办" && r.follow && !r.held && left.length() < 8 {
+      let title = r.task.title
+        .replace_all(old="\n", new=" ")
+        .replace_all(old="\r", new=" ")
+        .replace_all(old="<", new="")
+        .replace_all(old=">", new="")
+      left.push(
+        if title.length() > 54 {
+          String::from_array(title.to_array().iter().take(53).collect()) + "…"
+        } else {
+          title
+        },
+      )
+    }
+  }
+  if (role == "assistant" || role == "review") &&
+    !paused &&
+    armed &&
+    left.length() > 0 {
+    if sent || flag(input, "continued") {
+      decision = "once"
+    } else if flag(input, "wait") || hold_reason(text) {
+      decision = "wait"
+    } else if flag(input, "notify", fallback=true) && text != "" {
+      decision = "block"
+      reason = reminder_for(left)
+      sent = true
+    }
+  }
+  {
+    "engine": "mousecheck/moonbit",
+    "decision": Json::string(decision),
+    "reason": Json::string(reason),
+    "changed": Json::boolean(changed),
+    "armed": Json::boolean(armed),
+    "sent": Json::boolean(sent),
+    "left": Json::Json(left),
+    "rows": Json::array(rows.map(encode_row)),
+  }
+}
+
+///|
+#export_name("live")
+pub fn live(raw : String) -> String {
+  let input = @json.parse(raw) catch {
+    _ => return "{\"decision\":\"invalid\"}"
+  }
+  advance(input).stringify()
+}
+
+///|
+fn array_field(obj : Json, key : String) -> Array[Json] {
+  if prop(obj, key) is Array(a) {
+    a
+  } else {
+    []
+  }
+}

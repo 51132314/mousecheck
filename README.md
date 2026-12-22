@@ -1,12 +1,70 @@
 # mousecheck · 别漏了
 
-中文对话待办核对工具，提供 Windows 悬浮窗和独立的 MoonBit 网页回放。你提了三个要求，中途又补一个，助手说做好了。还有哪条没交代？
+给中文编程对话用的 MoonBit 自动跟进工具。你让助手加搜索、导出 CSV，随后把 CSV 改成 PDF。助手只说搜索做好了，mousecheck 会在它收工时只提醒它核对 PDF。等它明确回复已导出 PDF，这一项也会打勾。
+
+## 先跑一次完整跟进
+
+[下载 MoonBit 实时跟进包](https://github.com/51132314/mousecheck/releases/download/v0.6.0/mousecheck-moonbit.zip)，解压后进入 mousecheck 目录。需要 Node.js 20 或更新版本。无需 Windows 客户端、模型密钥或聊天账号。
+
+~~~sh
+node hook-test.cjs
+~~~
+
+这条命令逐次启动真正的接入程序，模拟两段对话的通知，在临时目录核对每次写出的状态。四步结果应该依次显示两条要求、导出格式变更、只对 PDF 返回 block、两项都有完成依据。还会检查另一段对话没有被改动、旧轮次的回复被忽略、等待授权和用户暂停时不催。测试不会发消息给真实助手。
+
+从源码复现，请在仓库根目录运行以下命令。
+
+~~~sh
+moon check --target js
+moon test --target js
+moon build --target js --release
+node hook-test.cjs
+~~~
+
+## 谁在决定记录、打勾和催办
+
+| 环节 | 运行的代码 |
+| --- | --- |
+| 接收本轮通知 | [hook.mbt](hook.mbt) 识别用户提问和收工事件，核对会话与轮次，生成宿主可用的返回值 |
+| 记录和修改 | [audit.mbt](audit.mbt) 与 [live.mbt](live.mbt) 拆分要求、识别改口和取消，更新同一张清单。[admission.mbt](admission.mbt) 处理客户端候选的去重、重新打开和手工保护 |
+| 核对和催办 | [live.mbt](live.mbt) 逐项检查助手回复的依据，筛选尚需跟进的条目，决定放行、等待还是请求补做，并生成提醒内容。每轮至多提醒一次 |
+| 本地读写 | [hook.cjs](hook.cjs) 从标准输入接收单条事件，按会话加锁并保存清单，将 MoonBit 返回的结果写到标准输出 |
+
+从 v0.6.0 起，实时接入可独立完成上述流程。Windows 悬浮窗也在[构建时](windows/build.ps1)嵌入同一份 MoonBit 编译产物。[窗口程序](windows/TinyTodo.cs)负责界面、工具适配、补记、扩展中文规则和可选模型调用，部分复杂表达和自定义规则先由客户端提出候选。[窗口与引擎的连接](windows/MoonEngine.cs)把自动新增、完成证据和收工判断交给 MoonBit。引擎不可用时不发补做请求。手动编辑由用户决定。
+
+## 接入 Codex
+
+独立包和 Windows 小窗任选一个接入同一项目。独立包可在支持命令钩子的 Codex 中使用。把下例的绝对路径换成解压位置，在可信项目的 `.codex/hooks.json` 中合并这两组配置，保留已有设置。确保 Codex 可以找到 node 命令，并按宿主要求确认启用。若从仓库运行，请先完成上面的 release 构建。
+
+~~~json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "node \"C:/tools/mousecheck/hook.cjs\""}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "node \"C:/tools/mousecheck/hook.cjs\""}]}
+    ]
+  }
+}
+~~~
+
+要求宿主提供会话标识、用户输入和最终回复正文，并支持按 Stop 的 block 和 reason 继续。补做可能多用一轮模型额度。是否实际继续由宿主决定。发送“暂停”停止本轮跟进。要断开，移除上面两条命令。独立包只处理收到的事件，不扫描聊天目录。会话标识、任务标题和回复依据以明文保存在用户目录下的 .mousecheck/sessions，可通过 MOUSECHECK_STATE 指定私有目录。不要把清单提交到仓库。
 
 ## Windows 悬浮窗
 
-[下载 Windows 悬浮窗](https://github.com/51132314/mousecheck/releases/latest/download/mousecheck-windows.zip)，解压后打开「别漏了.exe」。点「接入编程工具」，选中你实际使用的工具和项目，在新对话中提出要求。可从「管理 → 设置」重新打开接入页。普通模式无需另配模型。展开待办可单独切换「自动跟进」。默认开启，关闭后仍可核对和勾选，收工时不会因这一项催办。接入项目、选择模型及断开方法见 [Windows 使用说明](windows/先读我.txt)。
+[下载 Windows 悬浮窗](https://github.com/51132314/mousecheck/releases/download/v0.6.0/mousecheck-windows.zip)。Windows 10 / 11 需要安装在默认位置的 Node.js 20 或更新版本。解压后打开「别漏了.exe」，点「接入编程工具」，选中实际使用的工具和项目。普通模式无需另配模型。展开待办可单独关闭「自动跟进」，关闭后仍核对和勾选。Codex 指定工作目录的补记默认关闭，依赖本机会话记录格式。详见 [Windows 使用说明](windows/先读我.txt)。
 
-Windows 10 / 11 客户端采用 C# 和 WPF，可独立运行。它按对话展示清单，支持手工调整、关键词规则和可选的模型审核。收工提醒需要聊天工具提供结束通知。Codex 还可在「接入编程工具」中单独开启指定工作目录的补记，默认关闭，依赖本机会话记录格式。第三方工具接入仅经过离线模拟测试。下方的 MoonBit 核对模块和网页回放是独立实现，目前 Windows 客户端未调用该模块。
+验证下载包可在解压目录运行第一条命令。它通过程序的实际通知入口发送模拟消息并检查保存结果，独立运行约 14 秒。下面另两条命令供源码构建使用，需 64 位 Windows、.NET Framework 4.8 和 MoonBit 工具链。
+
+~~~powershell
+node smoke.cjs 别漏了.exe
+~~~
+
+~~~powershell
+powershell -NoProfile -File windows\build.ps1
+node windows/smoke.cjs windows/TinyTodo.exe
+~~~
 
 ### 接入范围
 
@@ -23,11 +81,11 @@ Windows 10 / 11 客户端采用 C# 和 WPF，可独立运行。它按对话展�
 
 ## MoonBit 网页回放
 
-在 [Releases](https://github.com/51132314/mousecheck/releases/tag/v0.2.0) 下载演示压缩包，解压后用浏览器打开 `mousecheck.html`。拖动逐行回放滑块，可以看到中途新增的需求。切换「只看漏项」过滤已处理的任务。把导出结果补上，剩余项会从 1 变成 0。试试把结果改成「助手：准备导出 CSV」，工具会保留这一项。无需安装任何插件。
+下载上方 MoonBit 实时跟进包，解压后用浏览器打开 `mousecheck.html`。拖动逐行回放滑块，可以看到中途新增的需求。切换「只看漏项」过滤已处理的任务。把导出结果补上，剩余项会从 1 变成 0。试试把结果改成「助手：准备导出 CSV」，工具会保留这一项。无需安装任何插件。
 
 自行构建时，在下方的 `moon build --target js` 之后执行 `node demo.cjs`，得到 `_build/mousecheck.html`。运行 `node demo-test.cjs` 可检查页面脚本的初始展示、补充、重置和编辑行为。页面只用文本节点展示输入，判断逻辑来自同一个 MoonBit 模块。发行包附带 MoonBit 标准库许可与声明。
 
-## 命令行演示
+## 从源码核对导出的对话
 
 需要 MoonBit 工具链和 Node.js 20 以上版本。无需模型密钥、联网服务或第三方依赖。
 
@@ -46,7 +104,7 @@ node check.cjs demo.txt
 助手：已加上来源筛选。接下来准备做导出。
 ```
 
-## 接到自己的开发流程
+### 单次文本检查
 
 每个文件只放一段会话，UTF-8 编码，每行以「用户：」或「助手：」开头。一次调用不保留上次的内容。也可从标准输入读取。程序按行返回状态、标题和对应依据，三列用制表符分隔。
 
@@ -64,10 +122,12 @@ node check.cjs demo.txt --strict
 
 任务从用户的消息建立，不依赖助手自行拟出的计划。用户同意、助手承诺、否定和模糊的收工汇总都不能单独证明已交付。匹配不唯一时保留待办。支持简单的改口、取消与中途追加。
 
-核心在 `audit.mbt`，由 MoonBit 完成切分、去重、调整、完成证据匹配和清单输出。Node 仅负责读写与退出码。演示数据为虚构样例。MoonBit 演示不读取聊天软件目录，不上传内容。
+离线文本核对核心在 `audit.mbt`，由 MoonBit 完成切分、去重、调整、完成证据匹配和清单输出。Node 仅负责读写与退出码。演示数据为虚构样例。MoonBit 演示不读取聊天软件目录，不上传内容。
 
-## 状态与边界
+## 同类项目和边界
 
-2026 年 12 月开发者工具方向的早期原型。源于作者的 Windows 悬浮待办实验，本仓库独立重写提取和核对逻辑，为跨平台复用提供可测试的 MoonBit 接口。网页回放与 Windows 客户端分别下载。采用有限的中文词表和规则，复合句、上下文指代、否定和未覆盖的领域词可能漏判或误判。只能核对回复中的说明，无法检查实际文件是否修改。请用脱敏样例报告问题。
+2026 年 12 月按 [mooncakes.io 模块目录](https://mooncakes.io/api/v0/modules) 的名称和简介检索任务、会话、Agent、todo、hook、audit 等关键词。相关项目包括任务跟踪工具 [moonbead](https://mooncakes.io/docs/Lampese/moonbead)、上下文审计工具 [mooncontext](https://mooncakes.io/docs/lllg123/mooncontext) 和离线日志分析工具 [runledger](https://mooncakes.io/docs/nawei123/runledger)。本项目关注从用户原话建单、按最终回复逐项核对、在同一会话收工时请求补做。这里只比较目录描述，未逐一验证这些项目的全部功能。
+
+本项目源于作者的 Windows 悬浮待办实验。中文词表和规则有限，复合句、上下文指代、否定和未覆盖的领域词可能漏判或误判。只能核对回复中的说明，无法检查实际文件是否修改。请用脱敏样例报告问题。
 
 采用 MIT 许可。使用 Codex 辅助编写代码、文档和测试。依赖 MoonBit 标准库，未复制第三方项目代码。
