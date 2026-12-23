@@ -43,8 +43,8 @@ partial class Tiny {
         guidePage=n;
         if(n==0&&(LiveSettings||test)){
             try{File.WriteAllText(GuideSeen,"seen");}
-            catch(IOException){Note("无法保存指引状态");}
-            catch(UnauthorizedAccessException){Note("无法保存指引状态");}
+            catch(IOException){Note("无法保存「快速上手」的进度");}
+            catch(UnauthorizedAccessException){Note("无法保存「快速上手」的进度");}
         }
         Refresh();view.ScrollToTop();
     }
@@ -54,9 +54,9 @@ partial class Tiny {
         var body=new StackPanel();
         guideBox=new Border{Background=B("#F4F6EB"),CornerRadius=new CornerRadius(13),Padding=new Thickness(13,9,13,13),Margin=new Thickness(1,3,1,10),Child=body};
         var top=G(-1,42);top.Height=25;
-        var heading=T("新手指引    "+Field(plan,"step"),11.5,sage);
+        var heading=T("快速上手    "+Field(plan,"step"),11.5,sage);
         heading.FontWeight=FontWeights.SemiBold;Put(top,heading,0);
-        guideSkip=Btn(T("跳过",11.5,muted),"跳过新手指引",()=>GuideStep(0));
+        guideSkip=Btn(T("跳过",11.5,muted),"跳过快速上手",()=>GuideStep(0));
         if(step<3)Put(top,guideSkip,1);
         body.Children.Add(top);
         var track=G(-1,-1,-1);track.Margin=new Thickness(0,4,0,11);
@@ -88,9 +88,9 @@ partial class Tiny {
         send("点击展开待办可以看到谁记的·什么时候记的");
         Expect(ForSession(sid).Single().title=="展开待办显示记录人和时间","explicit detail request");
         string head=ChoiceTag+"\n",tail="\n</send_user_message_question_reply>";
-        Func<string,string> reply=value=>head+json.Serialize(new[]{new{answer=value,question="这次要把新手指引一起做进统一版吗？",questionItemId="[\"request_user_input_async\",\"example\",0]"}})+tail;
+        Func<string,string> reply=value=>head+json.Serialize(new[]{new{answer=value,question="这次要把快速上手一起做进统一版吗？",questionItemId="[\"request_user_input_async\",\"example\",0]"}})+tail;
         send(reply("一起做，首次显示，可跳过和重看"));
-        Expect(ForSession(sid).Last().title=="添加新手指引（首次显示，可跳过和重看）","choice with context");
+        Expect(ForSession(sid).Last().title=="添加快速上手（首次显示，可跳过和重看）","choice with context");
         send(reply("可以"));send(head+"[]"+tail);send("<system>添加导出按钮</system>");
         Expect(ForSession(sid).Count()==2,"bare permission and invalid markup ignored");
         send("增加一键导出和导入规则 一键导入要弹窗确认");

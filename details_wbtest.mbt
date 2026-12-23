@@ -55,9 +55,9 @@ test "quoted instructions and simple approval are not new work" {
   inspect(picked_request("可以", "添加按钮吗？"), content="")
   inspect(
     picked_request(
-      "一起做，首次显示，可跳过和重看", "这次要把新手指引一起做进统一版吗？",
+      "一起做，首次显示，可跳过和重看", "这次要把快速上手一起做进统一版吗？",
     ),
-    content="添加新手指引（首次显示，可跳过和重看）",
+    content="添加快速上手（首次显示，可跳过和重看）",
   )
   inspect(
     reply_text(

@@ -1164,7 +1164,10 @@ export const Mousecheck = async ({client})=>{
         var list=new StackPanel();
         content.Children.Add(new ScrollViewer{Content=list,MaxHeight=Math.Max(128,SystemParameters.WorkArea.Height-185),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         string[] desc={"记录、核对、催办","Gemini 项目对话","记录、核对、催办","记录、核对、催办","通知含回复时才核对和催办","核对、催办 · 项目插件","记录、核对 · Cascade","复制命令 · 自定义消息来源","手动接入 · 仅复制通知配置"};
-        for(int i=0;i<AppKeys.Length;i++){
+        // Only order the tiles. Descriptions, discovery and actions still use the original index.
+        var priority=new[]{0,8,1,2};
+        var displayOrder=priority.Concat(Enumerable.Range(0,AppKeys.Length).Except(priority));
+        foreach(int i in displayOrder){
             var key=AppKeys[i];var label=AppNames[i];
             var grid=G(-1,146);grid.Margin=new Thickness(12,6,12,6);
             var l=new StackPanel();l.Children.Add(T(label,14,ink));l.Children.Add(T(desc[i],11,muted));Put(grid,l,0);
@@ -1178,9 +1181,19 @@ export const Mousecheck = async ({client})=>{
             });
         }
         var opt=Btn(T("Codex · 补记设置  ›",12,sage),"选择补记目录",()=>{dialog.Close();RecoveryOptions();},"#F1F3EA");
-        opt.Height=36;list.Children.Insert(1,opt);
+        opt.Height=36;opt.Margin=new Thickness(0,5,0,0);list.Children.Add(opt);
         if(test){
-            Expect(list.Children.Count==10,"tools and recovery");
+            var names=list.Children.OfType<Button>().Select(b=>AutomationProperties.GetName(b)).ToArray();
+            Expect(names.Length==AppKeys.Length+1&&names.Last()=="选择补记目录","tools and recovery");
+            Expect(names.Take(4).SequenceEqual(new[]{"Codex",AppNames[8],"Antigravity","Gemini CLI"}),"preferred tools first");
+            Expect(names.Take(AppKeys.Length).OrderBy(v=>v).SequenceEqual(AppNames.OrderBy(v=>v)),"no missing or duplicate tools");
+            var second=(Grid)((Button)list.Children[1]).Content;
+            Expect(((TextBlock)second.Children[1]).Text.StartsWith("查看说明")&&
+                ((TextBlock)((StackPanel)second.Children[0]).Children[1]).Text.Contains("仅复制"),"manual entry still manual");
+            surface.Measure(new Size(500,1000));surface.Arrange(new Rect(0,0,500,surface.DesiredSize.Height));surface.UpdateLayout();
+            var shot=new RenderTargetBitmap(500,(int)Math.Ceiling(surface.ActualHeight),96,96,PixelFormats.Pbgra32);
+            shot.Render(surface);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(shot));
+            using(var stream=File.Create(Path.Combine(folder,"tool-order-check.png")))png.Save(stream);
             CheckCaption(opt,390);
             RecoveryOptions();
             return;

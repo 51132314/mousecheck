@@ -308,7 +308,7 @@ partial class Tiny {
     ContextMenu ManagerOptions(){
         var m=PopupMenu();m.MaxHeight=380;
         if(LiveSettings||test){
-            m.Items.Add(ChatOption("新手指引","M2 3 Q5 2 8 4 Q11 2 14 3 V13 Q11 12 8 14 Q5 12 2 13 Z M8 4 V14",false,()=>{if(manager!=null)manager.Close();ShowGuide();}));
+            m.Items.Add(ChatOption("快速上手","M2 3 Q5 2 8 4 Q11 2 14 3 V13 Q11 12 8 14 Q5 12 2 13 Z M8 4 V14",false,()=>{if(manager!=null)manager.Close();ShowGuide();}));
             var opt=test?StartupOption(()=>null,x=>{}):StartupOption(ReadRun,ChangeRun);
             var option=ChatOption("开机自启动",opt.IsChecked?"M2 8 L6 12 L14 3":"M3 3 H13 V13 H3 Z",false,()=>{});
             opt.Template=option.Template;opt.Foreground=B(sage);m.Items.Add(opt);
