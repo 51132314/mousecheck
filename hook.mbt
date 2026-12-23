@@ -28,6 +28,7 @@ pub fn hook(raw : String, previous : String) -> String {
   let text = str(event, if user { "prompt" } else { "last_assistant_message" })
     .trim()
     .to_owned()
+  let text = if user { reply_text(text) } else { text }
   if text == "" ||
     text.length() > 48000 ||
     text.has_prefix("[别漏了·收工核对]") ||

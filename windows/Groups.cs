@@ -15,16 +15,17 @@ partial class Tiny {
     static string settingsFile{get{return Path.Combine(folder,"recording.xml");}}
     bool LiveSettings{get{return !test&&!demo&&!isolated&&!trial;}}
     bool answerTest=true;
-    bool Ask(string kind,string subject,string note=""){
+    bool Ask(string kind,string subject,string note="",Window owner=null){
+        bool importing=kind=="import";
         bool pause=kind=="pause",group=kind=="group";
         bool progress=kind=="progress",isInfo=kind=="info"||progress;
-        string title=progress?"待办进度":isInfo?"别漏了":pause?"暂停记录这个对话？":group?"删除这组待办？":"删除这条待办？";
-        string action=pause?"暂停记录":group?"全部删除":"删除";
+        string title=importing?"导入判断规则？":progress?"待办进度":isInfo?"别漏了":pause?"暂停记录这个对话？":group?"删除这组待办？":"删除这条待办？";
+        string action=importing?"确认导入":pause?"暂停记录":group?"全部删除":"删除";
         var dialog=new Window{Title=title,Icon=base.Icon,FontFamily=FontFamily,Width=Math.Min(347,SystemParameters.WorkArea.Width),
             SizeToContent=SizeToContent.Height,WindowStyle=WindowStyle.None,AllowsTransparency=true,
             Background=System.Windows.Media.Brushes.Transparent,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Topmost=true,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,UseLayoutRounding=true};
-        if(!test)dialog.Owner=manager??this;
+        if(!test)dialog.Owner=owner??manager??this;
         var content=new StackPanel{Margin=new Thickness(19,16,19,17)};
         var card=new Border{CornerRadius=new CornerRadius(17),Margin=new Thickness(11),BorderBrush=B("#DDE1CE"),BorderThickness=new Thickness(1),Background=B("#FFFFFF"),Child=content,
             Effect=new System.Windows.Media.Effects.DropShadowEffect{ShadowDepth=2,BlurRadius=12,Opacity=.17,Color=System.Windows.Media.Color.FromRgb(43,55,40)}};
@@ -68,13 +69,13 @@ partial class Tiny {
         var bar=G(-1,10,-1);bar.Margin=new Thickness(0,17,0,0);content.Children.Add(bar);
         var back=T(isInfo?"知道了":"取消",13,sage);back.HorizontalAlignment=HorizontalAlignment.Center;
         var cancel=Btn(back,back.Text,()=>dialog.DialogResult=false,"#E8EDD5","#DBE4C4",9);cancel.Height=34;cancel.IsCancel=true;Put(bar,cancel,0);
-        var go=T(action,13,pause?"#FFFFFF":"#8A4147");go.HorizontalAlignment=HorizontalAlignment.Center;go.FontWeight=FontWeights.SemiBold;
-        var accept=Btn(go,action,()=>dialog.DialogResult=true,pause?sage:"#F7E8E7",pause?"#455331":"#F2DADB",9);accept.Height=34;if(isInfo)Grid.SetColumnSpan(cancel,3);else Put(bar,accept,2);
+        var go=T(action,13,(pause||importing)?"#FFFFFF":"#8A4147");go.HorizontalAlignment=HorizontalAlignment.Center;go.FontWeight=FontWeights.SemiBold;
+        var accept=Btn(go,action,()=>dialog.DialogResult=true,(pause||importing)?sage:"#F7E8E7",(pause||importing)?"#455331":"#F2DADB",9);accept.Height=34;if(isInfo)Grid.SetColumnSpan(cancel,3);else Put(bar,accept,2);
         dialog.ContentRendered+=(s,e)=>{cancel.Focus();};
         if(test){
             dialog.Opacity=0;dialog.ShowActivated=false;dialog.Topmost=false;
             dialog.Loaded+=(s,e)=>dialog.Dispatcher.BeginInvoke(new Action(()=>{
-                if(kind=="single"||kind=="group"||progress){
+                if(kind=="single"||kind=="group"||progress||importing){
                     surface.UpdateLayout();
                     var pic=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(surface.ActualWidth*2),(int)Math.Ceiling(surface.ActualHeight*2),192,192,System.Windows.Media.PixelFormats.Pbgra32);
                     pic.Render(surface);var enc=new System.Windows.Media.Imaging.PngBitmapEncoder();enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(pic));
@@ -307,6 +308,7 @@ partial class Tiny {
     ContextMenu ManagerOptions(){
         var m=PopupMenu();m.MaxHeight=380;
         if(LiveSettings||test){
+            m.Items.Add(ChatOption("新手指引","M2 3 Q5 2 8 4 Q11 2 14 3 V13 Q11 12 8 14 Q5 12 2 13 Z M8 4 V14",false,()=>{if(manager!=null)manager.Close();ShowGuide();}));
             var opt=test?StartupOption(()=>null,x=>{}):StartupOption(ReadRun,ChangeRun);
             var option=ChatOption("开机自启动",opt.IsChecked?"M2 8 L6 12 L14 3":"M3 3 H13 V13 H3 Z",false,()=>{});
             opt.Template=option.Template;opt.Foreground=B(sage);m.Items.Add(opt);
@@ -324,7 +326,7 @@ partial class Tiny {
     }
     void CheckGroups(){
         var options=ManagerOptions();options.ApplyTemplate();options.Measure(new Size(310,360));options.Arrange(new Rect(options.DesiredSize));options.UpdateLayout();
-        Expect(((MenuItem)options.Items[0]).IsCheckable,"startup option");
+        Expect(options.Items.OfType<MenuItem>().Any(v=>v.IsCheckable),"startup option");
         var shot=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(options.ActualWidth*2),(int)Math.Ceiling(options.ActualHeight*2),192,192,System.Windows.Media.PixelFormats.Pbgra32);
         shot.Render(options);var sink=new System.Windows.Media.Imaging.PngBitmapEncoder();sink.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(shot));
         using(var fileOut=File.Create(Path.Combine(folder,"options.png")))sink.Save(fileOut);

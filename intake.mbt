@@ -6,7 +6,9 @@ fn inspect_text(input : Json) -> Json {
   let doc = document_tasks(t)
   let miss = miss_request(t)
   let list = list_request(t)
-  let direct = status_only(t) ||
+  let direct = paired_actions(t) is Some(_) ||
+    detail_request(t) != "" ||
+    status_only(t) ||
     followup_title(t) != "" ||
     list != "" ||
     context_request(t) != "" ||
@@ -97,6 +99,17 @@ fn desktop_capture(input : Json) -> Json {
     return result
   }
   if status_only(t) {
+    return result
+  }
+  if paired_actions(t) is Some(names) {
+    for name in names {
+      add(name, name)
+    }
+    return result
+  }
+  let detail = detail_request(t)
+  if detail != "" {
+    add(detail, t)
     return result
   }
   let feature = if flag(input, "smart") { "" } else { feature_request(t) }

@@ -47,6 +47,7 @@ fn card(raw : Json) -> Json {
     "kind": "card",
     "id": prop(raw, "id"),
     "text": Json::string(label),
+    "record": Json::string(record_line(raw)),
     "icon": Json::string(icon),
     "expanded": Json::boolean(opened),
     "strike": Json::boolean(done || cancelled),

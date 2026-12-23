@@ -409,6 +409,12 @@ fn reminder_for(left : Array[String]) -> String {
 ///|
 fn advance(input : Json) -> Json {
   match str(input, "role") {
+    "guide" => return first_steps(str(input, "step"))
+    "reply" =>
+      return {
+        "engine": "mousecheck/moonbit",
+        "text": Json::string(reply_text(str(input, "text"))),
+      }
     "policy" => return follow_policy(input)
     "proposals" => return proposed_edits(input)
     "inspect" => return inspect_text(input)
@@ -444,6 +450,10 @@ fn advance(input : Json) -> Json {
   }
   let structured = if role != "user" {
     None
+  } else if paired_actions(text) is Some(names) {
+    Some(names)
+  } else if detail_request(text) != "" {
+    Some([detail_request(text)])
   } else if document_tasks(text) is Some(actions) {
     Some(actions)
   } else if numbered_items(text) is Some(items) {

@@ -150,6 +150,7 @@ partial class Tiny {
             headings=!test||showSources,connect=!test&&!isolated&&!trial&&!demo,undo=undo!=null,
             pins=pins.ToArray(),folded=foldedGroups.ToArray(),doneOpen=openDone.ToArray(),
             items=items.Where(a=>!a.removed).Select(a=>new{id=a.key,sid=a.session,a.done,a.cancelled,a.title,
+                writer=a.writer,recorded=expanded.Contains(a)?a.LocalTime():"",origin=expanded.Contains(a)?Origin(a.session):"",
                 expanded=expanded.Contains(a),original=expanded.Contains(a)?a.original:"",
                 proof=expanded.Contains(a)?a.proof:""}).ToArray()});
     }

@@ -51,7 +51,7 @@ partial class Tiny {
         if(!Regex.IsMatch(id,@"^[0-9a-fA-F-]{36}$"))return "";
         string path=CleanRoot(fileName);
         if(!path.StartsWith(parent+"\\",StringComparison.OrdinalIgnoreCase)||!Path.GetFileName(path).StartsWith("rollout-")||
-           !path.EndsWith(id+".jsonl",StringComparison.OrdinalIgnoreCase))return "";
+           !Regex.IsMatch(Path.GetFileName(path),@"-"+Regex.Escape(id)+@"(?:_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?\.jsonl\z",RegexOptions.IgnoreCase))return "";
         for(string x=path;x!=null;x=Path.GetDirectoryName(x)){
             if((File.GetAttributes(x)&FileAttributes.ReparsePoint)!=0)return "";
             if(x.Equals(parent,StringComparison.OrdinalIgnoreCase))return path;
@@ -213,6 +213,12 @@ void RecoveryCheck(){
         var js=new JavaScriptSerializer();
         string sid="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",turn="msg-1",now="2026-12-22T13:10:00.000Z";
         string root=Path.Combine(folder,"test-scope");
+        var suffix="_12345678-abcd-1234-abcd-123456789abc";
+        string resumed=Path.Combine(folder,"rollout-test-"+sid+suffix+".jsonl");
+        File.WriteAllText(resumed,"");
+        Expect(SafeLog(folder.TrimEnd('\\'),resumed,sid)==resumed,"resumed path accepted");
+        Expect(SafeLog(folder.TrimEnd('\\'),resumed,suffix.Substring(1))=="","suffix is not the thread");
+        File.Delete(resumed);
         var set=LoadScopes(new[]{root,root.ToUpperInvariant()},now);
         Expect(set.Count==1&&!set.ContainsKey(root+"2"),"only selected scope");
         string input=js.Serialize(new{type="event_msg",timestamp=now,payload=new{type="item_completed",turn_id=turn,thread_id=sid,item=new{type="UserMessage",content=new[]{new{type="text",text="添加搜索按钮"}}}}});

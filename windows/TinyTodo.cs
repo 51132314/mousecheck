@@ -16,8 +16,17 @@ using System.Globalization;
 using Path = System.IO.Path;
 
 class Item {
-    public string key, title, original,session="",proof="",sign=""; public bool cancelled;
+    public string key, title, original,session="",proof="",sign="",writer="",recorded=""; public bool cancelled;
     public bool done, manual, removed, hold; public bool follow=true;
+    public void Stamp(string by){
+        writer=by;
+        recorded=DateTimeOffset.UtcNow.ToString("o",System.Globalization.CultureInfo.InvariantCulture);
+    }
+    public string LocalTime(){
+        DateTimeOffset dt;
+        return DateTimeOffset.TryParseExact(recorded,"o",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out dt)
+            ?dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm",System.Globalization.CultureInfo.InvariantCulture):"";
+    }
     public Item(string id,string name,string raw) {key=id;title=name;original=raw;}
 }
 partial class Tiny : Window {
@@ -195,12 +204,13 @@ partial class Tiny : Window {
         var doc=XElement.Load(src);
         foreach(var x in doc.Elements("task")){
             var a=new Item((string)x.Attribute("id"),(string)x.Element("name"),(string)x.Element("text"));
+            a.writer=(string)x.Attribute("writer")??"";a.recorded=(string)x.Attribute("recorded")??"";
             a.session=(string)x.Attribute("session")??"";a.proof=(string)x.Element("proof")??"";a.sign=(string)x.Element("sign")??"";a.cancelled=(bool?)x.Attribute("cancelled")??false;a.done=(bool)x.Attribute("done");a.manual=(bool)x.Attribute("manual");a.hold=(bool?)x.Attribute("hold")??(a.manual&&!a.done);a.follow=(bool?)x.Attribute("follow")??true;a.removed=(bool)x.Attribute("removed");items.Add(a);
         }
     }
     void Store(string dest){
         var doc=new XElement("todos",items.Select(a=>new XElement("task",new XAttribute("id",a.key),new XAttribute("session",a.session),new XAttribute("cancelled",a.cancelled),new XAttribute("done",a.done),
-            new XAttribute("follow",a.follow),new XAttribute("hold",a.hold),new XAttribute("manual",a.manual),new XAttribute("removed",a.removed),new XElement("proof",a.proof),new XElement("sign",a.sign),new XElement("name",a.title),new XElement("text",a.original))));
+            new XAttribute("writer",a.writer),new XAttribute("recorded",a.recorded),new XAttribute("follow",a.follow),new XAttribute("hold",a.hold),new XAttribute("manual",a.manual),new XAttribute("removed",a.removed),new XElement("proof",a.proof),new XElement("sign",a.sign),new XElement("name",a.title),new XElement("text",a.original))));
         string tmp=dest+".tmp";doc.Save(tmp);
         if(File.Exists(dest))File.Replace(tmp,dest,null);else File.Move(tmp,dest);
     }
@@ -310,6 +320,7 @@ partial class Tiny : Window {
             if(!isolated&&!trial){
                 if(File.Exists(pinFile))pins.AddRange(File.ReadAllLines(pinFile).Distinct());ReadSettings();LoadRules();StartRecovery();StartSelection();
             }}
+        if(LiveSettings&&!File.Exists(file)&&!File.Exists(GuideSeen)&&!File.Exists(pinFile)&&!existingInstall)guidePage=1;
         Refresh();
     }
     void Note(string t,string more=null){status.Text=t;status.Tag=more;}
@@ -349,7 +360,7 @@ partial class Tiny : Window {
             bool done=On(line,"done");
             var old=items.FirstOrDefault(a=>a.session==addingTo&&!a.removed&&a.title==name);
             if(old!=null){if(done&&!old.manual)old.done=true;continue;}
-            items.Add(new Item(Guid.NewGuid().ToString("N"),name,name){done=done,session=addingTo,manual=true});
+            var created=new Item(Guid.NewGuid().ToString("N"),name,name){done=done,session=addingTo,manual=true};created.Stamp("手动添加");items.Add(created);
         }
         writing=false;undo=null;Save();Refresh();
     }
@@ -402,12 +413,13 @@ partial class Tiny : Window {
         Note(Field(plan,"status"));
         var modeText=T(Field(plan,"mode"),12,smart?sage:muted);modeText.TextAlignment=TextAlignment.Center;mode.Content=modeText;
         var index=items.Where(i=>!i.removed).ToDictionary(i=>i.key);
+        if(guidePage>0&&!writing)DrawGuide();
         foreach(var node in NodeList(plan,"nodes")){
             switch(Field(node,"kind")){
                 case "editor":Composer();break;
                 case "heading":GroupHeading(node);break;
                 case "completed":DoneHeading(node);break;
-                case "empty":EmptyPanel(On(node,"connect"));break;
+                case "empty":if(guidePage==0)EmptyPanel(On(node,"connect"));break;
                 case "card":DrawCard(index[Field(node,"id")],node);break;
             }
         }
@@ -442,6 +454,7 @@ partial class Tiny : Window {
             var arrow=I(open?up:down,open?"收起":"展开",flip,"#90957F");arrow.Width=23;Put(row,arrow,2);
             rows.Children.Add(row);
             if(open){
+                DrawRecord(Field(node,"record"));
                 var more=G(-1,34,34);if(On(node,"showFollow"))Put(more,FollowButton(a),0);more.Margin=new Thickness(0,-2,0,6);
                 Put(more,I(edit,"编辑",()=>Begin(a),sage),1);
                 Put(more,I(trash,"删除",()=>Remove(a),"#A26A72"),2);rows.Children.Add(more);
@@ -492,7 +505,7 @@ partial class Tiny : Window {
             if(sid==""||sid.Length>180||!(type=="UserPromptSubmit"||type=="Stop"||type=="SessionStart")||Field(obj,"agent_id")!="")return 0;
             string field=type=="Stop"?"last_assistant_message":"prompt";
             string value=Field(obj,field).Trim();
-            if((type=="UserPromptSubmit"&&Forbidden(value))||value.Length>48000)return 0;
+            if((type=="UserPromptSubmit"&&Forbidden(value)&&!value.StartsWith(ChoiceTag,StringComparison.Ordinal))||value.Length>48000)return 0;
             bool active=obj.ContainsKey("stop_hook_active")&&object.Equals(obj["stop_hook_active"],true);
             var subset=new Dictionary<string,string>{{"session_id",sid},{"hook_event_name",type},{field,value},{"continued",active?"1":""}};
             if(delivery!=""||(!google&&bridge==""&&!test)){subset["delivery"]=delivery==""?"hook":delivery;subset["turn_id"]=Field(obj,"turn_id");}
@@ -580,7 +593,7 @@ partial class Tiny : Window {
     IEnumerable<Item> ForSession(string sid){
         return items.Where(i=>i.session==sid&&!i.removed);
     }
-    void AddAuto(string sid,string title,string raw){
+    void AddAuto(string sid,string title,string raw,string writer="本机规则"){
         if(String.IsNullOrWhiteSpace(title)||String.IsNullOrWhiteSpace(raw)||IsBareAction(title))return;
           var admitted=RunCore(new{role="candidate",title,key=Flat(title),source=Flat(raw),
               existing=items.Where(a=>a.session==sid).Select(a=>new{id=a.key,key=Flat(a.title),
@@ -592,7 +605,7 @@ partial class Tiny : Window {
               old.done=false;old.cancelled=false;old.proof="";old.title=title;old.original=raw;return;
           }
           if(Field(admitted,"action")!="insert")return;
-        items.Add(new Item(Guid.NewGuid().ToString("N"),title.Trim(),raw){session=sid,sign=Flat(raw)});
+        var created=new Item(Guid.NewGuid().ToString("N"),title.Trim(),raw){session=sid,sign=Flat(raw)};created.Stamp(writer);items.Add(created);
     }
     readonly Dictionary<string,string> reviewNotes=new Dictionary<string,string>();
     void ReviewNotice(string sid,string message){
@@ -719,10 +732,10 @@ partial class Tiny : Window {
             defaults=defaults[0].Split('、')});
         ApplyEdits(sid,open,plan);
     }
-    void ApplyEdits(string sid,Dictionary<string,Item> open,Dictionary<string,object> plan){
+    void ApplyEdits(string sid,Dictionary<string,Item> open,Dictionary<string,object> plan,string writer="本机规则"){
         foreach(var op in CoreRows(plan)){
             string title=Field(op,"title"),source=Field(op,"source");
-            if(Field(op,"action")=="add"){AddAuto(sid,title,source);continue;}
+            if(Field(op,"action")=="add"){AddAuto(sid,title,source,writer);continue;}
             Item item;
             if(!open.TryGetValue(Field(op,"id"),out item)||item.manual||item.hold)continue;
             if(Field(op,"action")=="cancel")item.cancelled=true;
@@ -740,14 +753,14 @@ partial class Tiny : Window {
         if(existingInstall&&selected==null)return await System.Threading.Tasks.Task.Run(()=>ProviderRequest(WithGuide(data,preference)));
         return await System.Threading.Tasks.Task.Run(()=>ModelApi.Send(selected,data,null,preference));
     }
-    void Changes(string sid,bool user,string text,string answer){
+    void Changes(string sid,bool user,string text,string answer,string writer="智能模型"){
         var obj=json.Deserialize<Dictionary<string,object>>(Regex.Replace(answer.Trim(),@"^\x60{3}(json)?\s*|\s*\x60{3}$",""));
         var changes=(System.Collections.IEnumerable)obj["changes"];
         if(!user){ApplyResults(sid,text,changes);return;}
         var open=ForSession(sid).Where(t=>!t.cancelled&&!t.done).ToDictionary(t=>t.key);
         var plan=RunCore(new{role="proposals",text,custom=CustomGuide,changes,
             rows=open.Values.Select(CoreRow).ToArray()});
-        ApplyEdits(sid,open,plan);
+        ApplyEdits(sid,open,plan,writer);
     }
     readonly Dictionary<string,string> cursorReady=new Dictionary<string,string>();
     readonly Dictionary<string,string> cursorTurns=new Dictionary<string,string>();
@@ -783,6 +796,10 @@ partial class Tiny : Window {
                 }
                 if(sid==""||(!user&&type!="Stop")||Field(e,"agent_id")!="")continue;
                 string text=Scrub(Field(e,user?"prompt":"last_assistant_message").Trim());
+                bool choice=user&&text.StartsWith(ChoiceTag,StringComparison.Ordinal);
+                if(user&&(choice||text.StartsWith(">")||text.Contains("\n>"))){
+                    text=Field(RunCore(new{role="reply",text}),"text");
+                }
                 if(user&&Forbidden(text))continue;
                 if(user&&awaitNew.Remove(sid)){hiddenGroups.Remove(sid);WriteSettings();}
                 string via=Field(e,"delivery");
@@ -840,13 +857,14 @@ partial class Tiny : Window {
                 if(!user&&String.IsNullOrEmpty(text)){
                     result=Review(sid,text,Field(e,"continued")=="1");continue;
                 }
-                if(user&&(!smart||!CustomGuide)&&On(InspectText(text),"local")){Local(sid,true,text);}
+                if(user&&(!smart||!CustomGuide)&&(choice||On(InspectText(text),"local"))){Local(sid,true,text);}
                 else if(smart&&!demo){
                     Note("整理中…");
                     try{
+                        var writer=WriterName(profile);
                         var answer=await Query(sid,user,text);
                         verdict=Field(json.Deserialize<Dictionary<string,object>>(answer),"review");
-                        Changes(sid,user,text,answer);
+                        Changes(sid,user,text,answer,writer);
                         if(user){
                             object ops;
                             var decoded=json.Deserialize<Dictionary<string,object>>(answer);
@@ -861,7 +879,10 @@ partial class Tiny : Window {
                             if(!CustomGuide&&addedQuotes.Length>0)foreach(var part in Independent(text))
                                 if(!addedQuotes.Any(q=>q.Contains(part)||part.Contains(q)))AddAuto(sid,Brief(part),part);
                         }
-                        if(user&&!CustomGuide&&intake=="模型未提取待办"&&CaptureInCore(sid,text))intake="";
+                        if(user&&!CustomGuide&&intake=="模型未提取待办"){
+                            Local(sid,true,text);
+                            if(ForSession(sid).Any(t=>!before.Contains(t.key+t.title)&&!t.done&&!t.cancelled))intake="";
+                        }
                         string prev;context.TryGetValue(sid,out prev);
                         string combined=prev+"\n"+(user?"用户":"助手")+" "+text;
                         context[sid]=combined.Length>4500?combined.Substring(combined.Length-4500):combined;
@@ -1190,7 +1211,7 @@ export const Mousecheck = async ({client})=>{
         var tools=new[]{"gemini","cursor","copilot","windsurf","opencode","other"};
         foreach(string key in tools){
             string id="link/"+key+"/sample";
-            string ask="添加搜索按钮",result="已完成：添加搜索按钮";
+            string ask="> 参考文字：添加导出按钮\n添加搜索按钮",result="已完成：添加搜索按钮";
             var req=new Dictionary<string,object>();var end=new Dictionary<string,object>();
             if(key=="cursor"){req["conversation_id"]=end["conversation_id"]="sample";req["hook_event_name"]="beforeSubmitPrompt";req["prompt"]=ask;end["hook_event_name"]="afterAgentResponse";end["text"]=result;}
             else if(key=="windsurf"){req["trajectory_id"]=end["trajectory_id"]="sample";req["agent_action_name"]="pre_user_prompt";end["agent_action_name"]="post_cascade_response";req["tool_info"]=new{user_prompt=ask};end["tool_info"]=new{response=result};}
@@ -1198,7 +1219,7 @@ export const Mousecheck = async ({client})=>{
             else if(key=="opencode"||key=="other"){req["session"]=end["session"]="sample";req["role"]="user";end["role"]="assistant";req["text"]=ask;end["text"]=result;}
             else{req["session_id"]=end["session_id"]="sample";req["hook_event_name"]=key=="gemini"?"BeforeAgent":"UserPromptSubmit";end["hook_event_name"]=key=="gemini"?"AfterAgent":"Stop";req["prompt"]=ask;end[key=="gemini"?"prompt_response":"last_assistant_message"]=result;}
             SendTest(req,false,"--bridge="+key);
-            Expect(ForSession(id).Count()==1&&Origin(id)==BridgeSource(id),"new source "+key);
+            Expect(ForSession(id).Count()==1&&Origin(id)==BridgeSource(id)&&ForSession(id).Single().title=="添加搜索按钮"&&ForSession(id).Single().writer=="本机规则","new source "+key);
             SendTest(end,false,"--bridge="+key);
             Expect(ForSession(id).Single().done==(key!="copilot"),"receipt "+key);
             items.RemoveAll(t=>t.session==id);sessions.Remove(id);watching.Remove(id);
@@ -1246,7 +1267,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
 
 
     void PipeCheck(){
-        Listen();BridgeCheck();RecoveryCheck();TestSelection();
+        Listen();BridgeCheck();RecoveryCheck();TestSelection();CheckReplyFlow();
         var self=System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
         var registration=new[]{self,new string('F',64)};
         Expect(SharesProfile(registration,self,self)&&!SharesProfile(registration,"other",self),"registered local shortcut");
@@ -1287,7 +1308,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         string synthetic=Path.Combine(folder,"synthetic-google.jsonl");
         string gid=Guid.NewGuid().ToString();
         Func<string,string,string,string> ag=(hook,reason,model)=>SendTest(new{hookEventName=hook,conversationId=gid,modelName=model,
-            lastUserInput="检查手机布局，添加说明",fullyIdle=true,terminationReason=reason,transcriptPath=synthetic},true);
+            lastUserInput="<USER_REQUEST>> 引用：删除按钮\n检查手机布局，添加说明</USER_REQUEST>",fullyIdle=true,terminationReason=reason,transcriptPath=synthetic},true);
         string gem="gemini-3-flash";
         ag("PreInvocation","",gem);Expect(!ForSession("google/"+gid).Any(),"unopened chat ignored");
         ag("SessionStart","","other");ag("PreInvocation","",gem);Expect(!ForSession("google/"+gid).Any(),"other model ignored");
@@ -1392,7 +1413,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
             body.Children.Add(new Border{Child=box,CornerRadius=new CornerRadius(8),BorderBrush=B("#DDE1CE"),Background=B("#F8F9F4"),BorderThickness=new Thickness(1)});
         }
         var msg=T("清空关键词即停用该栏。忽略优先，保存后只影响新消息。",12,muted);msg.TextWrapping=TextWrapping.Wrap;msg.Margin=new Thickness(1,9,1,6);body.Children.Add(msg);
-        var row=G(-1,88,88);row.Height=34;row.Margin=new Thickness(0,9,0,0);content.Children.Add(row);
+        var row=G(-1,6,-1,6,-1,12,-1,6,-1);row.Height=34;row.Margin=new Thickness(0,9,0,0);content.Children.Add(row);
         Func<string,Action,bool,Button> make=(str,act,main)=>{var cap=T(str,13,main?"#FFFFFF":sage);cap.TextAlignment=TextAlignment.Center;return Btn(cap,str,act,main?sage:"#F1F3EA",main?"#687550":"#E6EAD9");};
         var reset=make("恢复默认",()=>{for(int j=0;j<4;j++)edits[j].Text=defaults[j];msg.Text="点击保存才会恢复默认规则。";},false);
         var ok=make("保存",()=>{
@@ -1400,7 +1421,12 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
             if(Phrases(a[0]).Intersect(Phrases(a[1]),StringComparer.OrdinalIgnoreCase).Any()){msg.Text="记录和忽略有相同的短语，请保留一处。";return;}
             try{SaveRules(a);if(!test)dialog.DialogResult=true;}catch{msg.Text="保存失败，请检查本机存储。";}
         },true);
-        Put(row,reset,0);Put(row,make("取消",()=>dialog.DialogResult=false,false),1);Put(row,ok,2);
+        var export=make("导出规则",()=>TransferRules(dialog,edits,msg,false),false);
+        var import=make("导入规则",()=>TransferRules(dialog,edits,msg,true),false);
+        export.ToolTip="导出当前四栏，不含模型连接和待办";
+        import.ToolTip="选择规则文件，确认后生效";
+        Put(row,export,0);Put(row,import,2);Put(row,reset,4);Put(row,make("取消",()=>dialog.DialogResult=false,false),6);Put(row,ok,8);
+        if(test)CheckTransfer(dialog,edits,export,import);
         if(!test){dialog.ShowDialog();return;}
         edits[0].Text="安排一下，劳驾";edits[1].Text="随口一说";edits[2].Text="已交付";edits[3].Text="标题十字以内";Press(ok);
         ruleWords=new[]{"","","",""};LoadRules();Expect(UserGuide()=="标题十字以内","guide reload");
@@ -1710,7 +1736,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         Expect(ForSession("ordinary").Count()==2,"ordinary split");
         Local("brief",true,"删除待办增加弹窗二次确认 修改标题；手动置顶>自动置顶");
         Expect(ForSession("brief").Count()==3&&ForSession("brief").First().title=="删除待办前二次确认","short plain");
-        CheckGroups();CheckParts();CheckStartup();CheckReports();CheckCoverage();CheckRules();
+        CheckDetails();CheckGroups();CheckParts();CheckStartup();CheckReports();CheckCoverage();CheckRules();
         Expect(!Duplicate("a","1",true,"x","hook")&&Duplicate("a","1",true,"x","follow")&&!Duplicate("a","2",true,"x","follow"),"double delivery");
         Expect(Duplicate("b","1",false,"x","follow"),"unseen answer");
         Store(path);items.Clear();Read(path);Expect(ForSession("fresh").Single().title=="手动改字"&&ForSession("work").First().done&&!ForSession("work").Last().done,"reopen");File.Delete(path);
