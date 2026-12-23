@@ -35,6 +35,30 @@ fn defect_receipt(title : String, line : String) -> Bool {
 
 ///|
 fn order_receipt(title : String, line : String) -> Bool {
+  let swap = swap_subject(title)
+  if swap != "" &&
+    valid_result(line) &&
+    !pending_line(line) &&
+    rx(
+      line, "(?:已经|已)(?:把|将|对调|交换|互换|调换)|(?:对调|交换|互换|调换)了",
+    ) &&
+    !rx(
+      line, "没|未|不|暂|准备|打算|可能|需要|建议|原来|之前|曾经|想|要|[，,]",
+    ) &&
+    swap == swap_subject(line) {
+    return true
+  }
+  let target = placement_key(title)
+  if target != "" &&
+    rx(line, "已|了") &&
+    valid_result(line) &&
+    !pending_line(line) &&
+    !rx(
+      line, "没|未|不|暂|准备|打算|可能|需要|建议|原来|之前|曾经|想|要|[，,]",
+    ) &&
+    target == placement_key(line) {
+    return true
+  }
   let selected = "(?:当前|选中|活跃|正在使用)(?:对话|会话|窗口)"
   rx(
     result_phrase(title),
@@ -317,4 +341,48 @@ fn access_retracted(targets : Array[String], text : String) -> Bool {
     }
   }
   targets.any(fn(name) { failed.get(name).unwrap_or(false) })
+}
+
+///|
+fn swap_subject(text : String) -> String {
+  let verb = "(?:对调|交换|互换|调换)"
+  let m = captures(
+    result_phrase(text),
+    "^(?:" + verb + "(.{2,36})|(.{2,36}?)" + verb + ")(?:位置)?$",
+  )
+  if m.length() == 0 {
+    ""
+  } else {
+    sub(m[1] + m[2], "位置$", "")
+  }
+}
+
+///|
+fn placement_direction(text : String) -> String {
+  let m = captures(
+    text, "([上下左右前后])(?:面|边|侧|方|端|部)(?:了|吧)?[。！! ]*$",
+  )
+  if m.length() == 0 {
+    ""
+  } else {
+    m[1]
+  }
+}
+
+///|
+fn opposite_direction(a : String, b : String) -> Bool {
+  ["上下", "下上", "左右", "右左", "前后", "后前"].contains(a + b)
+}
+
+///|
+fn placement_key(text : String) -> String {
+  let parts = captures(
+    result_phrase(text),
+    "^(?:把|将)?(.{2,32}?)(?:放|移|排|挪|调)(?:到|在|至|去)?(最?[上下左右前后])(?:面|边|侧|方|端|部)$",
+  )
+  if parts.length() == 0 {
+    ""
+  } else {
+    parts[1] + ":" + parts[2]
+  }
 }

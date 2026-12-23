@@ -110,7 +110,8 @@ partial class Tiny : Window {
         string name=(paused.Contains(sid)?"已暂停 · ":"")+SourceName(sid);
         bool recent=On(node,"current"),closed=On(node,"folded");
         var left=Field(node,"count");
-        var g=G(-1,22,38,30);menus[sid]=MenuFor(sid);g.ContextMenu=menus[sid];g.Background=Brushes.Transparent;g.Height=29;
+        bool canNudge=NudgeAllowed(sid)&&ForSession(sid).Any(t=>Followable(t)&&!t.hold);
+        var g=G(-1,22,38,canNudge?25:0,30);menus[sid]=MenuFor(sid);g.ContextMenu=menus[sid];g.Background=Brushes.Transparent;g.Height=29;
         var text=T(Field(node,"prefix")+name,12,recent?sage:muted);
         text.FontWeight=FontWeights.SemiBold;text.TextTrimming=TextTrimming.CharacterEllipsis;
         text.Margin=new Thickness(6,0,1,0);
@@ -127,7 +128,8 @@ partial class Tiny : Window {
         bool pinned=On(node,"pinned");
         var pin=I("M 4,2 L 12,2 M 5,2 L 5.8,7 L 3,10 L 13,10 L 10.2,7 L 11,2 M 8,10 L 8,15",pinned?"取消置顶":"置顶这组待办",()=>ChangePin(sid),pinned?sage:muted,pinned?"#D3DCBD":"#00000000");
         if(!pinned)((Canvas)pin.Content).RenderTransform=new RotateTransform(36,8,8);
-        pinButtons[sid]=pin;Put(g,pin,3);
+        if(canNudge)Put(g,NudgeButton(sid,null),3);
+        pinButtons[sid]=pin;Put(g,pin,4);
         rows.Children.Add(new Border{CornerRadius=new CornerRadius(7),Margin=new Thickness(0,4,0,1),Background=B(recent?"#E6EBD2":"#F6F6F0"),Child=g});
     }
     HashSet<Item> expanded=new HashSet<Item>();
@@ -202,6 +204,13 @@ partial class Tiny : Window {
     void Read(string src){
         if(!File.Exists(src))return;
         var doc=XElement.Load(src);
+        foreach(var marker in doc.Elements("review")){
+            var sid=(string)marker.Attribute("sid")??"";var turn=(string)marker.Attribute("turn")??"";
+            Guid key;
+            if(Guid.TryParseExact(sid,"D",out key)&&ValidTurn(turn)){
+                savedReviews[sid]=turn;activeTurns.Add(sid+turn);
+            }
+        }
         foreach(var x in doc.Elements("task")){
             var a=new Item((string)x.Attribute("id"),(string)x.Element("name"),(string)x.Element("text"));
             a.writer=(string)x.Attribute("writer")??"";a.recorded=(string)x.Attribute("recorded")??"";
@@ -211,6 +220,14 @@ partial class Tiny : Window {
     void Store(string dest){
         var doc=new XElement("todos",items.Select(a=>new XElement("task",new XAttribute("id",a.key),new XAttribute("session",a.session),new XAttribute("cancelled",a.cancelled),new XAttribute("done",a.done),
             new XAttribute("writer",a.writer),new XAttribute("recorded",a.recorded),new XAttribute("follow",a.follow),new XAttribute("hold",a.hold),new XAttribute("manual",a.manual),new XAttribute("removed",a.removed),new XElement("proof",a.proof),new XElement("sign",a.sign),new XElement("name",a.title),new XElement("text",a.original))));
+        foreach(var pair in savedReviews)if(!liveTurns.ContainsKey(pair.Key)&&NudgeAllowed(pair.Key)&&ForSession(pair.Key).Any(Followable))
+            doc.Add(new XElement("review",new XAttribute("sid",pair.Key),new XAttribute("turn",pair.Value)));
+        foreach(var pair in liveTurns){
+            Guid key;
+            if(Guid.TryParseExact(pair.Key,"D",out key)&&ValidTurn(pair.Value)&&watching.Contains(pair.Key)&&
+                !returned.Contains(pair.Key)&&NudgeAllowed(pair.Key)&&ForSession(pair.Key).Any(t=>Followable(t)&&!t.hold))
+                doc.Add(new XElement("review",new XAttribute("sid",pair.Key),new XAttribute("turn",pair.Value)));
+        }
         string tmp=dest+".tmp";doc.Save(tmp);
         if(File.Exists(dest))File.Replace(tmp,dest,null);else File.Move(tmp,dest);
     }
@@ -406,7 +423,7 @@ partial class Tiny : Window {
         Dictionary<string,object> plan;
         try{plan=PanelPlan();}
         catch{Note("暂时无法更新清单","请检查 Node.js 运行环境。原有待办仍保存在本机。");if(test)throw;return;}
-        doneButtons.Clear();menus.Clear();shownGroups.Clear();pinButtons.Clear();groupButtons.Clear();rows.Children.Clear();editor=null;
+        nudgeButtons.Clear();doneButtons.Clear();menus.Clear();shownGroups.Clear();pinButtons.Clear();groupButtons.Clear();rows.Children.Clear();editor=null;
         if(!writing)editing=null;
         openDone.IntersectWith(StringList(plan,"doneOpen"));
         count.Text=Field(plan,"count");
@@ -438,7 +455,8 @@ partial class Tiny : Window {
     void DrawCard(Item a,Dictionary<string,object> node){
             Sep(rows);bool open=On(node,"expanded");
             string iconName=Field(node,"icon");bool done=iconName=="tick";
-            var row=G(30,-1,23);row.MinHeight=42;
+            bool canNudge=!a.done&&!a.cancelled&&NudgeAllowed(a.session);
+            var row=G(30,-1,canNudge?25:0,23);row.MinHeight=42;
             var circle=new Border{Width=18,Height=18,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 BorderThickness=new Thickness(1.6),BorderBrush=B(a.done?sage:"#ABB492"),Background=B(a.done?sage:"#FFFFFF"),CornerRadius=new CornerRadius(10)};
             if(iconName=="cross")circle.Child=new Viewbox{Child=Icon(cross,muted),Margin=new Thickness(1)};
@@ -451,7 +469,8 @@ partial class Tiny : Window {
             Action flip=()=>{if(!expanded.Remove(a))expanded.Add(a);Refresh();};
             var title=Btn(label,Field(node,"expandLabel"),flip,"#00000000","#F8F9F1",caption:false);title.ToolTip=null;
             AutomationProperties.SetName(title,a.title);Put(row,title,1);
-            var arrow=I(open?up:down,open?"收起":"展开",flip,"#90957F");arrow.Width=23;Put(row,arrow,2);
+            var arrow=I(open?up:down,open?"收起":"展开",flip,"#90957F");arrow.Width=23;Put(row,arrow,3);
+            if(canNudge)Put(row,NudgeButton(a.session,a),2);
             rows.Children.Add(row);
             if(open){
                 DrawRecord(Field(node,"record"));
@@ -620,6 +639,7 @@ partial class Tiny : Window {
         Note(message,message+"。当前对话还有 "+open.Count+" 项待核对。每轮最多提醒一次。发送提醒不代表助手已完成工作。");
     }
     void CheckNotice(){
+        CheckNudgeButtons();
         string sid="notice-test",old=recentSession;recentSession=sid;
         AddAuto(sid,"修改确认说明","修改确认说明");watching.Add(sid);
         var result=Review(sid,"还没有修改。",false);
@@ -768,7 +788,7 @@ partial class Tiny : Window {
         if(configuring||writing||busy||pending.Count==0)return;
         busy=true;
         while(pending.Count>0){
-            string intake="";bool fail=false;string token="",result="{}",verdict="";
+            string finishSession="",finishTurn="";bool persistAnswer=false;string intake="";bool fail=false;string token="",result="{}",verdict="";
             try{
                 var e=json.Deserialize<Dictionary<string,object>>(pending.Dequeue());
                 token=Field(e,"token");
@@ -809,11 +829,13 @@ partial class Tiny : Window {
                        (since.TryGetValue(sid,out cutoff)&&String.CompareOrdinal(at,cutoff)<0))continue;
                 }
                 if(via!=""&&Duplicate(sid,Field(e,"turn_id"),user,text,via)){
+                    if(user&&via=="hook"&&!liveTurns.ContainsKey(sid)&&ValidTurn(Field(e,"turn_id"))&&!sid.Contains("/"))
+                        liveTurns[sid]=Field(e,"turn_id");
                     string saved;
                     if(!user&&via=="hook"&&replies.ContainsKey(token)&&Field(e,"continued")!="1"&&
                         recoveredVerdicts.TryGetValue(sid,out saved)&&saved==Field(e,"turn_id")+"|"+text){
                         recoveredVerdicts.Remove(sid);
-                        result=Review(sid,text,false);
+                        result=TakeNudge(sid,Field(e,"turn_id"),text,false,false)??Review(sid,text,false);
                     }
                     continue;
                 }
@@ -821,7 +843,10 @@ partial class Tiny : Window {
                     try{string directory=Path.Combine(folder,"observed");Directory.CreateDirectory(directory);
                         File.WriteAllText(Path.Combine(directory,sid+".seen"),"");}catch(IOException){}
                 }
-                if(user){recoveredVerdicts.Remove(sid);reviewNotes.Remove(sid);FocusChat(sid);}
+                if(user){
+                    BeginNudgeTurn(sid,Field(e,"turn_id"),via);
+                    recoveredVerdicts.Remove(sid);reviewNotes.Remove(sid);FocusChat(sid);
+                }
                 if(user&&FeatureMessage(sid,text))continue;
                 if(ShortTurn(sid,user,text))continue;
                 if(user){
@@ -842,6 +867,7 @@ partial class Tiny : Window {
                     Save();Refresh();Note("已补回刚才的要求");continue;
                 }
                 if(!user&&text.StartsWith(reminder))continue;
+                if(!user&&via=="hook")RestoreReview(sid,Field(e,"turn_id"));
                 if(user){
                     returned.Remove(sid);
                     if(Stopping(text)){
@@ -855,6 +881,7 @@ partial class Tiny : Window {
                 }
                 var before=ForSession(sid).Where(a=>!a.cancelled&&!a.done).Select(a=>a.key+a.title).ToList();
                 if(!user&&String.IsNullOrEmpty(text)){
+                    TakeNudge(sid,Field(e,"turn_id"),text,true,true);
                     result=Review(sid,text,Field(e,"continued")=="1");continue;
                 }
                 if(user&&(!smart||!CustomGuide)&&(choice||On(InspectText(text),"local"))){Local(sid,true,text);}
@@ -893,11 +920,22 @@ partial class Tiny : Window {
                     added=user&&ForSession(sid).Any(t=>Followable(t)&&!t.hold&&!before.Contains(t.key+t.title))});
                 if(On(policy,"armed"))watching.Add(sid);else watching.Remove(sid);
                 verdict=Field(policy,"review");
-                Save();Refresh();
+                if(user)Save();
+                else{finishSession=sid;finishTurn=Field(e,"turn_id");persistAnswer=true;}
+                Refresh();
                 if(!user&&sid.StartsWith("link/cursor/")&&(verdict==""||verdict=="continue"))cursorReady[sid]=text;
-                if(!user&&via=="follow"&&(verdict==""||verdict=="continue"))recoveredVerdicts[sid]=Field(e,"turn_id")+"|"+text;
+                if(!user&&via=="follow"&&(verdict==""||verdict=="continue"||(verdict=="allow"&&nudges.ContainsKey(sid))))recoveredVerdicts[sid]=Field(e,"turn_id")+"|"+text;
+                if(!user&&via=="hook"&&(test||replies.ContainsKey(token))){
+                    var requested=TakeNudge(sid,Field(e,"turn_id"),text,Field(e,"continued")=="1",verdict=="wait");
+                    if(requested!=null){result=requested;continue;}
+                }
                 if(!user&&via!="follow"&&(!sid.StartsWith("link/")||sid.StartsWith("link/other/")||sid.StartsWith("link/gemini/")||sid.StartsWith("link/opencode/")||sid.StartsWith("link/copilot/")||sid.StartsWith("link/claudecode/"))&&(demo||test||replies.ContainsKey(token))&&(verdict==""||verdict=="continue"))result=Review(sid,text,Field(e,"continued")=="1");
                 if(!user&&verdict=="wait")ReviewNotice(sid,"待确认 · 保留待办");
+                else if(!user&&ForSession(sid).Any(t=>Followable(t)&&!t.hold)){
+                    if(verdict=="allow")ReviewNotice(sid,"本轮未催 · 模型判定可结束");
+                    else if(via=="follow")ReviewNotice(sid,"仅补记 · 未收到催办机会");
+                    else if(!watching.Contains(sid)&&!returned.Contains(sid))ReviewNotice(sid,"未催办 · 本轮未开启跟进");
+                }
                 if(intake!=""&&sid==recentSession&&undo==null)Note(intake);if(fail)Note("已用普通模式 · 查看原因",failure+"。本条已用普通模式整理，可在管理中修改模型设置。");
                 if(trial)TraceTrial("items="+ForSession(sid).Count()+" done="+ForSession(sid).Count(v=>v.done));
             }catch(Exception ex){
@@ -905,6 +943,14 @@ partial class Tiny : Window {
                 Note("自动核对失败 · 点击查看","请确认已安装 Node.js 20 或更新版本。为避免误催，本次未发送补做请求。");
             }
             finally{
+                if(persistAnswer){
+                    string turn;
+                    if(liveTurns.TryGetValue(finishSession,out turn)&&turn==finishTurn&&
+                       (!nudges.ContainsKey(finishSession)||!recoveredVerdicts.ContainsKey(finishSession)))
+                        liveTurns.Remove(finishSession);
+                    if(!liveTurns.ContainsKey(finishSession))nudges.Remove(finishSession);
+                    Save();
+                }
                 Action<string> reply;
                 if(replies.TryGetValue(token,out reply)){replies.Remove(token);reply(result);}
                 if(demo&&result!="{}")Note("演示 · 发现遗漏，已请 AI 补做");
@@ -1280,7 +1326,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
 
 
     void PipeCheck(){
-        Listen();BridgeCheck();RecoveryCheck();TestSelection();CheckReplyFlow();
+        Listen();BridgeCheck();RecoveryCheck();TestSelection();CheckReplyFlow();CheckNudgePipe();
         var self=System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
         var registration=new[]{self,new string('F',64)};
         Expect(SharesProfile(registration,self,self)&&!SharesProfile(registration,"other",self),"registered local shortcut");

@@ -269,6 +269,13 @@ fn accept_hint(
   }
   for r in rows {
     if r.id == id && r.task.state == "待办" && !r.held && !r.manual {
+      if !custom &&
+        opposite_direction(
+          placement_direction(r.task.title),
+          placement_direction(quote),
+        ) {
+        continue
+      }
       if repair_request(r.task.title) &&
         rx(quote, "原因|定位|查明|查清|排查") &&
         !rx(quote, "已修|修好|修复了|解决了|已解决|改好了") {
@@ -410,6 +417,7 @@ fn reminder_for(left : Array[String]) -> String {
 fn advance(input : Json) -> Json {
   match str(input, "role") {
     "guide" => return first_steps(str(input, "step"))
+    "nudge" => return requested_nudge(input)
     "reply" =>
       return {
         "engine": "mousecheck/moonbit",
@@ -549,6 +557,7 @@ fn advance(input : Json) -> Json {
     }
     apply_evidence(eligible, usable, input)
     if !flag(input, "custom") {
+      listed_results(eligible, text)
       evaluate(eligible, usable)
     }
   }
@@ -612,5 +621,45 @@ fn array_field(obj : Json, key : String) -> Array[Json] {
     a
   } else {
     []
+  }
+}
+
+///|
+/// A click is scoped to one conversation. A single explicit selection can
+/// include an item opted out of automatic review. Bulk always respects opt-out.
+fn requested_nudge(input : Json) -> Json {
+  let sid = str(input, "sid")
+  let selected = str(input, "selected")
+  let entries : Array[String] = []
+  let ids : Array[String] = []
+  if sid != "" && !flag(input, "paused") {
+    for item in array_field(input, "items") {
+      let id = str(item, "id")
+      if id == "" ||
+        ids.contains(id) ||
+        str(item, "sid") != sid ||
+        flag(item, "done") ||
+        flag(item, "cancelled") ||
+        flag(item, "removed") ||
+        (selected != "" && id != selected) ||
+        (
+          selected == "" &&
+          (!flag(item, "follow", fallback=true) || flag(item, "held"))
+        ) {
+        continue
+      }
+      let title = sub(str(item, "title"), "[<>\\s]+", " ").trim().to_owned()
+      if title != "" {
+        entries.push(title)
+        ids.push(id)
+      }
+    }
+  }
+  let reason = if entries.is_empty() { "" } else { reminder_for(entries) }
+  {
+    "engine": "mousecheck/moonbit",
+    "reason": Json::string(reason),
+    "ids": Json::array(ids.map(fn(id) { Json::string(id) })),
+    "wait": Json::boolean(hold_reason(str(input, "text"))),
   }
 }

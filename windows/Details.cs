@@ -67,15 +67,16 @@ partial class Tiny {
         var desc=T(Field(plan,"body"),12.5,"#596149");
         desc.TextWrapping=TextWrapping.Wrap;desc.LineHeight=20;desc.Margin=new Thickness(0,6,0,12);
         body.Children.Add(desc);
-        var actions=G(-1,104);actions.Height=31;
+        var actions=step==1?G(104,-1):G(-1,104);actions.Height=31;
         guideBack=Btn(T(step==1?"已接入，下一步":"上一步",12,sage),step==1?"已接入，下一步":"上一步",()=>GuideStep(step==1?2:step-1));
-        Put(actions,guideBack,0);
         var name=Field(plan,"button");
         guideNext=Btn(T(name,12.5,"#FFFFFF"),name,()=>{
             GuideStep(step==3?0:step+1);
             if(step==1)BridgeWindow();
         },"#627446","#52633B");
-        Put(actions,guideNext,1);body.Children.Add(actions);
+        Put(actions,step==1?guideNext:guideBack,0);
+        Put(actions,step==1?guideBack:guideNext,1);
+        body.Children.Add(actions);
         rows.Children.Add(guideBox);
     }
 
@@ -95,6 +96,8 @@ partial class Tiny {
         Expect(ForSession(sid).Count()==2,"bare permission and invalid markup ignored");
         send("增加一键导出和导入规则 一键导入要弹窗确认");
         Expect(ForSession(sid).Count()==4&&ForSession(sid).Last().title=="一键导入规则（弹窗确认）","two linked actions");
+        send("增加单条催办和一键催办");
+        Expect(ForSession(sid).Count()==6&&ForSession(sid).Last().title=="添加一键催办","both scopes in smart mode");
         smart=was;items.RemoveAll(x=>x.session==sid);watching.Remove(sid);sessions.Remove(sid);Refresh();
     }
     void CheckDetails(){
@@ -119,11 +122,22 @@ partial class Tiny {
         Expect(Field(info,"record").Contains("DeepSeek")&&Field(info,"record").Contains(b.LocalTime()),"detail expanded");
         CaptureDetail(b,info);
         expanded.Remove(b);items.RemoveAll(x=>x.session==id);
+        const string orderRequest="常用工具怎么排那么下 常用工具放上面";
+        Changes(id,true,orderRequest,json.Serialize(new{changes=new[]{new{action="add",title="把工具排到常用工具下面",quote=orderRequest}}}));
+        var toolOrder=ForSession(id).Single();
+        Expect(toolOrder.title=="常用工具放上面"&&toolOrder.original==orderRequest,"keep requested destination");
+        Local(id,false,"已把常用工具移到下方。");Expect(!toolOrder.done,"opposite is not done");
+        Local(id,false,"已把常用工具移到上方。");Expect(toolOrder.done,"placement confirmed");
+        items.RemoveAll(x=>x.session==id);
         ShowGuide();Expect(guidePage==1,"guide first");
+        Expect(Grid.GetColumn(guideNext)==0&&Grid.GetColumn(guideBack)==1,"guide tools left");
         CaptureGuide();
         Press(guideSkip);Expect(guidePage==0&&File.Exists(GuideSeen),"guide skip");
+        ShowGuide();Press(guideNext);Expect(guidePage==2,"guide choose tool");
         ShowGuide();Press(guideBack);Expect(guidePage==2,"guide connected");
+        Expect(Grid.GetColumn(guideBack)==0&&Grid.GetColumn(guideNext)==1,"guide step two order");
         Press(guideNext);Expect(guidePage==3,"guide detail");
+        Expect(Grid.GetColumn(guideBack)==0&&Grid.GetColumn(guideNext)==1,"guide step three order");
         Press(guideBack);Expect(guidePage==2,"guide previous");
         Press(guideNext);Press(guideNext);Expect(guidePage==0,"guide finish");
         File.Delete(GuideSeen);smart=prior;Refresh();

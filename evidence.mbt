@@ -299,3 +299,93 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     }
   }
 }
+
+///|
+/// Keep section boundaries from the original reply. The affirmative-only
+/// view drops headings such as "pending", which must end a completed list.
+fn listed_results(rows : Array[Row], text : String) -> Unit {
+  if rows.is_empty() || text.length() > 48000 {
+    return
+  }
+  let mut heading = ""
+  let mut fenced = false
+  let mut example = false
+  let mut reserved = false
+  let blocked : Array[String] = []
+  let entries : Array[(String, String, String)] = []
+  for raw in text.split("\n") {
+    let original = raw.trim().to_owned()
+    if original.has_prefix("\u0060\u0060\u0060") || original.has_prefix("~~~") {
+      fenced = !fenced
+      heading = ""
+      continue
+    }
+    if fenced || original == "" {
+      continue
+    }
+    let line = sub(original, "^#{1,6}\\s*|\\*\\*", "")
+    if rx(
+        line, "^(?:例如|示例|比如|举例|回复样例|假设|引用|模板)",
+      ) {
+      example = true
+    }
+    if example || line.has_prefix(">") {
+      heading = ""
+      continue
+    }
+    if rx(
+        line, "^(?:本次|这次|我)?(?:已完成|已经完成|已完成了|已做好|已完成以下|已完成了以下)(?:的|以下)?(?:改动|工作|任务|事项|功能|几项)?[：:！!。 ]*$",
+      ) {
+      heading = original
+      reserved = false
+      continue
+    }
+    let part = captures(line, "^(?:[-*•]|[0-9]{1,3}[.、)）])\\s*(.+)$")
+    if part.length() == 0 {
+      heading = ""
+      reserved = rx(
+        line, "^(?:待|剩余|尚未|还没|未完成|下一步|计划|需要|暂缓|取消)",
+      )
+    }
+    let body = if part.length() > 0 { part[1] } else { line }
+    let content = body.trim(chars=" 。！!").to_owned()
+    let check = sub(
+      content, "[「“]([^「」“”\\n]{0,18})下一步[」”]", "按钮",
+    )
+    if reserved ||
+      pending_line(check) ||
+      !valid_result(check) ||
+      rx(
+        check, "回退|更正|撤回|没做|未做|做不到|只做|未完成|还差|暂缓|暂未|没有|还不|已取消|\\[ \\]",
+      ) {
+      blocked.push(flat_key(content))
+      continue
+    }
+    if content == "" || content.length() > 180 || entries.length() >= 100 {
+      continue
+    }
+    if part.length() > 0 || rx(content, "[，,]") {
+      entries.push((heading, content, original))
+    }
+  }
+  for (header, body, line) in entries {
+    let clause = divide(body, "[，,]")[0]
+    let proof = if header == "" { line } else { header + "\n" + line }
+    let hits = rows.filter(fn(r) {
+      let title = r.task.title
+      if r.manual || r.held || r.task.state != "待办" || title.length() < 2 {
+        return false
+      }
+      let key = flat_key(title)
+      if key.length() < 2 || blocked.any(fn(b) { b.contains(key) }) {
+        return false
+      }
+      (header != "" && title == body) ||
+      (rx(clause, "已|了") && receipt_names(title, clause))
+    })
+    if hits.length() == 1 {
+      hits[0].task.state = "完成"
+      hits[0].task.proof = proof
+    }
+  }
+}

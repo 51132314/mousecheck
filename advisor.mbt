@@ -20,13 +20,14 @@ fn proposed_edits(input : Json) -> Json {
       break
     }
     let op = str(item, "action")
-    let title = str(item, "title").trim().to_owned()
+    let proposed = str(item, "title").trim().to_owned()
     let quote = str(item, "quote")
     if quote.trim().length() < 2 ||
       !text.contains(quote) ||
-      title.length() > 100 {
+      proposed.length() > 100 {
       continue
     }
+    let title = if custom { proposed } else { placement_title(proposed, quote) }
     if op == "add" {
       if !custom {
         let parts = independent(quote)
@@ -87,5 +88,45 @@ fn follow_policy(input : Json) -> Json {
     "engine": "mousecheck/moonbit",
     "armed": Json::boolean(armed),
     "review": Json::string(review),
+  }
+}
+
+///|
+/// Prefer an explicit destination over a summary that reverses it. Keep
+/// ambiguous, negative and multi-action instructions out of this shortcut.
+fn placement_title(proposed : String, quote : String) -> String {
+  let target = placement_direction(proposed)
+  if target == "" ||
+    quote.length() > 100 ||
+    rx(
+      quote, "不|别|取消|不要|或者|还是|分别|假如|如果|示例|[；;\\n]",
+    ) {
+    return proposed
+  }
+  let parts = divide(
+    quote.trim(chars=" 。！!").to_owned(),
+    "[，,。!?！？\\s]+",
+  )
+  let last = parts[parts.length() - 1]
+  let request = if rx(last, "^.{2,}(?:放|移|排|挪|调)") {
+    last
+  } else {
+    quote
+  }
+  let want = placement_direction(request)
+  if opposite_direction(want, target) &&
+    rx(
+      request, "(?:放|移|排|挪|调)(?:到|在|至|去)?(?:最)?[上下左右前后]",
+    ) &&
+    sub(
+      quote, "(?:放|移|排|挪|调)(?:到|在|至|去)?(?:最)?[上下左右前后]",
+      "#",
+    )
+    .split("#")
+    .count() ==
+    2 {
+    brief(request)
+  } else {
+    proposed
   }
 }

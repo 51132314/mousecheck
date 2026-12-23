@@ -169,6 +169,31 @@ fn detail_request(text : String) -> String {
 /// Share the trailing noun in paired actions. Keep a confirmation requirement
 /// attached to import, not as a third task without an object.
 fn paired_actions(text : String) -> Array[String]? {
+  if text.length() <= 100 {
+    let request = sub(
+      text.trim(chars=" 。！!").to_owned(),
+      "^(?:我想要|想要|请|帮我|我希望|要|加上|增加|添加|新增|支持|实现|做|一个|同时|给我|可以)+",
+      "",
+    )
+    let scopes = captures(
+      request, "^(点了就催|(?:单条|单个|逐条|单项|一键|批量|整组)(?:待办)?(?:催办|提醒|删除|导出|勾选|完成)?)(?:按钮|功能)?[ ，,]*(?:和|与|以及|、|还有|同时)[ ]*(?:一个)?(点了就催|(?:单条|单个|逐条|单项|一键|批量|整组)(?:待办)?(?:催办|提醒|删除|导出|勾选|完成))(?:按钮|功能)?$",
+    )
+    if scopes.length() > 0 {
+      let a = scopes[1].replace(old="点了就催", new="单条催办")
+      let b = scopes[2].replace(old="点了就催", new="单条催办")
+      let verb = captures(b, "(催办|提醒|删除|导出|勾选|完成)$")
+      if verb.length() > 0 &&
+        rx(a, "^(单条|单个|逐条|单项)") !=
+        rx(b, "^(单条|单个|逐条|单项)") {
+        let first = if rx(a, "(催办|提醒|删除|导出|勾选|完成)$") {
+          a
+        } else {
+          a + verb[1]
+        }
+        return Some(["添加" + first, "添加" + b])
+      }
+    }
+  }
   if text.length() > 100 {
     return None
   }

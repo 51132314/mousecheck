@@ -260,3 +260,217 @@ test "a fault report keeps an explicit verb and an existing title still matches"
     content="alpha/beta",
   )
 }
+
+///|
+test "placement summaries preserve the requested direction across edits" {
+  let quote = "常用工具怎么排那么下 常用工具放上面"
+  let result = advance({
+    "role": "proposals",
+    "text": Json::string(quote),
+    "changes": [
+      {
+        "action": "add",
+        "quote": Json::string(quote),
+        "title": "把工具排到常用工具下面",
+      },
+    ],
+  })
+  let entry = array_field(result, "rows")[0]
+  inspect(str(entry, "title"), content="常用工具放上面")
+  inspect(str(entry, "source") == quote, content="true")
+  let edited = advance({
+    "role": "proposals",
+    "text": "把搜索框移到左边",
+    "rows": [{ "id": "x", "title": "搜索框放右边" }],
+    "changes": [
+      {
+        "id": "x",
+        "action": "rename",
+        "quote": "把搜索框移到左边",
+        "title": "搜索框放右边",
+      },
+    ],
+  })
+  inspect(
+    str(array_field(edited, "rows")[0], "title"),
+    content="把搜索框移到左边",
+  )
+  inspect(
+    placement_title("按钮放右边", "左边放标题，按钮放右边"),
+    content="按钮放右边",
+  )
+  inspect(
+    placement_title("保留在右边", "别把按钮移到左边"),
+    content="保留在右边",
+  )
+}
+
+///|
+test "swap receipts require the full subject and a completed action" {
+  let title = "对调第一步的两个按钮"
+  inspect(
+    receipt_names(title, "第一步的两个按钮已对调。"),
+    content="true",
+  )
+  inspect(
+    receipt_names(title, "已将第一步的两个按钮交换位置。"),
+    content="true",
+  )
+  inspect(
+    receipt_names(title, "第二步的两个按钮已对调。"),
+    content="false",
+  )
+  inspect(
+    receipt_names(title, "第一步的两个按钮还没对调。"),
+    content="false",
+  )
+  inspect(
+    receipt_names(title, "打算对调第一步的两个按钮。"),
+    content="false",
+  )
+}
+
+///|
+test "placement receipts need the same subject and destination" {
+  let rows : Json = [{ "id": "x", "title": "常用工具放上面" }]
+  let confirmed = advance({
+    "role": "assistant",
+    "rows": rows,
+    "text": "已把常用工具移到上方。",
+  })
+  inspect(str(array_field(confirmed, "rows")[0], "status"), content="done")
+  for
+    line in [
+      "常用工具已放到下面", "其他工具已放到上方", "准备把常用工具放到上面",
+      "常用工具还没放到上面",
+    ] {
+    let result = advance({
+      "role": "assistant",
+      "rows": rows,
+      "text": Json::string(line),
+      "hints": if line == "常用工具已放到下面" {
+        [{ "id": "x", "proof": Json::string(line) }]
+      } else {
+        []
+      },
+    })
+    inspect(strings(result, "left").length(), content="1")
+  }
+}
+
+///|
+test "numbered results preserve boundaries, quotes and locks" {
+  let rows : Json = [
+    { "id": "a", "title": "导出报表" },
+    { "id": "b", "title": "添加搜索框" },
+    { "id": "c", "title": "修改标题" },
+    { "id": "d", "title": "更新按钮", "held": true },
+    { "id": "e", "title": "调整主题", "manual": true },
+  ]
+  let batch = advance({
+    "role": "assistant",
+    "text": "**已完成**\n1. 导出报表\n2. 添加搜索框\n3. 更新按钮\n4. 调整主题\n**待确认**\n5. 修改标题",
+    "rows": rows,
+  })
+  inspect(
+    str(array_field(batch, "rows")[0], "proof"),
+    content="**已完成**\n1. 导出报表",
+  )
+  inspect(strings(batch, "left").join("/"), content="修改标题/调整主题")
+  let typed = advance({
+    "role": "assistant",
+    "text": "1. 报表已导出。\n2. 搜索框已添加。\n3. 标题还没修改。",
+    "rows": rows,
+  })
+  inspect(strings(typed, "left").join("/"), content="修改标题/调整主题")
+  for
+    t in [
+      "已完成：\n- 导出报表\n更正，导出报表还没做完。", "示例：\n已完成：\n- 导出报表",
+      "> 已完成：\n> - 导出报表", "~~~\n已完成：\n- 导出报表\n~~~",
+      "待处理：\n1. 导出报表", "已完成：\n1. 导出报表（待验证）",
+    ] {
+    let result = advance({
+      "role": "assistant",
+      "rows": rows,
+      "text": Json::string(t),
+    })
+    inspect(str(array_field(result, "rows")[0], "status"), content="open")
+  }
+  let custom = advance({
+    "role": "assistant",
+    "custom": true,
+    "text": "已完成：\n- 导出报表",
+    "rows": rows,
+  })
+  inspect(str(array_field(custom, "rows")[0], "status"), content="open")
+}
+
+///|
+test "scope pairs are tracked and checked independently" {
+  for
+    text in [
+      "做一个点了就催和一键催办按钮", "增加单条催办和一键催办",
+    ] {
+    let s = advance({
+      "role": "user",
+      "text": Json::string(text),
+      "conservative": true,
+    })
+    inspect(
+      strings(s, "left").join("/"),
+      content="添加单条催办/添加一键催办",
+    )
+    let one = end_turn(s, "已完成：添加单条催办")
+    inspect(strings(one, "left").join("/"), content="添加一键催办")
+  }
+  inspect(
+    paired_actions("支持单条和批量删除").unwrap_or([]).join("/"),
+    content="添加单条删除/添加批量删除",
+  )
+  assert_true(paired_actions("不要单条催办和一键催办") is None)
+}
+
+///|
+test "manual reminders never cross conversations or silently omit the ninth item" {
+  let items : Array[Json] = [
+    { "id": "x", "sid": "s", "title": "搜索" },
+    { "id": "y", "sid": "s", "title": "导出", "follow": false },
+    { "id": "t", "sid": "s", "title": "结束", "done": true },
+    { "id": "u", "sid": "s", "title": "删除", "removed": true },
+    { "id": "p", "sid": "s", "title": "取消", "cancelled": true },
+    { "id": "other", "sid": "o", "title": "无关" },
+  ]
+  let bulk = advance({
+    "role": "nudge",
+    "sid": "s",
+    "items": Json::array(items),
+  })
+  inspect(strings(bulk, "ids").join("/"), content="x")
+  let single = advance({
+    "role": "nudge",
+    "sid": "s",
+    "items": Json::array(items),
+    "selected": "y",
+  })
+  inspect(strings(single, "ids").join("/"), content="y")
+  let paused = advance({
+    "role": "nudge",
+    "sid": "s",
+    "items": Json::array(items),
+    "paused": true,
+  })
+  inspect(str(paused, "reason"), content="")
+  for i in 1..<=10 {
+    items.push({
+      "id": Json::string(i.to_string()),
+      "sid": "s",
+      "title": "其他待办",
+    })
+  }
+  let all_items = advance({
+    "role": "nudge",
+    "sid": "s",
+    "items": Json::array(items),
+  })
+  inspect(strings(all_items, "ids").length(), content="11")
+}

@@ -16,11 +16,11 @@ partial class Tiny {
     bool LiveSettings{get{return !test&&!demo&&!isolated&&!trial;}}
     bool answerTest=true;
     bool Ask(string kind,string subject,string note="",Window owner=null){
-        bool importing=kind=="import";
+        bool copying=kind=="copy",importing=kind=="import"||copying;
         bool pause=kind=="pause",group=kind=="group";
         bool progress=kind=="progress",isInfo=kind=="info"||progress;
-        string title=importing?"导入判断规则？":progress?"待办进度":isInfo?"别漏了":pause?"暂停记录这个对话？":group?"删除这组待办？":"删除这条待办？";
-        string action=importing?"确认导入":pause?"暂停记录":group?"全部删除":"删除";
+        string title=copying?"催办未发送":importing?"导入判断规则？":progress?"待办进度":isInfo?"别漏了":pause?"暂停记录这个对话？":group?"删除这组待办？":"删除这条待办？";
+        string action=copying?"复制催办内容":importing?"确认导入":pause?"暂停记录":group?"全部删除":"删除";
         var dialog=new Window{Title=title,Icon=base.Icon,FontFamily=FontFamily,Width=Math.Min(347,SystemParameters.WorkArea.Width),
             SizeToContent=SizeToContent.Height,WindowStyle=WindowStyle.None,AllowsTransparency=true,
             Background=System.Windows.Media.Brushes.Transparent,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Topmost=true,
@@ -114,6 +114,7 @@ partial class Tiny {
         if(action=="pause"&&!Ask("pause",SourceName(sid),"保留已有待办。暂停期间不记录，恢复后不补读。"))return;
         if(action=="delete"&&(hiddenGroups.Contains(sid)||!ForSession(sid).Any()))return;
         if(action=="delete"&&!Ask("group",SourceName(sid),"将删除全部 "+ForSession(sid).Count()+" 项，无法撤销。"+(paused.Contains(sid)?"记录仍会暂停，可在管理中恢复。":"有新要求时会重新显示。")))return;
+        liveTurns.Remove(sid);nudges.Remove(sid);savedReviews.Remove(sid);
         watching.Remove(sid);returned.Remove(sid);context.Remove(sid);nextProposal.Remove(sid);fillerTurns.Remove(sid);
         lastDelivery.Remove(sid+"/user");lastDelivery.Remove(sid+"/answer");
         activeTurns.RemoveWhere(t=>t.StartsWith(sid,StringComparison.Ordinal));
