@@ -1802,6 +1802,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
     }
     [STAThread] public static int Main(string[] args){
         test=args.Contains("--test");
+        if(test&&args.Length>=2&&args[1]=="--queue-fixture")return QueueFixture(args);
         autoGoogle=args.Contains("--ag-auto");freeOnly=args.Contains("--ag-free");
         if(test||args.Contains("--offline")||args.Contains("--trial")||args.Contains("--demo"))folder=appDir;
         else LoadRegistration();

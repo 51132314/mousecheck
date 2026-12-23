@@ -42,7 +42,7 @@ partial class Tiny {
     }
     void NudgeFallback(string sid,string reason){
         if(!LiveSettings||!NudgeAllowed(sid))return;
-        if(!Ask("copy",reason,SourceName(sid)+" · 没有可安全发送的输入框。复制后请粘贴到原对话。"))return;
+        if(!Ask("copy",reason,SourceName(sid)+" · 当前无法直发。可复制到原对话。"))return;
         try{Clipboard.SetText(reason);Note("已复制 · 尚未发送");}catch{Note("无法复制 · 尚未发送");}
     }
     async void RequestNudge(string sid,Item selected){
@@ -75,6 +75,25 @@ partial class Tiny {
                 var labels=names.ToDictionary(x=>x.Key,x=>x.Value);
                 Func<bool> current=()=>(bool)Dispatcher.Invoke(new Func<bool>(()=>!ended&&!writing&&!configuring&&!busy&&NudgeAllowed(sid)&&
                     !liveTurns.ContainsKey(sid)&&Field(NudgePlan(sid,selected),"reason")==reason));
+                Guid thread;
+                string[] label;
+                bool linked=Guid.TryParseExact(sid,"D",out thread)&&BridgeSource(sid)=="Codex"&&
+                    !platforms.ContainsKey(sid)&&
+                    (System.IO.File.Exists(System.IO.Path.Combine(folder,"new-sessions",sid+".active"))||
+                     System.IO.File.Exists(System.IO.Path.Combine(folder,"observed",sid+".seen"))||
+                     (labels.TryGetValue(sid,out label)&&label.Length==3&&(label[1]=="Codex"||label[1]=="codex-tui")));
+                if(linked){
+                    Note("正在提交催办…");
+                    var queued=await System.Threading.Tasks.Task.Run(()=>QueueToSession(sid,Scrub(reason),current));
+                    if(queued==DispatchState.Changed){Note("清单或对话有变 · 未发送");return;}
+                    if(queued!=DispatchState.Unavailable){
+                        nudgeCooldown[sid]=DateTime.UtcNow;
+                        if(queued!=DispatchState.Unknown)returned.Add(sid);
+                        string notice=queued==DispatchState.Queued?"已排队 · 等原对话回复":
+                            queued==DispatchState.QueuedOnly?"已排队 · 未确认对话恢复":"发送未确认 · 请查看原对话";
+                        ReviewNotice(sid,notice);Note(notice);return;
+                    }
+                }
                 var outcome=await System.Threading.Tasks.Task.Run(()=>SendVisibleNudge(sid,reason,labels,current));
                 if(outcome==0){if(current())NudgeFallback(sid,reason);else Note("清单或对话有变 · 未发送");return;}
                 nudgeCooldown[sid]=DateTime.UtcNow;
@@ -106,6 +125,100 @@ partial class Tiny {
         returned.Add(sid);ReviewNotice(sid,"已请求补做 · 等回复");
         return json.Serialize(new{decision="block",reason});
     }
+
+    // The CLI targets a session UUID, independent of window titles and focus.
+    // Never search the current project for executables or invoke a shell.
+    enum DispatchState { Unavailable, Queued, QueuedOnly, Unknown, Changed }
+    static string LocalCodex(){
+        foreach(var root in new[]{
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs"),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)}){
+            if(!System.IO.Path.IsPathRooted(root))continue;
+            var file=System.IO.Path.Combine(root,@"OpenAI\Codex\bin\codex.exe");
+            if(!System.IO.File.Exists(file))continue;
+            try{
+                using(var cert=new System.Security.Cryptography.X509Certificates.X509Certificate2(
+                    System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file))){
+                    if(Regex.IsMatch(cert.Subject,@"(?:^|,\s*)O=""?OpenAI(?:[ ,]|$)",RegexOptions.IgnoreCase))return file;
+                }
+            }catch(System.Security.Cryptography.CryptographicException){}
+        }
+        return "";
+    }
+    static string ArgumentText(string value){
+        var b=new System.Text.StringBuilder("\"");
+        int slashes=0;
+        foreach(char ch in value){
+            if(ch=='\\'){slashes++;continue;}
+            b.Append('\\',ch=='"'?slashes*2+1:slashes);slashes=0;
+            b.Append(ch);
+        }
+        return b.Append('\\',slashes*2).Append('"').ToString();
+    }
+    static ProcessStartInfo QueueCommand(string file,string args){
+        return new ProcessStartInfo(file,args){
+            WorkingDirectory=System.IO.Path.GetDirectoryName(file),UseShellExecute=false,CreateNoWindow=true,
+            RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true,
+            StandardOutputEncoding=System.Text.Encoding.UTF8,StandardErrorEncoding=System.Text.Encoding.UTF8
+        };
+    }
+    static DispatchState QueueToSession(string sid,string message,Func<bool> current,bool fixture=false){
+        Guid id;
+        if(!Guid.TryParseExact(sid,"D",out id)||id==Guid.Empty||!message.StartsWith(reminder,StringComparison.Ordinal)||
+           message.IndexOf('\0')>=0||message.Length>12000)return DispatchState.Unavailable;
+        if(fixture!=test||demo||isolated||trial)return DispatchState.Unavailable;
+        bool attempted=false;
+        try{
+            var path=fixture?Process.GetCurrentProcess().MainModule.FileName:LocalCodex();
+            if(path=="")return DispatchState.Unavailable;
+            var prefix=fixture?"--test --queue-fixture ":"";
+            using(var help=Process.Start(QueueCommand(path,prefix+"queue --help"))){
+                help.StandardInput.Close();
+                var output=help.StandardOutput.ReadToEndAsync();
+                var err=help.StandardError.ReadToEndAsync();
+                if(!help.WaitForExit(4500)||help.ExitCode!=0||!output.Wait(800)||!err.Wait(800)||
+                   !output.Result.Contains("--thread")||!output.Result.Contains("--message")||
+                   !output.Result.Contains("--resume"))return DispatchState.Unavailable;
+            }
+            string args=prefix+"queue --thread "+id.ToString("D")+" --resume --message "+ArgumentText(message);
+            if(!current())return DispatchState.Changed;
+            using(var child=Process.Start(QueueCommand(path,args))){
+                attempted=true;
+                child.StandardInput.Close();
+                var output=child.StandardOutput.ReadToEndAsync();
+                var err=child.StandardError.ReadToEndAsync();
+                if(!child.WaitForExit(18000)||!output.Wait(1200)||!err.Wait(1200)||child.ExitCode!=0)
+                    return DispatchState.Unknown;
+                if(fixture&&output.Result.TrimEnd('\r','\n')!=id.ToString("D")+"\n"+message)
+                    return DispatchState.Unknown;
+                if(err.Result.Trim()!=""||Regex.IsMatch(output.Result,@"(?i)warn(?:ing)?[: ]|(?:failed|could not|unable) to resume"))
+                    return DispatchState.QueuedOnly;
+                return DispatchState.Queued;
+            }
+        }catch{return attempted?DispatchState.Unknown:DispatchState.Unavailable;}
+    }
+    static int QueueFixture(string[] args){
+        if(args.Length==4&&args[2]=="queue"&&args[3]=="--help"){
+            Output("queue --thread --message --resume");return 0;
+        }
+        if(args.Length!=8||args[2]!="queue"||args[3]!="--thread"||args[5]!="--resume"||args[6]!="--message")return 3;
+        if(args[7].Contains("test-resume-warning"))Console.OpenStandardError().WriteByte(87);
+        if(args[7].Contains("test-exit-error"))return 5;
+        Output(args[4]+"\n"+args[7]);return 0;
+    }
+    void CheckIdleQueue(string sid,Item first){
+        var one=Field(NudgePlan(sid,first),"reason");
+        var both=Field(NudgePlan(sid,null),"reason");
+        Expect(one.Contains("添加搜索框")&&!one.Contains("导出报表")&&both.Contains("导出报表")&&!both.Contains("修改标题"),"queue scopes");
+        foreach(string text in new[]{one,both,one+" \"中文\"\\ \"&|! %x% --thread xyz\\"}){
+            Expect(QueueToSession(sid,text,()=>true,true)==DispatchState.Queued,"queue preserves exact arguments");
+        }
+        Expect(QueueToSession(sid,one,()=>false,true)==DispatchState.Changed,"stale selection");
+        Expect(QueueToSession("link/other/"+sid,one,()=>true,true)==DispatchState.Unavailable,"no other tools");
+        Expect(QueueToSession(sid,one+" test-resume-warning",()=>true,true)==DispatchState.QueuedOnly,"queued but not resumed");
+        Expect(QueueToSession(sid,one+" test-exit-error",()=>true,true)==DispatchState.Unknown,"no retry on ambiguous results");
+    }
+
     static AutomationElement UniqueVisible(AutomationElement root,ControlType kind,Func<AutomationElement,bool> match){
         var candidates=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,kind));
         var list=candidates.Cast<AutomationElement>().Where(b=>b.Current.IsEnabled&&!b.Current.IsOffscreen&&match(b)).Take(2).ToList();
@@ -184,6 +297,7 @@ partial class Tiny {
         AddAuto(id,"添加搜索框","添加搜索框");AddAuto(id,"导出报表","导出报表");
         AddAuto(other,"修改标题","修改标题");
         var first=ForSession(id).First();var second=ForSession(id).Last();
+        CheckIdleQueue(id,first);
         BeginNudgeTurn(id,"one","hook");watching.Add(id);
         names[id]=new[]{"报表工具","Codex","unique"};
         names[other]=new[]{"界面改版","Codex","unique"};
