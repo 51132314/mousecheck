@@ -142,3 +142,121 @@ test "reordering and diagnosis require clear evidence" {
     content="false",
   )
 }
+
+///|
+test "repair receipts require a complete object and a confirmed outcome" {
+  let title = "修复报表导出异常"
+  for
+    text in [
+      "报表导出已恢复正常。", "报表导出已经修好了。", "已确认，报表导出正常了。",
+      "报表导出恢复正常，测试通过。",
+    ] {
+    let result = advance({
+      "role": "assistant",
+      "text": Json::string(text),
+      "rows": [{ "id": "a", "title": Json::string(title) }],
+    })
+    inspect(strings(result, "left").length(), content="0")
+  }
+  for
+    text in [
+      "修好了。", "导出已经修好了。", "报表导入已恢复正常。",
+      "报表导出应该恢复正常了。", "报表导出恢复正常，但还需确认。",
+      "如果报表导出恢复正常就可以了。", "报表导出还没恢复正常。",
+      "报表导出已恢复正常了吗？", "报表导出已恢复正常，仍有部分失败。",
+    ] {
+    let result = advance({
+      "role": "assistant",
+      "text": Json::string(text),
+      "rows": [{ "id": "a", "title": Json::string(title) }],
+    })
+    inspect(strings(result, "left").length(), content="1")
+  }
+}
+
+///|
+test "later retraction keeps only the failed repair open" {
+  let state = advance({
+    "role": "assistant",
+    "desktop": true,
+    "armed": true,
+    "text": "报表导出已恢复正常。报表导入已恢复正常。更正，报表导出仍然失败。",
+    "rows": [
+      { "id": "a", "title": "修复报表导出异常" },
+      { "id": "b", "title": "修复报表导入异常" },
+    ],
+    "hints": [{ "id": "a", "proof": "报表导出已恢复正常" }],
+  })
+  inspect(strings(state, "left").join("/"), content="修复报表导出异常")
+  inspect(str(state, "decision"), content="block")
+}
+
+///|
+test "multiple named services must all work before closing a single outage" {
+  fn status(text : String) -> String {
+    let result = advance({
+      "role": "assistant",
+      "text": Json::string(text),
+      "desktop": true,
+      "rows": [{ "id": "a", "title": "排查Alpha和Beta都打不开" }],
+      "hints": [{ "id": "a", "proof": "已经恢复了" }],
+    })
+    str(array_field(result, "rows")[0], "status")
+  }
+  inspect(
+    status("Alpha和Beta都能正常打开。更正，Beta仍然打不开。"),
+    content="open",
+  )
+  inspect(
+    status("Alpha和Beta都能正常打开。Beta仍然超时。"),
+    content="open",
+  )
+  inspect(
+    status("Beta刚才超时。Alpha和Beta现在都能正常打开。"),
+    content="done",
+  )
+  inspect(
+    status(
+      "已经恢复了。Alpha、Beta、Gamma前后两次测试都能正常打开。",
+    ),
+    content="done",
+  )
+  inspect(
+    status("复测：Beta和Alpha均可以正常访问。"),
+    content="done",
+  )
+  inspect(
+    status("Alpha能正常打开。Beta能正常打开。"),
+    content="done",
+  )
+  inspect(
+    status("已经恢复了。Alpha能正常打开。Beta仍然超时。"),
+    content="open",
+  )
+  inspect(
+    status("已经恢复了。Alpha、Beta2都能正常打开。"),
+    content="open",
+  )
+  inspect(
+    status("单独测试Alpha、Beta都能正常打开。"),
+    content="open",
+  )
+  inspect(status("Alpha和Beta都能正常打开吗？"), content="open")
+  inspect(status("已完成：排查Alpha和Beta都打不开"), content="done")
+}
+
+///|
+test "a fault report keeps an explicit verb and an existing title still matches" {
+  for verb in ["排查", "修复"] {
+    let title = verb + "Alpha和Beta都打不开"
+    let state = advance({ "role": "intake", "text": Json::string(title) })
+    inspect(
+      str(array_field(state, "rows")[0], "title") == title,
+      content="true",
+    )
+  }
+  inspect(
+    access_targets("排查排查Alpha和Beta都打不开").join("/"),
+    content="alpha/beta",
+  )
+}

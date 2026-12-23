@@ -41,6 +41,7 @@ fn receipt_names(title : String, line : String) -> Bool {
       }
     }
   }
+  restored_receipt(title, s) ||
   defect_receipt(title, s) ||
   order_receipt(title, s) ||
   outcome_matches(title, s)

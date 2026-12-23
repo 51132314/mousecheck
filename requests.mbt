@@ -241,6 +241,10 @@ fn fault_request(text : String) -> String {
       if error[2] == "记得没头没尾的" {
         return "排查待办标题缺少上下文"
       }
+      let issue = brief(s)
+      if rx(issue, "^(?:排查|修复|检查|解决|处理)") {
+        return issue
+      }
       return "排查" + error[1] + error[2]
     }
   }

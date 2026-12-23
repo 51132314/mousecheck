@@ -252,12 +252,18 @@ fn accept_hint(
     return
   }
   if !custom &&
+    rx(
+      quote, "没恢复|未恢复|不正常|还不能|没解决|未解决|未修好|没修好|似乎|应该|大概|可能|不确定|好像|仍然|还是不",
+    ) {
+    return
+  }
+  if !custom &&
     !has(quote, [
       "已", "完成", "通过", "做好", "办妥", "加了", "修好", "修复",
       "找到", "查明", "实现了", "改好", "验证了", "done", "fixed", "passed",
       "写进了", "保存了", "修正了", "恢复了", "加好了", "更新了",
       "修改了", "换成了", "删掉了", "补上了", "启用了", "提交了",
-      "做完了",
+      "做完了", "恢复正常", "正常了", "正常使用了", "解决了",
     ]) {
     return
   }
@@ -518,16 +524,22 @@ fn advance(input : Json) -> Json {
     }
   }
   if !paused && role == "assistant" && text != "" {
-    let usable = split_results(rows, text)
+    let active = rows.filter(fn(r) { !retracted_repair(r.task.title, text) })
+    let usable = split_results(active, text)
+    let eligible = if flag(input, "custom") {
+      active
+    } else {
+      check_access(active, usable, text)
+    }
     for hint in array_field(input, "hints") {
       let source = str(hint, "proof").trim(chars=" 。；;\n\r").to_owned()
       if source != "" && text.contains(source) {
-        accept_hint(rows, usable, hint, flag(input, "custom"))
+        accept_hint(eligible, usable, hint, flag(input, "custom"))
       }
     }
-    apply_evidence(rows, usable, input)
+    apply_evidence(eligible, usable, input)
     if !flag(input, "custom") {
-      evaluate(rows, usable)
+      evaluate(eligible, usable)
     }
   }
   let left : Array[String] = []
