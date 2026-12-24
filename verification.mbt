@@ -695,7 +695,9 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
   }
   let mut fenced = false
   for raw in text.split("\n") {
-    let line = raw.trim().to_owned()
+    // A quoted sentence that itself speaks as 我 is an example, not a promise;
+    // quoted names such as 「导出」 stay part of the sentence.
+    let line = sub(raw.trim().to_owned(), "「[^」]*我[^」]*」|『[^』]*我[^』]*』", "")
     if line.has_prefix("\u0060\u0060\u0060") || line.has_prefix("~~~") {
       fenced = !fenced
       continue

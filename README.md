@@ -162,6 +162,27 @@ node windows/smoke.cjs windows/TinyTodo.exe
 
 窗口跟随依赖应用暴露的标题或选中标志。Codex、Antigravity、Cursor、Windsurf、VS Code Copilot、OpenCode 和可识别的 Windows Terminal 标题支持尝试匹配，重名时不猜。手动置顶优先。ChatGPT 的普通 Chat 和 Work 暂未接入。第三方能力按模拟事件验证，实际行为取决于工具版本。
 
+## 在 Mac / Linux 上使用
+
+Windows 悬浮窗只能在 Windows 上运行。在 Mac 和 Linux 上，可以用同一份 MoonBit 引擎的命令行接入：记录要求、核对最终回复、在收工时请求补做，只是没有小窗显示清单。
+
+1. 安装 Node.js 20 或更高版本，下载并解压发行包，记下 `mousecheck/tools/hook.cjs` 的完整路径。
+2. 把这个脚本同时设为「用户提交」和「收工」两个通知的命令。Claude Code 写在 `~/.claude/settings.json` 或项目的 `.claude/settings.json`：
+
+~~~json
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node /你的路径/mousecheck/tools/hook.cjs" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node /你的路径/mousecheck/tools/hook.cjs", "timeout": 30 }] }]
+  }
+}
+~~~
+
+   Codex 写在项目的 `.codex/hooks.json`，格式相同。
+3. 照常对话。清单按对话保存在 `~/.mousecheck/sessions` 下，可用环境变量 `MOUSECHECK_STATE` 换位置。收工时还有未核实的待办，脚本会返回补做请求，每轮最多一次。
+
+命令行接入认得的说法比 Windows 悬浮窗少，说得越明确越准，例如「1. 加搜索框 2. 导出 CSV」「已完成：加搜索框」。它在 Linux 上用模拟事件测试过，Claude Code 的通知格式也在开发期间核对过；在 Mac 上接真实工具的完整流程尚未实测。
+
 ## MoonBit 网页回放
 
 从完整包中用浏览器打开 `tools/mousecheck.html`。拖动逐行回放滑块，可以看到中途新增的需求。切换「只看漏项」过滤已处理的任务。把导出结果补上，剩余项会从 1 变成 0。试试把结果改成「助手：准备导出 CSV」，工具会保留这一项。无需安装任何插件。

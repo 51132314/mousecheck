@@ -60,3 +60,15 @@ test "the exact title after 已完成： counts even if the title holds a questi
   // Any other question-like completion stays unproven.
   inspect(status_after("改成鼠尾草绿", "已完成：改成鼠尾草绿？"), content="open")
 }
+
+///|
+test "a promise quoted as an example is not the assistant's own promise" {
+  let quoted = commitments(
+    "**没宾语的「改了」不再当成承诺**：「我也改了」不会再记成一条「改了」；「我会修复导出按钮」这种真承诺照样记。",
+    [],
+    "",
+  )
+  inspect(quoted.length(), content="0")
+  let named = commitments("我会修复「导出」按钮。", [], "")
+  inspect(named.length(), content="1")
+}
