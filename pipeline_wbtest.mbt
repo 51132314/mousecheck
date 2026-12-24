@@ -231,3 +231,22 @@ test "a short yes records every concrete closing question, or the recommendation
     inspect(agree(reply, "可以"), content="")
   }
 }
+
+///|
+test "questions to the assistant and approvals are not recorded, requests still are" {
+  let d = desk()
+  for text in [
+    "做完通过 那做好呢", "可以 改一下会像修一下那样记吗 说可以就记下你推荐的通过", "改一下会记吗？", "会不会漏记",
+    "7通过了", "把导出改成 CSV，会更好吗",
+  ] {
+    ignore(desk_send(d, true, text))
+  }
+  inspect(d.items.length(), content="0")
+  ignore(desk_send(d, true, "加个搜索框 那做好呢"))
+  ignore(desk_send(d, true, "可以 修复登录页"))
+  ignore(desk_send(d, true, "让单元测试全部通过"))
+  inspect(
+    d.items.map(fn(i) { str(i, "title") }).join(" | "),
+    content="加个搜索框 | 修复登录页 | 让单元测试全部通过",
+  )
+}

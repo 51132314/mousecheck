@@ -210,6 +210,11 @@ fn local_user(flow : Flow) -> Unit {
   if asks_whether_it_counts(text) {
     return
   }
+  // Questions to the assistant and 「X 通过」 approvals in the message are left out.
+  let text = task_text(text)
+  if text == "" {
+    return
+  }
   let edited = flag(input, "edited")
   if !(
       (smart && flag(input, "customGuide")) ||
@@ -239,6 +244,52 @@ fn local_user(flow : Flow) -> Unit {
   })
   for op in array_field(ops, "ops") {
     apply_op(flow, op)
+  }
+}
+
+///|
+/// One piece of a message that is not work to do: a question about how
+/// something behaves (「改一下会记吗」「会不会漏记」), a 「那……呢」 question
+/// or an approval (「做完通过」「7通过了」).
+fn not_a_task(piece : String) -> Bool {
+  let p = piece.trim().to_owned()
+  p == "" ||
+  rx(p, "会不会|会[^，。,]{0,30}(?:吗|么|呢)[？?]?$") ||
+  rx(p, "^那[^，。,]{0,30}呢[？?]?$") ||
+  rx(
+    p, "^(?!确保|让|使|保证|要|请|帮我|需要|必须|得|直到|直至)[^，。,]{0,40}通过(?:了|啦|吧)?[。！!～~]*$",
+  )
+}
+
+///|
+/// The message without its questions and approvals; "" when nothing is left.
+/// A leading bare yes (「可以 ……」) goes too. A polite request phrased as a
+/// question (「能不能……？」) is kept whole, as the intake keeps it.
+fn task_text(text : String) -> String {
+  let whole = text.trim().to_owned()
+  if not_a_task(whole) || short_yes(whole) {
+    return ""
+  }
+  if asking(whole) {
+    return text
+  }
+  let pieces : Array[String] = []
+  for p in divide(whole, "[\\s，,；;]+") {
+    if p.trim() != "" {
+      pieces.push(p.trim().to_owned())
+    }
+  }
+  let kept : Array[String] = []
+  for i, p in pieces {
+    if not_a_task(p) || (i == 0 && short_yes(p)) {
+      continue
+    }
+    kept.push(p)
+  }
+  if kept.length() == pieces.length() {
+    text
+  } else {
+    kept.join("，")
   }
 }
 
@@ -475,6 +526,9 @@ fn first_user_pass(flow : Flow) -> Json {
   }
   if (!smart || !custom_guide) &&
     rx(text, "^(?:都启用|全部启用|都可以|可以|好呀|按第[一二三四五六七八九两0-9]+个)[吧。！! ]*$") {
+    return finish(flow, "skip")
+  }
+  if (!smart || !custom_guide) && task_text(text) == "" {
     return finish(flow, "skip")
   }
   if str(input, "via") == "recover" {
