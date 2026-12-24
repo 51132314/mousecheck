@@ -265,6 +265,32 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   if user && !smart && ignored_by_rule(input, text) {
     return { "handled": true, "watching": "remove" }
   }
+  let (listed, _) = recall(mem, "options", now)
+  if !user {
+    let found = listed_options(text)
+    if found.length() >= 2 {
+      remember(mem, "options", found.join("\n"), now)
+    }
+  } else if listed != "" {
+    match pick_options(text, listed.split("\n").map(fn(s) { s.to_owned() }).collect()) {
+      Some(chosen) if chosen.length() > 0 => {
+        // A pick adds the chosen options; the rest of the message is still read.
+        for title in chosen {
+          simulate_add(list, title, title)
+        }
+        return {
+          "handled": false,
+          "subject": "",
+          "ops": Json::array(chosen.map(fn(c) { add_op(c, c, text) })),
+          "aimTitles": Json::array(chosen.map(Json::string)),
+          "watching": "add",
+          "returned": true,
+          "save": true,
+        }
+      }
+      _ => ()
+    }
+  }
   let target = list.filter(fn(t) {
     recent_key != "" && t.id == recent_key && !t.manual && !t.held && !t.done && !t.cancelled && !t.removed
   })
@@ -549,4 +575,121 @@ fn kept_watch(input : Json) -> Json {
     })
   })
   { "engine": "mousecheck/moonbit", "keep": Json::array(keep.map(Json::string)) }
+}
+
+///|
+/// The options an assistant reply ends with: the last block of list items
+/// that asks the person to choose. Fewer than two means no options.
+fn listed_options(text : String) -> Array[String] {
+  if !rx(text, "[？?]") {
+    return []
+  }
+  let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).collect()
+  let item_rx = "^(?:[-*•]\\s+|\\d{1,2}[.、)）]\\s*|[①-⑩]\\s*|[（(]\\d{1,2}[)）]\\s*)(.+)$"
+  // Find the last contiguous block of list items.
+  let mut end = -1
+  for i = lines.length() - 1; i >= 0; i = i - 1 {
+    if rx(lines[i], item_rx) {
+      end = i
+      break
+    }
+  }
+  if end < 0 {
+    return []
+  }
+  let mut start = end
+  while start > 0 && rx(lines[start - 1], item_rx) {
+    start = start - 1
+  }
+  let block = lines[start:end + 1].to_owned()
+  let lead = if start > 0 { lines[start - 1] } else { "" }
+  let tail = lines[end + 1:].to_owned().filter(fn(l) { l != "" }).join("")
+  let asks = block.any(fn(l) { rx(l, "[？?]") }) ||
+    rx(lead, "(?:定|选|决定|要不要|哪|问你|问一下)[^。]*[：:]$") ||
+    rx(tail, "[？?]")
+  if !asks {
+    return []
+  }
+  let out : Array[String] = []
+  for line in block {
+    let body = captures(line, item_rx)[1]
+    let bold = captures(body, "^\\*\\*(.+?)\\*\\*")
+    let mut title = if bold.length() > 1 { bold[1] } else { body }
+    // "X：要不要加？" keeps X; otherwise drop the question framing.
+    let head = captures(title, "^(.+?)[：:](.*)$")
+    if head.length() > 2 && rx(head[2], "[？?]|吗|要不要|是否") {
+      title = head[1]
+    }
+    title = sub(title, "\\*\\*|[「」『』]", "")
+    title = sub(title, "[（(][^）)]*[）)]", "")
+    title = sub(title, "^(?:要我|要不要|需不需要|是否|请问|你要|要)\\s*", "")
+    title = sub(title, "[，,]?\\s*(?:可以|好|行|对)?(?:吗|呢|么)?[？?]+$", "")
+    title = sub(title, "(?:吗|呢)$", "")
+    title = title.trim(chars=" 　，,。：:；;「」").to_owned()
+    if title != "" && title.length() <= 60 {
+      out.push(title)
+    }
+  }
+  if out.length() >= 2 {
+    out
+  } else {
+    []
+  }
+}
+
+///|
+extern "js" fn ordinal_value(s : String) -> Int =
+  #| (s) => ({一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10})[s] || parseInt(s,10) || 0
+
+///|
+/// Which remembered options a reply picks: all of them, some by position,
+/// or explicitly none. None of these means "not a pick" (nothing is guessed).
+fn pick_options(text : String, options : Array[String]) -> Array[String]? {
+  if options.length() < 2 {
+    return None
+  }
+  let t = sub(text, "\\s+", "")
+  if rx(t, "都(?:不|别)(?:要|做|用|加|改|需要)|都不用了|一个都不") {
+    return Some([])
+  }
+  let picks : Array[Int] = []
+  let ordinal = "第([一二两三四五六七八九十]|[1-9])(?:个|件|项|条|点)(?=$|[也都就吧呀啊，,。！!、和与跟及]|做|要|加|改|行|可以|选)"
+  let mut rest = t
+  while true {
+    let m = captures(rest, ordinal)
+    if m.length() < 2 {
+      break
+    }
+    let n = ordinal_value(m[1])
+    if n < 1 || n > options.length() {
+      return None
+    }
+    if !picks.contains(n) {
+      picks.push(n)
+    }
+    rest = match rest.find(m[0]) {
+      Some(i) => rest[i + m[0].length():].to_owned()
+      None => ""
+    }
+  }
+  if rx(t, "(?:^|[，,。！!])(?:前一个|第一个)(?:吧)?(?:$|[，,。！!])") && !picks.contains(1) {
+    picks.push(1)
+  }
+  if rx(t, "(?:后一个|最后一个|最后那个)") && !picks.contains(options.length()) {
+    picks.push(options.length())
+  }
+  if picks.length() > 0 {
+    return Some(picks.map(fn(n) { options[n - 1] }))
+  }
+  let all = captures(
+    t, "(?:这|那)?([两三四五六七八九几]|[2-9])?(?:件|个|项|条|样)?(?:都|全都|全部)(?:做|要|加|改|弄|办|装|修|上|搞)(?:吧|了|啊|呀|哈|吧！)?(?=$|[，,。！!~～])",
+  )
+  if all.length() > 0 {
+    let stated = if all[1] == "" || all[1] == "几" { 0 } else { ordinal_value(all[1]) }
+    if stated != 0 && stated != options.length() {
+      return None
+    }
+    return Some(options)
+  }
+  None
 }

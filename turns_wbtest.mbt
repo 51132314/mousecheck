@@ -260,3 +260,77 @@ test "follow-up survives a restart only where there is still work" {
   })
   inspect(strings(r, "keep").join(","), content="a")
 }
+
+///|
+test "the options an assistant reply ends with are remembered" {
+  let ask_two =
+    #|还有两件等你定：
+    #|- **右键标题改来源和标题**（新功能）：要不要加？
+    #|- **连接程序改走 Claude Code 专用入口**（加上以后我们这个对话会显示「Claude Code」）：要不要改？
+  inspect(listed_options(ask_two).join(" / "), content="右键标题改来源和标题 / 连接程序改走 Claude Code 专用入口")
+  let numbered =
+    #|这次做了什么
+    #|1. 已经把提示词挪到 MoonBit
+    #|2. 已经补了测试
+    #|
+    #|两件事要你定：
+    #|1. 要我把这 6 次提交上传到你的 GitHub 公开仓库吗？
+    #|2. 「听懂那两件」照上条说的做法做，可以吗？
+  inspect(listed_options(numbered).join(" / "), content="把这 6 次提交上传到你的 GitHub 公开仓库 / 听懂那两件照上条说的做法做")
+  // A report without a question offers nothing to pick.
+  inspect(listed_options("做好了：\n1. 改标题\n2. 加按钮").length(), content="0")
+  // One item is a single offer, not options.
+  inspect(listed_options("要不要：\n- 改标题？").length(), content="0")
+}
+
+///|
+test "a reply picks all, some or none of the remembered options, and never guesses" {
+  let two = ["右键标题改来源和标题", "连接程序改走 Claude Code 入口"]
+  let three = ["改标题", "加按钮", "导出 CSV"]
+  let pick = fn(t : String, o : Array[String]) -> String {
+    match pick_options(t, o) {
+      Some(p) => "[" + p.join(",") + "]"
+      None => "none"
+    }
+  }
+  inspect(pick("刚才你问我那两件都做", two), content="[右键标题改来源和标题,连接程序改走 Claude Code 入口]")
+  inspect(pick("都要", two), content="[右键标题改来源和标题,连接程序改走 Claude Code 入口]")
+  inspect(pick("按第二个", three), content="[加按钮]")
+  inspect(pick("第一个和第三个吧", three), content="[改标题,导出 CSV]")
+  inspect(pick("最后一个", three), content="[导出 CSV]")
+  inspect(pick("都不要", three), content="[]")
+  inspect(pick("三件都做", two), content="none")
+  inspect(pick("第四个", three), content="none")
+  inspect(pick("都可以", two), content="none")
+  inspect(pick("第二个问题是什么意思", three), content="none")
+  inspect(pick("先放着", three), content="none")
+  inspect(pick("每次都要简洁", three), content="none")
+  inspect(pick("两个都要吧！", two), content="[右键标题改来源和标题,连接程序改走 Claude Code 入口]")
+  inspect(pick("都做", ["只有一项"]), content="none")
+}
+
+///|
+test "options from one reply are recorded when the next message picks them" {
+  let c = chat()
+  ignore(
+    say(
+      c, false, "还有两件等你定：\n- **右键标题改来源和标题**：要不要加？\n- **连接程序改走 Claude Code 入口**：要不要改？",
+    ),
+  )
+  let r = say(c, true, "对了 现在还有这个问题吗 刚才你问我那两件都做", feature=true)
+  inspect(titles(c).join(","), content="右键标题改来源和标题,连接程序改走 Claude Code 入口")
+  assert_true(c.watching)
+  // The rest of the message is still read by the usual rules.
+  assert_false(flag(r, "handled"))
+  // Options are used once and are forgotten after the next reply.
+  let again = chat()
+  ignore(say(again, false, "要不要：\n1. 改标题？\n2. 加按钮？"))
+  ignore(say(again, false, "好的，我先等你决定。"))
+  ignore(say(again, true, "都做"))
+  assert_true(again.rows.is_empty())
+  let late = chat()
+  ignore(say(late, false, "要不要：\n1. 改标题？\n2. 加按钮？"))
+  late.clock += memory_life
+  ignore(say(late, true, "都做"))
+  assert_true(late.rows.is_empty())
+}
