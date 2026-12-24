@@ -372,6 +372,45 @@ fn stops_doing(title : String, line : String) -> Bool {
 }
 
 ///|
+/// 「把字放大」「精简网页解释文字」 are done when a sentence says the thing
+/// changed that way: 「字放大了」「网页解释文字精简了」, or with the topic
+/// named elsewhere in the reply, 「解释文字去掉了」. Close words count
+/// (调大 for 放大, 删减 for 精简).
+fn changed_as_asked(title : String, line : String, reply : String) -> Bool {
+  let family = [
+    ("放大", "放大|调大|变大|加大|改大"),
+    ("缩小", "缩小|调小|变小|减小|改小"),
+    ("缩短", "缩短|变短|删短"),
+    ("精简", "精简|删减|简化|减少|去掉|删掉|删去"),
+    ("简化", "简化|精简|删减"),
+    ("加粗", "加粗"),
+    ("居中", "居中"),
+    ("隐藏", "隐藏|藏起来"),
+  ]
+  let verbs = "放大|缩小|缩短|精简|简化|加粗|居中|隐藏"
+  let ba = captures(title, "^把(.{1,20}?)(" + verbs + ")(?:一点|一些|些)?$")
+  let lead = captures(title, "^(" + verbs + ")(.{1,20})$")
+  let (obj, verb) = if ba.length() > 2 {
+    (ba[1], ba[2])
+  } else if lead.length() > 2 {
+    (lead[2], lead[1])
+  } else {
+    return false
+  }
+  let mut words = verb
+  for f in family {
+    if f.0 == verb {
+      words = f.1
+    }
+  }
+  let head = head_noun(obj)
+  let rest = if head != obj && obj.has_prefix(head) { obj[head.length():].to_owned() } else { "" }
+  let named = line.contains(obj) ||
+    (rest.length() >= 2 && line.contains(rest) && reply.contains(head))
+  named && rx(line, "(?:已经|已)(?:" + words + ")|(?:" + words + ")(?:了|好了|完了)")
+}
+
+///|
 fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
   let custom = flag(input, "custom")
   let manual = flag(input, "desktop")
@@ -431,6 +470,9 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
           manual~,
         ),
       )
+      continue
+    }
+    if mark_unique(rows, proof, fn(t) { changed_as_asked(t, s, usable) }) {
       continue
     }
     let parts = divide(s, "[，,]|并且|同时|以及|、|和")

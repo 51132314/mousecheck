@@ -249,3 +249,14 @@ test "我会把 X 改成 Y and 我马上把 X 加上 are promises" {
   inspect(promised("如果需要，我会把导出改成 CSV。"), content="")
   inspect(promised("我会把标题改成蓝色吗？"), content="")
 }
+
+///|
+test "把 X 放大 / 精简 X are done when the reply says X changed that way" {
+  inspect(status_after("把网页主体放大", "网页主体放大了。"), content="done")
+  inspect(status_after("把字放大", "字已经调大了。"), content="done")
+  inspect(status_after("精简网页解释文字", "**网页**：\n- 解释文字去掉了，只剩标题。"), content="done")
+  inspect(status_after("精简网页解释文字", "解释文字去掉了，只剩标题。"), content="open")
+  inspect(status_after("把字放大", "字还没放大。"), content="open")
+  inspect(status_after("把字放大", "我会把字放大。"), content="open")
+  inspect(status_after("把网页主体放大", "终端和小窗都放大了。"), content="open")
+}
