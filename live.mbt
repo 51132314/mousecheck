@@ -299,6 +299,10 @@ fn accept_hint(
         !rx(quote, "已修|修好|修复了|解决了|已解决|改好了") {
         continue
       }
+      // As in normal mode, an investigation needs the cause stated.
+      if !custom && investigation(r.task.title) && cause_stated(reply) == "" {
+        continue
+      }
       r.task.state = "完成"
       r.task.proof = quote
     }

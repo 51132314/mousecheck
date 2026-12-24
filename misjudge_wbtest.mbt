@@ -196,3 +196,27 @@ test "after a bare 修好了 the clause naming the task decides" {
   inspect(status_after("修复待办未自动勾选", "修好了。"), content="open")
   inspect(status_after("修复待办未自动勾选", "修好了，你再试试。"), content="open")
 }
+
+///|
+test "a model's tick for an investigation needs the cause stated, as in normal mode" {
+  let ticked = fn(title : String, reply : String) {
+    let r = advance({
+      "role": "assistant",
+      "text": Json::string(reply),
+      "rows": [{ "id": "a", "title": Json::string(title), "follow": true }],
+      "desktop": true,
+      "hints": [{ "id": "a", "proof": Json::string(reply.trim(chars="。").to_owned()) }],
+    })
+    str(array_field(r, "rows")[0], "status")
+  }
+  inspect(ticked("排查待办未自动勾选", "找到原因了。"), content="open")
+  inspect(ticked("排查待办未自动勾选", "找到原因了：打勾规则不认「做完了」这个说法。"), content="done")
+  inspect(ticked("修复没打勾的问题", "找到原因了：规则不认做完了。"), content="open")
+}
+
+///|
+test "the smart prompt carries today's rules" {
+  for rule in ["问程序会怎样", "问话和通过都别记", "排查类要说出具体原因", "该现象已不再发生"] {
+    assert_true(default_guide.contains(rule))
+  }
+}
