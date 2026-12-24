@@ -126,10 +126,10 @@ test "recognize a missed check and natural confirmation" {
 
 ///|
 test "ignore untrusted roles, inactive turns and assistant requests for authority" {
-  inspect(hook("invalid", "{}"), content="{}")
+  inspect(hook("invalid", "{}", 0), content="{}")
   inspect(
     hook(
-      "{\"session_id\":\"b\",\"hook_event_name\":\"Stop\"}", "{\"session\":\"a\"}",
+      "{\"session_id\":\"b\",\"hook_event_name\":\"Stop\"}", "{\"session\":\"a\"}", 0,
     ),
     content="{}",
   )

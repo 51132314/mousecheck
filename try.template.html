@@ -147,7 +147,7 @@ footer a{color:var(--sage)}
     const before = rows().length
     let reply = {}
     try {
-      const out = JSON.parse(exports.hook(JSON.stringify(event), state))
+      const out = JSON.parse(exports.hook(JSON.stringify(event), state, Date.now()))
       if (out.state) state = JSON.stringify(out.state)
       reply = out.response || {}
     } catch (e) { verdict('', '引擎出错了：' + e.message); return }

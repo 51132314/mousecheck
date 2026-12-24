@@ -1,0 +1,696 @@
+///|
+/// One message in the window, decided in the order the window applies its
+/// rules: stop and dismissal, short replies and feature requests, ignore words,
+/// document lists, answers to options, recovered messages, then the usual
+/// intake for a user message, or promises and completion evidence for an
+/// assistant reply, and finally whether follow-up stays on.
+///
+/// C# filters events, stores the list, draws the window, makes the model call
+/// in smart mode and runs the final review. It applies the returned changes in
+/// order. Smart mode takes two passes: the first answers "model", C# asks the
+/// model, and the second pass (phase "model" or "failed") finishes the message.
+
+///|
+priv struct Flow {
+  input : Json
+  user : Bool
+  text : String
+  list : Array[Item]
+  ops : Array[Json]
+  notes : Array[Json]
+  mut aim : Json
+  mut watching : Bool
+  mut returned_cleared : Bool
+  mut stopped : String
+  mut subject : Json
+  mut memory : String
+  mut save : Bool
+  mut verdict : String
+  mut remember : String
+  mut intake : String
+  mut inspect : Json
+  mut before : Array[String]
+  mut remember_edit : Bool
+  mut recent : String
+  mut checked : Bool
+  mut broken : Bool
+}
+
+///|
+fn open_item(i : Item) -> Bool {
+  !i.done && !i.cancelled && !i.removed
+}
+
+///|
+fn core_rows(list : Array[Item]) -> Json {
+  Json::array(
+    list
+    .filter(fn(i) { open_item(i) })
+    .map(fn(i) -> Json {
+      {
+        "id": Json::string(i.id),
+        "title": Json::string(i.title),
+        "manual": Json::boolean(i.manual),
+        "held": Json::boolean(i.held),
+        "follow": Json::boolean(i.follow),
+      }
+    }),
+  )
+}
+
+///|
+fn items_json(list : Array[Item]) -> Json {
+  Json::array(
+    list.map(fn(i) -> Json {
+      {
+        "id": Json::string(i.id),
+        "title": Json::string(i.title),
+        "original": Json::string(i.original),
+        "signature": Json::string(i.signature),
+        "manual": Json::boolean(i.manual),
+        "held": Json::boolean(i.held),
+        "done": Json::boolean(i.done),
+        "cancelled": Json::boolean(i.cancelled),
+        "removed": Json::boolean(i.removed),
+        "follow": Json::boolean(i.follow),
+      }
+    }),
+  )
+}
+
+///|
+/// Record a change and mirror it on the working list, so later steps see it.
+fn apply_op(flow : Flow, op : Json) -> Unit {
+  flow.ops.push(op)
+  if str(op, "op") == "add" {
+    simulate_add(flow.list, str(op, "title"), str(op, "raw"))
+    return
+  }
+  let id = str(op, "id")
+  for k, i in flow.list {
+    if i.id != id || id == "" {
+      continue
+    }
+    flow.list[k] = {
+      ..i,
+      title: if prop(op, "title") is String(t) { t } else { i.title },
+      original: if prop(op, "original") is String(o) { o } else { i.original },
+      signature: if prop(op, "sign") is String(g) { g } else { i.signature },
+      cancelled: i.cancelled || flag(op, "cancelled"),
+      done: i.done || flag(op, "done"),
+    }
+  }
+}
+
+///|
+fn add_task(
+  flow : Flow,
+  title : String,
+  raw : String,
+  writer : String,
+  original? : String,
+) -> Unit {
+  let op : Map[String, Json] = {
+    "op": "add",
+    "title": Json::string(title),
+    "raw": Json::string(raw),
+    "writer": Json::string(writer),
+  }
+  if original is Some(o) {
+    op["original"] = Json::string(o)
+  }
+  apply_op(flow, Json::object(op))
+}
+
+///|
+fn note(flow : Flow, title : String, detail : String) -> Unit {
+  flow.notes.push({ "title": Json::string(title), "detail": Json::string(detail) })
+}
+
+///|
+fn open_keys(list : Array[Item]) -> Array[String] {
+  list.filter(fn(i) { open_item(i) }).map(fn(i) { i.id + i.title })
+}
+
+///|
+fn new_open(flow : Flow) -> Array[Item] {
+  flow.list.filter(fn(i) { open_item(i) && !flow.before.contains(i.id + i.title) })
+}
+
+///|
+/// The task the conversation is about, as the window's Aim picks it.
+fn point_at(flow : Flow, picked : Array[Item]) -> Unit {
+  let ids : Array[String] = []
+  for i in picked {
+    if open_item(i) && !i.held && !ids.contains(i.id) {
+      ids.push(i.id)
+    }
+  }
+  flow.recent = if ids.length() == 1 { ids[0] } else { "" }
+}
+
+///|
+fn aim_ids(flow : Flow, ids : Array[String]) -> Unit {
+  flow.aim = { "ids": Json::array(ids.map(Json::string)) }
+  point_at(flow, flow.list.filter(fn(i) { !i.removed && ids.contains(i.id) }))
+}
+
+///|
+fn aim_titles(flow : Flow, titles : Array[String]) -> Unit {
+  flow.aim = { "titles": Json::array(titles.map(Json::string)) }
+  point_at(flow, flow.list.filter(fn(i) { !i.removed && titles.contains(i.title) }))
+}
+
+///|
+/// Apply what the short-reply step decided (turns.mbt).
+fn take_turn(flow : Flow, r : Json) -> Unit {
+  flow.memory = str(r, "memory")
+  if prop(r, "subject") is String(s) {
+    flow.subject = Json::string(s)
+  }
+  for op in array_field(r, "ops") {
+    apply_op(flow, op)
+  }
+  if strings(r, "aimIds").length() > 0 {
+    aim_ids(flow, strings(r, "aimIds"))
+  } else if strings(r, "aimTitles").length() > 0 {
+    aim_titles(flow, strings(r, "aimTitles"))
+  }
+  if flag(r, "returned") {
+    flow.returned_cleared = true
+  }
+  match str(r, "watching") {
+    "add" => flow.watching = true
+    "remove" => flow.watching = false
+    _ => ()
+  }
+  if prop(r, "note") is Object(_) {
+    note(flow, str(prop(r, "note"), "title"), str(prop(r, "note"), "detail"))
+  }
+  if flag(r, "save") {
+    flow.save = true
+  }
+}
+
+///|
+/// A user message read by the local rules: the conservative live rules first,
+/// then keyword intake.
+fn local_user(flow : Flow) -> Unit {
+  let input = flow.input
+  let text = flow.text
+  if text.trim() == "" {
+    return
+  }
+  let smart = flag(input, "smart")
+  let edited = flag(input, "edited")
+  if !(
+      (smart && flag(input, "customGuide")) ||
+      (!smart && (edited || flag(input, "editedIgnore")))
+    ) {
+    let out = capture({ "text": Json::string(text), "rows": core_rows(flow.list) })
+    if flag(out, "changed") {
+      for op in array_field(out, "ops") {
+        apply_op(flow, op)
+      }
+      return
+    }
+  }
+  let plan = desktop_capture({
+    "text": Json::string(text),
+    "rows": core_rows(flow.list),
+    "smart": Json::boolean(smart),
+    "custom": Json::boolean(edited),
+    "words": prop(input, "words"),
+    "ignore": if smart && !edited { [] } else { prop(input, "ignore") },
+    "defaults": prop(input, "defaults"),
+  })
+  let ops = plan_ops({
+    "plan": prop(plan, "rows"),
+    "rows": core_rows(flow.list),
+    "writer": "本机规则",
+  })
+  for op in array_field(ops, "ops") {
+    apply_op(flow, op)
+  }
+}
+
+///|
+/// An assistant reply: promises it makes, then evidence that tasks are done.
+fn local_assistant(flow : Flow, advice : Json, mistakes : Json) -> Unit {
+  let input = flow.input
+  flow.checked = true
+  let smart = flag(input, "smart")
+  let custom_review = if smart {
+    flag(input, "customGuide")
+  } else {
+    flag(input, "edited")
+  }
+  let subject = if flow.subject is String(s) { s } else { str(input, "subject") }
+  let stopped = flag(input, "stopped")
+  if !stopped && !custom_review {
+    let rows = flow.list.map(fn(i) -> Json {
+      {
+        "id": Json::string(i.id),
+        "title": Json::string(i.title),
+        "held": Json::boolean(i.held),
+        "status": Json::string(
+          if i.removed || i.cancelled {
+            "cancelled"
+          } else if i.done {
+            "done"
+          } else {
+            "open"
+          },
+        ),
+      }
+    })
+    let plans = commitments(flow.text, decode_rows({ "rows": Json::array(rows) }), subject)
+    for p in plans {
+      if str(p, "id") == "" {
+        add_task(flow, str(p, "title"), str(p, "title"), "助手承诺", original=str(p, "quote"))
+      }
+    }
+  }
+  let open = flow.list.filter(fn(i) { open_item(i) && !i.held })
+  if open.is_empty() {
+    return
+  }
+  let using_model = !(advice is Null)
+  let hints : Array[Json] = array_field({ "a": advice }, "a")
+    .iter()
+    .take(50)
+    .filter(fn(x) { str(x, "action") == "done" })
+    .map(fn(x) -> Json { { "id": prop(x, "id"), "proof": prop(x, "quote") } })
+    .collect()
+  let custom = if using_model {
+    flag(input, "customGuide")
+  } else {
+    flag(input, "editedDone")
+  }
+  let state = advance({
+    "role": "assistant",
+    "text": Json::string(flow.text),
+    "subject": Json::string(subject),
+    "rows": Json::array(
+      open.map(fn(i) -> Json {
+        {
+          "id": Json::string(i.id),
+          "title": Json::string(i.title),
+          "manual": Json::boolean(i.manual),
+          "held": Json::boolean(i.held),
+          "follow": Json::boolean(i.follow),
+        }
+      }),
+    ),
+    "desktop": true,
+    "hints": Json::array(hints),
+    "custom": Json::boolean(custom),
+    "completionWords": if custom && !using_model { prop(input, "completionWords") } else { [] },
+    "notify": false,
+    "mistakes": mistakes,
+    "recentId": Json::string(flow.recent),
+    "stopped": Json::boolean(stopped),
+    "customReview": Json::boolean(custom_review),
+  })
+  if flag(state, "armed") && !stopped {
+    flow.watching = true
+  }
+  if flag(state, "needsCorrection") || flag(prop(state, "assessment"), "seen") {
+    flow.inspect = {
+      "text": Json::string(flow.text),
+      "assessment": prop(state, "assessment"),
+      "needs": prop(state, "needsCorrection"),
+    }
+  }
+  let ids = open.map(fn(i) { i.id })
+  for r in array_field(state, "rows") {
+    if ids.contains(str(r, "id")) && str(r, "status") == "done" && str(r, "proof") != "" {
+      apply_op(flow, {
+        "op": "update",
+        "id": prop(r, "id"),
+        "done": true,
+        "proof": prop(r, "proof"),
+      })
+    }
+  }
+}
+
+///|
+/// Whether follow-up stays on after the message.
+fn settle(flow : Flow) -> Unit {
+  let input = flow.input
+  let added = flow.user &&
+    flow.list.any(fn(i) {
+      open_item(i) && i.follow && !i.held && !flow.before.contains(i.id + i.title)
+    })
+  let p = follow_policy({
+    "text": Json::string(flow.text),
+    "user": Json::boolean(flow.user),
+    "review": Json::string(flow.verdict),
+    "custom": Json::boolean(flag(input, "smart") && flag(input, "customGuide")),
+    "needsCorrection": Json::boolean(!flow.user && flag(flow.inspect, "needs")),
+    "armed": Json::boolean(flow.watching),
+    "added": Json::boolean(added),
+  })
+  flow.watching = flag(p, "armed")
+  flow.verdict = str(p, "review")
+  if flow.user {
+    flow.remember_edit = true
+    flow.save = true
+  }
+}
+
+///|
+fn finish(flow : Flow, next : String) -> Json {
+  let out : Map[String, Json] = {
+    "engine": "mousecheck/moonbit",
+    "next": Json::string(next),
+    "ops": Json::array(flow.ops),
+    "notes": Json::array(flow.notes),
+    "aim": flow.aim,
+    "clearAim": Json::boolean(flow.user && str(flow.input, "phase") == ""),
+    "watching": Json::boolean(flow.watching),
+    "clearReturned": Json::boolean(flow.returned_cleared),
+    "stopped": Json::string(flow.stopped),
+    "memory": Json::string(flow.memory),
+    "save": Json::boolean(flow.save),
+    "verdict": Json::string(flow.verdict),
+    "remember": Json::string(flow.remember),
+    "intake": Json::string(flow.intake),
+    "inspect": flow.inspect,
+    "before": Json::array(flow.before.map(Json::string)),
+    "rememberEdit": Json::boolean(flow.remember_edit),
+    "checked": Json::boolean(flow.checked),
+    "broken": Json::boolean(flow.broken),
+  }
+  if flow.subject is String(_) {
+    out["subject"] = flow.subject
+  }
+  Json::object(out)
+}
+
+///|
+fn first_user_pass(flow : Flow) -> Json {
+  let input = flow.input
+  let text = flow.text
+  let smart = flag(input, "smart")
+  let custom_guide = flag(input, "customGuide")
+  let ending = inspect_text({ "text": Json::string(text) })
+  let just = str(input, "recentId")
+  flow.stopped = if flag(ending, "stop") {
+    "add"
+  } else if !rx(text, "^[\\s.。…！!？?]+$") {
+    "remove"
+  } else {
+    ""
+  }
+  let t = turn({
+    "user": true,
+    "text": Json::string(text),
+    "feature": true,
+    "now": prop(input, "now"),
+    "memory": Json::string(flow.memory),
+    "items": items_json(flow.list),
+    "smart": Json::boolean(smart),
+    "customGuide": Json::boolean(custom_guide),
+    "edited": prop(input, "edited"),
+    "ignore": prop(input, "ignore"),
+    "active": Json::boolean(flow.watching),
+  })
+  take_turn(flow, t)
+  match str(t, "path") {
+    "feature" => return finish(flow, "skip")
+    "short" => {
+      if smart && !custom_guide && flow.recent != "" && text.length() <= 240 && !text.contains("\n") {
+        flow.remember = "用户 " + text
+      }
+      return finish(flow, "skip")
+    }
+    _ => ()
+  }
+  if !smart && ignored_by_rule(input, text) {
+    flow.watching = false
+    return finish(flow, "skip")
+  }
+  if flag(ending, "document") && (!smart || !custom_guide) {
+    flow.returned_cleared = true
+    let actions = strings(ending, "doc")
+    if actions.is_empty() {
+      flow.watching = false
+      return finish(flow, "skip")
+    }
+    let low = text.to_lower()
+    let starts = strings(input, "words").any(fn(w) { w != "" && low.has_prefix(w.to_lower()) })
+    for title in actions {
+      if smart || !flag(input, "edited") || starts {
+        add_task(flow, title, title, "本机规则")
+      }
+    }
+    aim_titles(flow, actions)
+    if flow.list.any(fn(i) { open_item(i) && actions.contains(i.title) }) {
+      flow.watching = true
+    }
+    flow.save = true
+    return finish(flow, "skip")
+  }
+  if (!smart || !custom_guide) &&
+    rx(text, "^(?:都启用|全部启用|都可以|可以|好呀|按第[一二三四五六七八九两0-9]+个)[吧。！! ]*$") {
+    return finish(flow, "skip")
+  }
+  if str(input, "via") == "recover" {
+    local_user(flow)
+    if flow.list.all(fn(i) { i.removed }) {
+      let brief = str(ending, "brief")
+      let short = if brief.length() > 30 { brief[:30].to_owned() } else { brief }
+      add_task(flow, short, text, "本机规则")
+    }
+    flow.save = true
+    note(flow, "已补回刚才的要求", "")
+    return finish(flow, "skip")
+  }
+  flow.returned_cleared = true
+  if flag(ending, "dismiss") {
+    let gone = dismissed(decode_rows({ "rows": core_rows(flow.list) }), just)
+    let titles = flow.list.filter(fn(i) { gone.contains(i.id) }).map(fn(i) { i.title })
+    for id in gone {
+      apply_op(flow, {
+        "op": "update",
+        "id": Json::string(id),
+        "cancelled": true,
+        "proof": Json::string(text),
+      })
+    }
+    if titles.length() > 0 {
+      flow.save = true
+      note(flow, "已取消「" + titles[0] + "」· 其余照常跟进", "")
+    } else {
+      note(flow, "没认出是哪一项 · 待办都保留", "")
+    }
+    return finish(flow, "skip")
+  }
+  if flag(ending, "stop") {
+    flow.watching = false
+    if flag(ending, "cancelAll") {
+      let targets = flow.list.filter(fn(i) { !i.done && !i.manual && !i.removed })
+      for i in targets {
+        apply_op(flow, { "op": "update", "id": Json::string(i.id), "cancelled": true })
+      }
+      flow.save = true
+    }
+    note(flow, "已暂停 · 不再催办", "")
+    return finish(flow, "skip")
+  }
+  flow.before = open_keys(flow.list)
+  let choice = flag(input, "choice")
+  if (!smart || !custom_guide) && (choice || flag(ending, "local")) {
+    local_user(flow)
+    if smart && !choice && text.length() <= 240 && !text.contains("\n") && new_open(flow).length() > 0 {
+      flow.remember = "用户 " + text
+    }
+  } else if smart && !flag(input, "demo") {
+    return finish(flow, "model")
+  } else {
+    local_user(flow)
+  }
+  settle(flow)
+  finish(flow, "end")
+}
+
+///|
+fn first_assistant_pass(flow : Flow) -> Json {
+  let input = flow.input
+  let t = turn({
+    "user": false,
+    "text": Json::string(flow.text),
+    "feature": false,
+    "now": prop(input, "now"),
+    "memory": Json::string(flow.memory),
+    "items": items_json(flow.list),
+    "smart": prop(input, "smart"),
+    "customGuide": prop(input, "customGuide"),
+    "edited": prop(input, "edited"),
+    "ignore": prop(input, "ignore"),
+    "active": Json::boolean(flow.watching),
+  })
+  take_turn(flow, t)
+  flow.before = open_keys(flow.list)
+  if flow.text == "" {
+    return finish(flow, "empty")
+  }
+  if flag(input, "smart") && !flag(input, "demo") {
+    return finish(flow, "model")
+  }
+  local_assistant(flow, Json::null(), Json::null())
+  settle(flow)
+  finish(flow, "review")
+}
+
+///|
+/// The second pass in smart mode, with the model's answer or after a failure.
+fn model_pass(flow : Flow) -> Json {
+  let input = flow.input
+  let custom_guide = flag(input, "customGuide")
+  flow.before = strings(input, "before")
+  if str(input, "phase") == "failed" {
+    if flow.user {
+      local_user(flow)
+    } else {
+      local_assistant(flow, Json::null(), Json::null())
+    }
+    settle(flow)
+    return finish(flow, if flow.user { "end" } else { "review" })
+  }
+  let answer = @json.parse(strip_fence(str(input, "answer"))) catch { _ => Json::null() }
+  let changes = prop(answer, "changes")
+  if !(changes is Array(_)) {
+    // An answer that cannot be read is handled like a failed call.
+    flow.broken = true
+    if flow.user {
+      local_user(flow)
+    } else {
+      local_assistant(flow, Json::null(), Json::null())
+    }
+    settle(flow)
+    return finish(flow, if flow.user { "end" } else { "review" })
+  }
+  flow.verdict = str(answer, "review")
+  if flow.user {
+    let plan = proposed_edits({
+      "text": Json::string(flow.text),
+      "custom": Json::boolean(custom_guide),
+      "changes": changes,
+      "rows": core_rows(flow.list),
+    })
+    let writer = if str(input, "writer") == "" { "智能模型" } else { str(input, "writer") }
+    let ops = plan_ops({ "plan": prop(plan, "rows"), "rows": core_rows(flow.list), "writer": Json::string(writer) })
+    for op in array_field(ops, "ops") {
+      apply_op(flow, op)
+    }
+    let edits = array_field({ "c": changes }, "c")
+    if edits.is_empty() {
+      flow.intake = "模型未提取待办"
+    } else if edits.any(fn(d) { str(d, "action") == "add" }) && new_open(flow).is_empty() {
+      flow.intake = "重复或原话不匹配 · 未新增"
+    }
+    let quotes = new_open(flow).map(fn(i) { i.original })
+    if !custom_guide && quotes.length() > 0 {
+      for part in strings(inspect_text({ "text": Json::string(flow.text) }), "parts") {
+        if !quotes.any(fn(q) { q.contains(part) || part.contains(q) }) {
+          add_task(flow, str(inspect_text({ "text": Json::string(part) }), "brief"), part, "本机规则")
+        }
+      }
+    }
+    if !custom_guide && flow.intake == "模型未提取待办" {
+      local_user(flow)
+      if new_open(flow).length() > 0 {
+        flow.intake = ""
+      }
+    }
+    flow.remember = "用户 " + flow.text
+  } else {
+    local_assistant(flow, changes, prop(answer, "mistakes"))
+    flow.remember = "助手 " + flow.text
+  }
+  settle(flow)
+  finish(flow, if flow.user { "end" } else { "review" })
+}
+
+///|
+fn desk_message(input : Json) -> Json {
+  let flow = new_flow(input)
+  if str(input, "phase") != "" {
+    model_pass(flow)
+  } else if flow.user {
+    first_user_pass(flow)
+  } else {
+    first_assistant_pass(flow)
+  }
+}
+
+///|
+fn new_flow(input : Json) -> Flow {
+  {
+    input,
+    user: flag(input, "user"),
+    text: str(input, "text"),
+    list: chat_items(input),
+    ops: [],
+    notes: [],
+    aim: Json::null(),
+    watching: flag(input, "watching"),
+    returned_cleared: false,
+    stopped: "",
+    subject: Json::null(),
+    memory: if str(input, "memory") == "" { "{}" } else { str(input, "memory") },
+    save: false,
+    verdict: "",
+    remember: "",
+    intake: "",
+    inspect: Json::null(),
+    before: [],
+    remember_edit: false,
+    recent: if flag(input, "user") && str(input, "phase") == "" {
+      ""
+    } else {
+      str(input, "recentId")
+    },
+    checked: false,
+    broken: false,
+  }
+}
+
+///|
+/// Only the local reading of one message (no short replies, no follow-up decision).
+fn desk_local(input : Json) -> Json {
+  let flow = new_flow(input)
+  if flow.user {
+    local_user(flow)
+  } else {
+    local_assistant(flow, Json::null(), Json::null())
+  }
+  finish(flow, "end")
+}
+
+///|
+/// A model answer applied to the list (no follow-up decision).
+fn desk_changes(input : Json) -> Json {
+  let flow = new_flow(input)
+  let answer = @json.parse(strip_fence(str(input, "answer"))) catch { _ => Json::null() }
+  let changes = prop(answer, "changes")
+  if flow.user {
+    let plan = proposed_edits({
+      "text": Json::string(flow.text),
+      "custom": prop(input, "customGuide"),
+      "changes": changes,
+      "rows": core_rows(flow.list),
+    })
+    let writer = if str(input, "writer") == "" { "智能模型" } else { str(input, "writer") }
+    let ops = plan_ops({ "plan": prop(plan, "rows"), "rows": core_rows(flow.list), "writer": Json::string(writer) })
+    for op in array_field(ops, "ops") {
+      apply_op(flow, op)
+    }
+  } else {
+    local_assistant(flow, changes, prop(answer, "mistakes"))
+  }
+  finish(flow, "end")
+}

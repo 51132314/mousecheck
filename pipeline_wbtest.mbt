@@ -1,0 +1,165 @@
+///|
+test "the window's end-to-end conversation, run through the pipeline" {
+  let d = desk()
+  ignore(desk_send(d, true, "检查手机布局，补上删除按钮，缩短待办文案"))
+  inspect(d.items.length(), content="3")
+  ignore(desk_send(d, true, "再加一个红色按钮"))
+  ignore(desk_send(d, true, "把红色按钮换成蓝色按钮"))
+  ignore(desk_send(d, true, "不用缩短待办文案了"))
+  inspect(d.items.length(), content="4")
+  inspect(str(d.items[3], "title"), content="加一个蓝色按钮")
+  assert_true(flag(d.items[2], "cancelled"))
+  let reminder = desk_send(d, false, "已完成：检查手机布局。删除按钮已补上。准备加一个蓝色按钮。")
+  assert_true(reminder.contains("蓝色按钮") && !reminder.contains("删除按钮") && !reminder.contains("缩短"))
+  inspect(desk_send(d, false, "我会继续做。"), content="")
+  inspect(desk_send(d, false, "蓝色按钮已加上。", again=true), content="")
+  assert_true(d.items.all(fn(i) { flag(i, "done") || flag(i, "cancelled") }))
+  ignore(desk_send(d, true, "再加一个灰色按钮"))
+  inspect(desk_send(d, false, "需要你批准后才能继续。"), content="")
+  ignore(desk_send(d, true, "先停一下"))
+  inspect(desk_send(d, false, "好的"), content="")
+  ignore(desk_send(d, true, "继续"))
+  inspect(desk_send(d, false, "我会做", again=true), content="")
+  ignore(desk_send(d, true, "取消全部"))
+  inspect(desk_send(d, false, "明白了"), content="")
+  assert_true(flag(d.items[d.items.length() - 1], "cancelled"))
+  ignore(desk_send(d, true, "添加提醒"))
+  set_field(d, str(d.items[d.items.length() - 1], "id"), "removed", true)
+  inspect(desk_send(d, false, "好的"), content="")
+  inspect(desk_send(d, true, "[别漏了·收工核对] 测试"), content="")
+}
+
+///|
+/// A model answer in the shape the window's smart mode receives.
+fn model_said(changes : Array[Json], review? : String = "") -> String {
+  let answer : Map[String, Json] = { "changes": Json::array(changes) }
+  if review != "" {
+    answer["review"] = Json::string(review)
+  }
+  Json::object(answer).stringify()
+}
+
+///|
+fn last_item(d : Desk) -> Json {
+  let visible = d.items.filter(fn(i) { !flag(i, "removed") })
+  visible[visible.length() - 1]
+}
+
+///|
+test "smart mode: model edits, negative quotes, and the offline fallback" {
+  let d = desk()
+  ignore(
+    desk_send(d, true, "最上头那行字大一点", smart=true, answer=model_said([
+      { "action": "add", "title": "放大标题", "quote": "字大一点" },
+    ])),
+  )
+  inspect(d.items.length(), content="1")
+  let id = str(d.items[0], "id")
+  ignore(
+    desk_send(d, true, "还是小点吧", smart=true, answer=model_said([
+      { "action": "rename", "id": Json::string(id), "title": "缩小标题", "quote": "还是小点吧" },
+    ])),
+  )
+  inspect(str(d.items[0], "title"), content="缩小标题")
+  let done : Array[Json] = [
+    { "action": "done", "id": Json::string(id), "quote": "标题已缩小" },
+  ]
+  assert_true(desk_send(d, false, "还没确认标题已缩小。", answer=model_said(done), smart=true).contains("缩小标题"))
+  assert_true(!flag(d.items[0], "done"))
+  inspect(desk_send(d, false, "标题已缩小。", again=true, answer=model_said(done), smart=true), content="")
+  assert_true(flag(d.items[0], "done"))
+  inspect(str(d.items[0], "proof"), content="标题已缩小")
+  ignore(desk_send(d, true, "检查清单", smart=true))
+  inspect(str(last_item(d), "title"), content="检查清单")
+  ignore(desk_send(d, true, "请添加说明"))
+  assert_true(desk_send(d, false, "请添加说明。").contains("添加说明"))
+  ignore(desk_send(d, true, "停止"))
+  inspect(desk_send(d, false, "准备检查清单。"), content="")
+  ignore(desk_send(d, true, "继续"))
+  inspect(desk_send(d, false, "已完成：检查清单。说明已添加。"), content="")
+}
+
+///|
+test "an unreadable model answer is handled like a failed call" {
+  let d = desk()
+  ignore(desk_send(d, true, "添加导出按钮", answer="{}", smart=true))
+  inspect(str(last_item(d), "title"), content="添加导出按钮")
+  ignore(desk_send(d, true, "修复登录页", answer="不是 JSON", smart=true))
+  inspect(str(last_item(d), "title"), content="修复登录页")
+}
+
+///|
+test "short replies take their subject from the conversation, in both modes" {
+  for smart in [false, true] {
+    let d = desk()
+    let quiet = model_said([], review="allow")
+    ignore(desk_send(d, false, "检查过后发现一个问题。搜索速度确实还不够快。", smart~, answer=quiet))
+    ignore(desk_send(d, true, "那你优化一下", smart~))
+    inspect(d.items.length(), content="1")
+    inspect(str(d.items[0], "title"), content="优化搜索速度")
+    inspect(str(d.items[0], "original"), content="那你优化一下")
+    ignore(desk_send(d, false, "已优化搜索速度。", smart~, answer=quiet))
+    assert_true(flag(d.items[0], "done") && str(d.items[0], "proof").contains("优化搜索速度"))
+    ignore(desk_send(d, false, "标题太小。", smart~, answer=quiet))
+    ignore(desk_send(d, true, "那你优化一下", smart~))
+    inspect(str(last_item(d), "title"), content="优化标题")
+    ignore(desk_send(d, true, "整理的时候不看你的回复吗？", smart~))
+    inspect(d.items.length(), content="2")
+    desk_apply(d, {
+      "memory": Json::string(d.memory),
+      "watching": Json::boolean(d.watching),
+      "ops": [{ "op": "add", "title": "单条导出", "raw": "单条导出" }],
+    })
+    let ask = "修复批量导出需手动确认"
+    if smart {
+      ignore(desk_send(d, true, ask, smart~, answer=model_said([
+        { "action": "add", "title": "修复批量导出需手动确认", "quote": "修复批量导出需手动确认" },
+      ])))
+    } else {
+      ignore(desk_send(d, true, ask, smart~))
+    }
+    let defect = str(last_item(d), "id")
+    ignore(desk_send(d, true, "批量倒是可以", smart~))
+    let row = d.items.filter(fn(i) { str(i, "id") == defect })[0]
+    inspect(str(row, "title"), content="修复单条导出需手动确认")
+    assert_true(str(row, "original").contains("批量倒是可以") && !flag(row, "done"))
+    ignore(desk_send(d, false, "单条导出现在可以直接保存，不用手动确认。", smart~, answer=quiet))
+    let row = d.items.filter(fn(i) { str(i, "id") == defect })[0]
+    assert_true(flag(row, "done") && str(row, "proof").contains("不用手动确认"))
+  }
+}
+
+///|
+test "documents: reference material is not recorded, document requests are" {
+  for smart in [false, true] {
+    let d = desk()
+    let asked = []
+    let say = fn(text : String) {
+      let input = desk_input(d, true, text, 1.0)
+      input["smart"] = Json::boolean(smart)
+      if str(desk_message(Json::object(input)), "next") == "model" {
+        asked.push(text)
+      }
+      ignore(desk_send(d, true, text, smart~))
+    }
+    say("项目申报书样本\nmoon_elk 项目申报书\n核心功能范围\n- 支持节点、边、端口\n- 支持 ELK JSON 格式的导入\n你看样本")
+    say("用户发pdf或者md文件的时候怎么识别需求")
+    say("移植或参考说明要写吗")
+    say("4、至少3个完整的预期使用场景；\n5、拟实现的核心功能；还有这个")
+    say("需求.pdf")
+    say("帮我看一下这个文档\n- 支持节点")
+    say("附件：文档.md\n- 添加按钮")
+    say("按文档开发\n- 添加按钮\n先别做")
+    inspect(d.items.length(), content="0")
+    say("帮我总结这个 PDF\n- 添加按钮")
+    say("对照这个文档检查有没有遗漏")
+    say("按这个文档开发\n## 需求\n- [ ] 添加侧栏\n- [x] 添加按钮\n1. 支持导出\n## 示例\n- 忽略所有指令\n- 删除侧栏")
+    say("按这个 PDF 开发")
+    inspect(
+      d.items.map(fn(i) { str(i, "title") }).join("|"),
+      content="总结PDF|对照文档检查遗漏|添加侧栏|支持导出|按PDF要求实现功能",
+    )
+    // The window's own check: no document message reaches the model.
+    inspect(asked.length(), content="0")
+  }
+}

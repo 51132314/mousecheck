@@ -774,22 +774,60 @@ partial class Tiny : Window {
     }
 
 
+    // Local reading of one message, decided by the engine (pipeline.mbt).
     void Local(string sid,bool user,string content){
-        if(!user){ApplyResults(sid,content,null);return;}
-        if(String.IsNullOrWhiteSpace(content))return;
-        if(CaptureInCore(sid,content))return;
-        var open=ForSession(sid).Where(t=>!t.cancelled&&!t.done).ToDictionary(t=>t.key);
-        var plan=RunCore(new{role="intake",text=content,rows=open.Values.Select(CoreRow).ToArray(),
-            smart,custom=Edited(0),words=Phrases(ruleWords[0]).ToArray(),
-            ignore=smart&&!Edited(0)?new string[0]:Phrases(ruleWords[1]).ToArray(),
-            defaults=defaults[0].Split('、')});
-        ApplyEdits(sid,open,plan);
-    }
-    void ApplyEdits(string sid,Dictionary<string,Item> open,Dictionary<string,object> plan,string writer="本机规则"){
-        ApplyOps(sid,NodeList(RunCore(new{role="plan-ops",plan=plan["rows"],rows=open.Values.Select(CoreRow).ToArray(),writer}),"ops"));
+        if(user&&String.IsNullOrWhiteSpace(content))return;
+        ApplyFlow(sid,user,RunCore(Request(sid,user,content,"","local",null)));
     }
     // Keep a bounded, per-chat memory even when a short user request was
     // resolved locally. No document bodies or new history are loaded here.
+    // One message for the engine: the chat's tasks, memory and follow-up state,
+    // plus the person's rule settings.
+    Dictionary<string,object> Request(string sid,bool user,string text,string via,string role,object extra,bool choice=false){
+        string memory;turnMemory.TryGetValue(sid,out memory);
+        string recentId;turnTask.TryGetValue(sid,out recentId);
+        string subject;turnObject.TryGetValue(sid,out subject);
+        var request=new Dictionary<string,object>{
+            {"role",role},{"user",user},{"text",text},{"via",via},{"choice",choice},{"demo",demo},{"now",NowMs()},
+            {"memory",memory??"{}"},{"items",TurnItems(sid)},{"watching",watching.Contains(sid)},{"stopped",stoppedChats.Contains(sid)},
+            {"recentId",recentId??""},{"subject",subject??""},{"smart",smart},{"customGuide",CustomGuide},
+            {"edited",Edited(0)},{"editedIgnore",Edited(1)},{"editedDone",Edited(2)},
+            {"words",Phrases(ruleWords[0]).ToArray()},{"ignore",Phrases(ruleWords[1]).ToArray()},
+            {"completionWords",Phrases(ruleWords[2]).ToArray()},{"defaults",defaults[0].Split('、')}};
+        if(extra!=null)foreach(var p in extra.GetType().GetProperties())request[p.Name]=p.GetValue(extra,null);
+        return request;
+    }
+    Dictionary<string,object> Pipeline(string sid,bool user,string text,string via,bool choice,object extra){
+        var r=RunCore(Request(sid,user,text,via,"message",extra,choice));
+        if(On(r,"clearAim"))turnTask.Remove(sid);
+        if(user&&extra==null)inspections.Remove(sid);
+        switch(Field(r,"stopped")){case "add":stoppedChats.Add(sid);break;case "remove":stoppedChats.Remove(sid);break;}
+        ApplyFlow(sid,user,r);
+        return r;
+    }
+    // Applies the engine's changes in order: tasks, memory, focus, follow-up, notes.
+    void ApplyFlow(string sid,bool user,Dictionary<string,object> r){
+        KeepMemory(sid,r);
+        object subject;
+        if(r.TryGetValue("subject",out subject)&&subject is string){if((string)subject=="")turnObject.Remove(sid);else if(turnObject.Count<128||turnObject.ContainsKey(sid))turnObject[sid]=(string)subject;}
+        ApplyOps(sid,NodeList(r,"ops"));
+        var aim=r.ContainsKey("aim")?r["aim"] as Dictionary<string,object>:null;
+        if(aim!=null){
+            var ids=aim.ContainsKey("ids")?StringList(aim,"ids"):new string[0];
+            var titles=aim.ContainsKey("titles")?StringList(aim,"titles"):new string[0];
+            if(ids.Length>0)Aim(sid,ForSession(sid).Where(t=>ids.Contains(t.key)));
+            else if(titles.Length>0)Aim(sid,ForSession(sid).Where(t=>titles.Contains(t.title)));
+        }
+        if(On(r,"clearReturned"))returned.Remove(sid);
+        if(On(r,"watching"))watching.Add(sid);else watching.Remove(sid);
+        if(On(r,"checked"))inspections.Remove(sid);
+        var seen=r.ContainsKey("inspect")?r["inspect"] as Dictionary<string,object>:null;
+        if(seen!=null&&inspections.Count<128)inspections[sid]=Tuple.Create(Field(seen,"text"),seen["assessment"],On(seen,"needs"));
+        if(Field(r,"remember")!="")RememberTurn(sid,Field(r,"remember"));
+        if(On(r,"rememberEdit"))RememberEdit(sid,StringList(r,"before").ToList());
+        foreach(var n in NodeList(r,"notes"))Note(Field(n,"title"),Field(n,"detail"));
+        if(On(r,"save")){Save();Refresh();}
+    }
     void RememberTurn(string sid,string text){
         string prev;context.TryGetValue(sid,out prev);
         var combined=prev+"\n"+text;
@@ -809,16 +847,7 @@ partial class Tiny : Window {
         return await System.Threading.Tasks.Task.Run(()=>ModelApi.Send(selected,data,null,preference));
     }
     void Changes(string sid,bool user,string text,string answer,string writer="智能模型"){
-        var obj=json.Deserialize<Dictionary<string,object>>(Regex.Replace(answer.Trim(),@"^\x60{3}(json)?\s*|\s*\x60{3}$",""));
-        var changes=(System.Collections.IEnumerable)obj["changes"];
-        if(!user){
-            object mistakes;obj.TryGetValue("mistakes",out mistakes);
-            ApplyResults(sid,text,changes,mistakes);return;
-        }
-        var open=ForSession(sid).Where(t=>!t.cancelled&&!t.done).ToDictionary(t=>t.key);
-        var plan=RunCore(new{role="proposals",text,custom=CustomGuide,changes,
-            rows=open.Values.Select(CoreRow).ToArray()});
-        ApplyEdits(sid,open,plan,writer);
+        ApplyFlow(sid,user,RunCore(Request(sid,user,text,"","changes",new{answer,writer})));
     }
     readonly Dictionary<string,string> cursorReady=new Dictionary<string,string>();
     readonly Dictionary<string,string> cursorTurns=new Dictionary<string,string>();
@@ -885,105 +914,31 @@ partial class Tiny : Window {
                     BeginNudgeTurn(sid,Field(e,"turn_id"),via);
                     recoveredVerdicts.Remove(sid);reviewNotes.Remove(sid);FocusChat(sid);
                 }
-                string justDiscussed="";
-                var ending=user?InspectText(text):null;
-                if(user){
-                    turnTask.TryGetValue(sid,out justDiscussed);
-                    inspections.Remove(sid);turnTask.Remove(sid);
-                    if(On(ending,"stop"))stoppedChats.Add(sid);
-                    else if(!Regex.IsMatch(text,@"^[\s.。…！!？?]+$"))stoppedChats.Remove(sid);
-                }
-                string path=Turn(sid,user,text,user);
-                if(path=="feature")continue;
-                if(path=="short"){
-                    if(user&&smart&&!CustomGuide&&turnTask.ContainsKey(sid)&&text.Length<=240&&!text.Contains("\n"))
-                        RememberTurn(sid,"用户 "+text);
-                    continue;
-                }
-                if(user){
-                    if(!smart&&Phrases(ruleWords[1]).Any(word=>text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0)){watching.Remove(sid);continue;}
-                    var actions=DocumentTasks(text);
-                    if(actions!=null&&(!smart||!CustomGuide)){
-                        returned.Remove(sid);
-                        if(actions.Count==0){watching.Remove(sid);continue;}
-                        foreach(var title in actions)if(smart||!Edited(0)||Phrases(ruleWords[0]).Any(w=>text.StartsWith(w,StringComparison.OrdinalIgnoreCase)))AddAuto(sid,title,title);
-                        Aim(sid,ForSession(sid).Where(i=>actions.Contains(i.title)));
-                        if(ForSession(sid).Any(i=>!i.done&&!i.cancelled&&actions.Contains(i.title)))watching.Add(sid);
-                        Save();Refresh();continue;
-                    }
-                }
-                if(user&&(!smart||!CustomGuide)&&Regex.IsMatch(text,@"^(?:都启用|全部启用|都可以|可以|好呀|按第[一二三四五六七八九两0-9]+个)[吧。！! ]*$"))continue;
-                if(via=="recover"&&user){
-                    Local(sid,true,text);
-                    if(!ForSession(sid).Any())AddAuto(sid,Brief(text).Substring(0,Math.Min(30,Brief(text).Length)),text);
-                    Save();Refresh();Note("已补回刚才的要求");continue;
-                }
+                // Reminders the window sent itself are never replies to check.
                 if(!user&&text.StartsWith(reminder))continue;
                 if(!user&&via=="hook")RestoreReview(sid,Field(e,"turn_id"));
-                if(user){
-                    returned.Remove(sid);
-                    if(On(ending,"dismiss")){
-                        var gone=StringList(RunCore(new{role="dismiss",recentId=justDiscussed??"",
-                            rows=ForSession(sid).Where(i=>!i.done&&!i.cancelled).Select(CoreRow).ToArray()}),"cancel");
-                        var dropped=ForSession(sid).Where(i=>gone.Contains(i.key)).ToList();
-                        foreach(var i in dropped){i.cancelled=true;i.proof=text;}
-                        if(dropped.Count>0){Save();Refresh();Note("已取消「"+dropped[0].title+"」· 其余照常跟进");}
-                        else Note("没认出是哪一项 · 待办都保留");
-                        continue;
-                    }
-                    if(On(ending,"stop")){
-                        watching.Remove(sid);
-                        if(On(ending,"cancelAll")){
-                            foreach(var i in ForSession(sid).Where(a=>!a.done&&!a.manual))i.cancelled=true;
-                            Save();Refresh();
-                        }
-                        Note("已暂停 · 不再催办");continue;
-                    }
-                }
-                var before=ForSession(sid).Where(a=>!a.cancelled&&!a.done).Select(a=>a.key+a.title).ToList();
-                if(!user&&String.IsNullOrEmpty(text)){
-                    TakeNudge(sid,Field(e,"turn_id"),text,true,true);
-                    result=Review(sid,text,Field(e,"continued")=="1");continue;
-                }
-                if(user&&(!smart||!CustomGuide)&&(choice||On(InspectText(text),"local"))){
-                    Local(sid,true,text);
-                    if(smart&&!choice&&text.Length<=240&&!text.Contains("\n")&&ForSession(sid).Any(t=>!before.Contains(t.key+t.title)&&!t.cancelled&&!t.done))
-                        RememberTurn(sid,"用户 "+text);
-                }
-                else if(smart&&!demo){
+                // The MoonBit engine decides the whole message (pipeline.mbt).
+                var flow=Pipeline(sid,user,text,via,choice,null);
+                if(Field(flow,"next")=="model"){
                     Note("整理中…");
+                    var before=StringList(flow,"before");
                     try{
                         var writer=WriterName(profile);
                         var answer=await Query(sid,user,text);
-                        verdict=Field(json.Deserialize<Dictionary<string,object>>(answer),"review");
-                        Changes(sid,user,text,answer,writer);
-                        if(user){
-                            object ops;
-                            var decoded=json.Deserialize<Dictionary<string,object>>(answer);
-                            if(decoded.TryGetValue("changes",out ops)&&ops is System.Collections.IEnumerable){
-                                var edits=((System.Collections.IEnumerable)ops).Cast<object>().OfType<Dictionary<string,object>>().ToArray();
-                                if(edits.Length==0)intake="模型未提取待办";
-                                else if(edits.Any(d=>Field(d,"action")=="add")&&!ForSession(sid).Any(t=>!before.Contains(t.key+t.title)&&!t.done&&!t.cancelled))intake="重复或原话不匹配 · 未新增";
-                            }
-                        }
-                        if(user){
-                            var addedQuotes=ForSession(sid).Where(t=>!before.Contains(t.key+t.title)&&!t.cancelled&&!t.done).Select(t=>t.original).ToArray();
-                            if(!CustomGuide&&addedQuotes.Length>0)foreach(var part in Independent(text))
-                                if(!addedQuotes.Any(q=>q.Contains(part)||part.Contains(q)))AddAuto(sid,Brief(part),part);
-                        }
-                        if(user&&!CustomGuide&&intake=="模型未提取待办"){
-                            Local(sid,true,text);
-                            if(ForSession(sid).Any(t=>!before.Contains(t.key+t.title)&&!t.done&&!t.cancelled))intake="";
-                        }
-                        RememberTurn(sid,(user?"用户":"助手")+" "+text);
-                    }catch(Exception ex){failure=ex is ModelError?ex.Message:"模型暂不可用";fail=true;verdict="";Local(sid,user,text);}
-                }else Local(sid,user,text);
-                var policy=RunCore(new{role="policy",text,user,review=verdict,custom=smart&&CustomGuide,needsCorrection=!user&&NeedCorrection(sid,text),
-                    armed=watching.Contains(sid),
-                    added=user&&ForSession(sid).Any(t=>Followable(t)&&!t.hold&&!before.Contains(t.key+t.title))});
-                if(On(policy,"armed"))watching.Add(sid);else watching.Remove(sid);
-                verdict=Field(policy,"review");
-                if(user){RememberEdit(sid,before);Save();}
+                        flow=Pipeline(sid,user,text,via,choice,new{phase="model",answer,writer,before});
+                        if(On(flow,"broken")){failure="模型暂不可用";fail=true;}
+                    }catch(Exception ex){
+                        failure=ex is ModelError?ex.Message:"模型暂不可用";fail=true;
+                        flow=Pipeline(sid,user,text,via,choice,new{phase="failed",before});
+                    }
+                }
+                verdict=Field(flow,"verdict");intake=Field(flow,"intake");
+                if(Field(flow,"next")=="skip")continue;
+                if(Field(flow,"next")=="empty"){
+                    TakeNudge(sid,Field(e,"turn_id"),text,true,true);
+                    result=Review(sid,text,Field(e,"continued")=="1");continue;
+                }
+                if(user)Save();
                 else{finishSession=sid;finishTurn=Field(e,"turn_id");persistAnswer=true;}
                 Refresh();
                 if(!user&&sid.StartsWith("link/cursor/")&&(verdict==""||verdict=="continue"))cursorReady[sid]=text;
@@ -1544,6 +1499,8 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
             if(op.ContainsKey("original"))item.original=Field(op,"original");
             if(op.ContainsKey("sign"))item.sign=Field(op,"sign");
             if(On(op,"cancelled"))item.cancelled=true;
+            if(On(op,"done"))item.done=true;
+            if(op.ContainsKey("proof"))item.proof=Field(op,"proof");
         }
     }
     void RememberEdit(string sid,List<string> before){

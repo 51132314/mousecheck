@@ -23,7 +23,7 @@ function deliver(raw) {
   const tmp=path.join(lock,'next.json')
   try{
     const before=fs.existsSync(file)?fs.readFileSync(file,'utf8'):'{}'
-    const result=JSON.parse(core.hook(raw,before))
+    const result=JSON.parse(core.hook(raw,before,Date.now()))
     if(!result.state)return {}
     fs.writeFileSync(tmp,JSON.stringify(result.state),{flag:'wx',mode:0o600})
     fs.renameSync(tmp,file)

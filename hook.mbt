@@ -2,7 +2,7 @@
 /// Decode one real host event. The I/O adapter owns the file lock only.
 /// No replay, model, UI or client-generated decision is required.
 #export_name("hook")
-pub fn hook(raw : String, previous : String) -> String {
+pub fn hook(raw : String, previous : String, now : Double) -> String {
   let event = @json.parse(raw) catch { _ => return "{}" }
   let sid = str(event, "session_id")
   if sid == "" || sid.length() > 180 || str(event, "agent_id") != "" {
@@ -36,49 +36,27 @@ pub fn hook(raw : String, previous : String) -> String {
     text.has_prefix("# AGENTS") {
     return "{}"
   }
-  let ask : Json = {
-    "rows": prop(state, "rows"),
-    "role": Json::string(if user { "user" } else { "assistant" }),
-    "text": Json::string(text),
-    "armed": prop(state, "armed"),
-    "stopped": prop(state, "stopped"),
-    "subject": prop(state, "subject"),
-    "recentId": prop(state, "recentId"),
-    "offer": prop(state, "offer"),
-    "topic": prop(state, "topic"),
-    "filler": prop(state, "filler"),
-    "sent": prop(state, "sent"),
-    "paused": prop(state, "paused"),
-    "continued": prop(event, "stop_hook_active"),
-  }
-  let next = advance(ask)
-  let result : Json = if str(next, "decision") == "block" && !user {
-    { "decision": "block", "reason": prop(next, "reason") }
+  // The same handling as the Windows window (desk.mbt, pipeline.mbt).
+  let d = desk_from_state(state)
+  let reason = desk_send(d, user, text, again=flag(event, "stop_hook_active"), now~)
+  let result : Json = if reason != "" && !user {
+    { "decision": "block", "reason": Json::string(reason) }
   } else {
     Json::empty_object()
   }
-  let snapshot : Json = {
-    "session": Json::string(sid),
-    "turn": if user {
+  let snapshot = desk_to_state(
+    d,
+    sid,
+    if user {
       Json::string(turn)
     } else {
       prop(state, "turn")
     },
-    "rows": prop(next, "rows"),
-    "paused": prop(state, "paused"),
-    "armed": prop(next, "armed"),
-    "stopped": prop(next, "stopped"),
-    "subject": prop(next, "subject"),
-    "recentId": prop(next, "recentId"),
-    "sent": prop(next, "sent"),
-    "offer": prop(next, "offer"),
-    "topic": prop(next, "topic"),
-    "filler": prop(next, "filler"),
-  }
+  )
   let output : Json = {
     "state": snapshot,
     "response": result,
-    "engine": prop(next, "engine"),
+    "engine": "mousecheck/moonbit",
   }
   output.stringify()
 }

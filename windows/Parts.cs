@@ -7,7 +7,6 @@ partial class Tiny {
     static Dictionary<string,object> InspectText(string text){
         return RunCore(new{role="inspect",text});
     }
-    static string Brief(string text){return Field(InspectText(text),"brief");}
     static string MissingRequest(string text){return Field(InspectText(text),"miss");}
     static string FeatureTitle(string text){return Field(InspectText(text),"feature");}
     static List<string> DocumentTasks(string text){

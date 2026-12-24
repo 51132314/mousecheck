@@ -4,7 +4,7 @@ package "51132314/mousecheck"
 // Values
 pub fn audit(String) -> String
 
-pub fn hook(String, String) -> String
+pub fn hook(String, String, Double) -> String
 
 pub fn live(String) -> String
 
