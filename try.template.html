@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>别漏了 · 在浏览器里试试</title>
+<link rel="icon" href="mouse.png">
 <meta name="claude:search" content="一个可以直接在浏览器里试用的 AI 编程待办监工演示：输入你的要求和 AI 的回复，右侧的小鼠清单会记录待办、在 AI 没做完就收工时拦下它，并在完成后打勾。浅色与深色界面，左边对话、右边清单，类似桌面悬浮待办小窗。">
 <style>
 :root{color-scheme:light dark;
@@ -17,6 +18,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang SC",
 header,main,footer{max-width:1120px;margin:0 auto;padding:0 18px}
 header{padding-top:34px;display:flex;gap:14px;align-items:center}
 h1{font-size:clamp(28px,5vw,42px);line-height:1.08;margin:0;font-weight:700}
+.logo{flex:none;background:#FFFFFF;border:1px solid var(--line);border-radius:14px;padding:4px}
 .lead{max-width:760px;margin:12px auto 26px;padding:0 18px;color:var(--muted)}
 main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;align-items:start}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
@@ -53,7 +55,7 @@ footer a{color:var(--sage)}
 </head>
 <body>
 <header>
-  <svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true"><circle cx="11" cy="13" r="8" fill="#B9C79C"/><circle cx="35" cy="13" r="8" fill="#B9C79C"/><circle cx="23" cy="26" r="15" fill="#829664"/><circle cx="17.5" cy="24" r="2" fill="#20271B"/><circle cx="28.5" cy="24" r="2" fill="#20271B"/><circle cx="23" cy="30" r="2.2" fill="#F2B8B0"/></svg>
+  <img class="logo" src="mouse.png" width="52" height="52" alt="">
   <h1>别漏了 · 在浏览器里试试</h1>
 </header>
 <p class="lead">把要求交给 AI，看小鼠怎么记、怎么拦、怎么打勾。这里运行的是与 Windows 小窗同一份 MoonBit 引擎（命令行接入那条路线），全部在你的浏览器里计算，不联网，刷新就清空。</p>

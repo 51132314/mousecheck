@@ -2,7 +2,8 @@
 // stand-in for the page, and checks what the visitor would see.
 const fs = require("node:fs"), assert = require("node:assert/strict"), vm = require("node:vm")
 const html = fs.readFileSync("docs/index.html", "utf8")
-assert.ok(!/<script[^>]+src=|<link[^>]+href=|fetch\(|XMLHttpRequest|localStorage/.test(html), "self-contained, no storage")
+assert.ok(!/<script[^>]+src=|<(?:link|img)[^>]+(?:href|src)="https?:|fetch\(|XMLHttpRequest|localStorage/.test(html), "self-contained, no storage")
+assert.ok(fs.existsSync("docs/mouse.png"), "mouse icon next to the page")
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1])
 assert.equal(scripts.length, 2)
 class Node { constructor(id) { this.id = id; this.children = []; this.textContent = ''; this.className = ''; this.value = ''; this.disabled = false; this.handlers = {} }
