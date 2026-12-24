@@ -532,6 +532,7 @@ partial class Tiny : Window {
             }
             if(google&&!GoogleEvent(obj))return 0;
             string type=Field(obj,"hook_event_name"),sid=Field(obj,"session_id");
+            if(bridge=="claudecode")ReadClaudeRecord(obj,type);
             if(!test&&!isolated&&!trial&&!google&&bridge==""){
                 Guid identifier;
                 if(!Guid.TryParseExact(sid,"D",out identifier)||!String.IsNullOrEmpty(Field(obj,"agent_id")))return 0;
@@ -1066,6 +1067,27 @@ partial class Tiny : Window {
     }
     static string PickField(Dictionary<string,object> data,params string[] keys){
         foreach(string key in keys){string x=Field(data,key);if(x!="")return x;}return "";
+    }
+    // Claude Code notifications carry only the last text block and no title.
+    // Read its own conversation record (only inside ~/.claude/projects) and let
+    // the engine take the title and the whole reply from it.
+    static void ReadClaudeRecord(Dictionary<string,object> obj,string type){
+        try{
+            string record=Field(obj,"transcript_path");
+            if(record=="")return;
+            string full=Path.GetFullPath(record);
+            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".claude","projects")+Path.DirectorySeparatorChar;
+            if(!full.StartsWith(root,StringComparison.OrdinalIgnoreCase)||!full.EndsWith(".jsonl",StringComparison.OrdinalIgnoreCase)||!File.Exists(full))return;
+            string text;bool partial;
+            using(var f=new FileStream(full,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                long start=Math.Max(0,f.Length-1048576);f.Position=start;partial=start>0;
+                using(var reader=new StreamReader(f,System.Text.Encoding.UTF8))text=reader.ReadToEnd();
+            }
+            var info=RunCore(new{role="claude-record",text,partial});
+            if(Field(info,"title")!=""&&Field(obj,"session_title")=="")obj["session_title"]=Field(info,"title");
+            string whole=Field(info,"reply"),last=Field(obj,"last_assistant_message").Trim();
+            if(type=="Stop"&&whole!=""&&whole.Contains(last))obj["last_assistant_message"]=whole;
+        }catch(Exception){}
     }
     static string BridgeAnswer(string app,string reason){
         object answer;var r=RunCore(new{role="bridge-answer",app,reason});

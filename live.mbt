@@ -482,6 +482,7 @@ fn advance(input : Json) -> Json {
   match str(input, "role") {
     "capture" => return capture(input)
     "plan-ops" => return plan_ops(input)
+    "claude-record" => return claude_record(input)
     "watch-keep" => return kept_watch(input)
     "turn" => return turn(input)
     "remember" => return remember_edit(input)
