@@ -115,12 +115,15 @@ partial class Tiny : Window {
     void GroupHeading(Dictionary<string,object> node){
         var sid=Field(node,"sid");
         shownGroups.Add(sid);
-        string name=Field(node,"stateLabel")+SourceName(sid);
+        // Shown with the short tool name; the button's accessible name keeps the full one.
+        var label=ChatLabel(sid);
+        string name=Field(node,"stateLabel")+(sid==""?"手动添加":Field(label,"heading"));
+        string shown=Field(node,"stateLabel")+(sid==""?"手动添加":Field(label,"brief"));
         bool recent=On(node,"current"),closed=On(node,"folded");
         var left=Field(node,"count");
         bool canNudge=On(node,"canNudge");
         var g=G(-1,22,38,canNudge?25:0,30);menus[sid]=MenuFor(sid,(Dictionary<string,object>)node["menu"]);g.ContextMenu=menus[sid];g.Background=Brushes.Transparent;g.Height=29;
-        var text=T(Field(node,"prefix")+name,12,recent?sage:muted);
+        var text=T(Field(node,"prefix")+shown,12,recent?sage:muted);
         text.FontWeight=FontWeights.SemiBold;text.TextTrimming=TextTrimming.CharacterEllipsis;
         text.Margin=new Thickness(6,0,1,0);
         var title=Btn(text,(closed?"展开 · ":"折叠 · ")+name,()=>{

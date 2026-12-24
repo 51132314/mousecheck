@@ -306,6 +306,17 @@ let source_choices : Array[String] = [
 ]
 
 ///|
+/// Short tool names for group headings, so a narrow window keeps the title.
+fn short_source(name : String) -> String {
+  match name {
+    "Claude Code" => "Claude"
+    "VS Code Copilot" => "Copilot"
+    "Gemini CLI" => "Gemini"
+    other => other
+  }
+}
+
+///|
 /// The source and title shown for a conversation. What the person set by
 /// right-clicking comes first; otherwise the automatic rules decide.
 fn chat_label(input : Json) -> Json {
@@ -336,22 +347,28 @@ fn chat_label(input : Json) -> Json {
     Number(n, ..) => n.to_int()
     _ => 1
   }
-  let (heading, title) = if sid == "" {
-    ("手动添加", "手动添加")
-  } else if custom != "" {
-    (source + " · " + custom, custom)
-  } else if index != "" {
-    (source + " · " + index + shared_suffix, index + shared_suffix)
-  } else if caption != "" {
-    (source + " · " + caption, caption)
-  } else {
-    let heading = source + " " + order.to_string() + "  ·  " + short_name
-    (heading, if short_name == "新对话" { heading } else { short_name })
+  let compose = fn(src : String) -> (String, String) {
+    if sid == "" {
+      ("手动添加", "手动添加")
+    } else if custom != "" {
+      (src + " · " + custom, custom)
+    } else if index != "" {
+      (src + " · " + index + shared_suffix, index + shared_suffix)
+    } else if caption != "" {
+      (src + " · " + caption, caption)
+    } else {
+      let heading = src + " " + order.to_string() + "  ·  " + short_name
+      (heading, if short_name == "新对话" { heading } else { short_name })
+    }
   }
+  let (heading, title) = compose(source)
+  // Group headings use the short tool name; details and dialogs keep the full one.
+  let (brief, _) = compose(short_source(source))
   {
     "engine": "mousecheck/moonbit",
     "source": Json::string(source),
     "heading": Json::string(heading),
+    "brief": Json::string(brief),
     "title": Json::string(title),
     "alias": Json::string(short_name),
     "choices": Json::array(source_choices.map(Json::string)),
