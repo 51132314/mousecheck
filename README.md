@@ -79,12 +79,31 @@ node hook-test.cjs
 | 短句和完成依据 | [intent.mbt](intent.mbt) 区分状态反馈、催促与多项异常。[receipts.mbt](receipts.mbt) 和 [result_match.mbt](result_match.mbt) 处理故障标题中的否定词、动作与对象的不同语序 |
 | 中文需求 | [intake.mbt](intake.mbt)、[requests.mbt](requests.mbt)、[lists.mbt](lists.mbt) 处理普通模式的关键词、编号条目、改口和取消。[document.mbt](document.mbt) 区分参考资料与文档外的指令，只处理宿主提供的文字，不打开附件 |
 | 模型建议 | [advisor.mbt](advisor.mbt) 核对本轮原话、操作和待办编号，过滤无效修改，决定何时跟进。[verification.mbt](verification.mbt) 核对连续原文，区分查明原因与完成修复。[evidence.mbt](evidence.mbt) 核对自定义完成词、窗口操作和多项结果 |
+| 智能模式请求 | [model.mbt](model.mbt) 生成发给模型的提示词和对话资料，先遮掉密钥和口令，再按服务商生成请求，并检查模型回复是否符合约定格式 |
+| 短句和指代 | [turns.mbt](turns.mbt) 记住同一对话刚提到的建议、话题、对象、选项和可纠正的条目，10 分钟内有效，只用一次。把「做啊」「修吧」「第二个」「那两件都做」这类短回复落到具体待办，并决定重开后哪些对话继续跟进 |
+| 接入各工具 | [bridge.mbt](bridge.mbt) 生成 Codex、Antigravity、Cursor、Gemini CLI、VS Code Copilot、Windsurf、OpenCode、Claude Code 和通用接入的配置，把各家通知转成统一格式，并按工具给出补做回应 |
+| 当前对话和来源 | [selection.mbt](selection.mbt) 根据前台窗口、终端标题、编辑器标签和 Codex 侧栏判断正在看的对话。决定显示的来源和标题：用户右键改过的优先，认不出来源时显示「未知」 |
+| Codex 补记 | [codex_log.mbt](codex_log.mbt) 把 Codex 会话记录中的一行转成补记的提问或最终答复 |
 | 小窗清单 | [panel.mbt](panel.mbt) 根据任务和窗口状态生成界面内容与顺序，包括当前高亮、置顶、分组折叠、完成依据、进度、铃铛和对话菜单。处理粘贴清单、手动编辑、勾选、跟进开关、删除及撤销 |
 | 快速上手 | [details.mbt](details.mbt) 决定引导步骤、入口排列和前进后退操作 |
 | 对话管理 | [manager.mbt](manager.mbt) 按来源分组，按标题查找，决定管理列表的顺序、显示文字和可用操作 |
 | 本地读写 | [hook.cjs](hook.cjs) 从标准输入接收单条事件，按会话加锁并保存清单，将 MoonBit 返回的结果写到标准输出 |
 
-MoonBit 负责实时跟进和小窗的清单逻辑。Windows 悬浮窗在[构建时](windows/build.ps1)嵌入同一份 MoonBit 编译产物。[窗口程序](windows/TinyTodo.cs)与 [管理窗口](windows/Groups.cs) 使用 C# 和 WPF 绘制原生控件，处理系统托盘、窗口识别、工具适配、补记、本机存储和可选模型调用。客户端还负责转发各工具的通知、保留短期上下文和处理部分开关操作。[窗口与引擎的连接](windows/MoonEngine.cs)把自动新增、完成证据和收工判断交给 MoonBit。引擎不可用时不发补做请求。手动编辑由用户决定。
+判断全部由 MoonBit 完成，C# 只做 Windows 上必须由原生代码完成的事。
+
+~~~mermaid
+flowchart LR
+  T["编程工具<br/>Codex · Claude Code · Cursor 等"] -- 通知 --> R["C# 接收与转发"]
+  R -- 事件 --> M["MoonBit 引擎<br/>记录 · 核对 · 催办 · 识别"]
+  M -- 决定 --> W["C# 执行<br/>绘制小窗 · 保存清单 · 读取窗口 · 调用模型接口"]
+  W -- 补做请求 --> T
+~~~
+
+| MoonBit 决定 | C# 执行 |
+| --- | --- |
+| 记什么、改什么、取消什么；完成依据是否成立；要不要催、怎么催；短句和选项指代；当前看的是哪个对话；来源和标题；发给模型的内容和回复检查；各工具的配置与通知格式 | WPF 绘制小窗、管理窗口和托盘；读写清单与设置文件；读取前台窗口和界面元素；启动 Node 运行引擎；发出 HTTP 请求并加密保存密钥；把消息交给编程工具 |
+
+Windows 悬浮窗在[构建时](windows/build.ps1)嵌入同一份 MoonBit 编译产物，经[窗口与引擎的连接](windows/MoonEngine.cs)把每个决定交给 MoonBit。引擎不可用时不发补做请求。手动编辑由用户决定。
 
 自动勾选依据是助手在当前对话给出的完成说明。它无法独立验证外部工作是否真实完成。没收到最终回复、只说准备做或仍需确认时，任务可能保留。普通模式的自定义完成词需要搭配完整标题。
 
@@ -117,6 +136,8 @@ MoonBit 负责实时跟进和小窗的清单逻辑。Windows 悬浮窗在[构建
 powershell -NoProfile -File windows\build.ps1
 node windows/smoke.cjs windows/TinyTodo.exe
 ~~~
+
+生成发行包时运行 `powershell -NoProfile -File windows\pack.ps1`。它先完成上面的构建，再生成网页演示，把程序、说明、工具脚本和 MoonBit 标准库的许可与声明放进 `_build\release\mousecheck.zip`。
 
 ### 接入范围
 
@@ -184,4 +205,21 @@ node check.cjs demo.txt --strict
 
 本项目源于作者的 Windows 悬浮待办实验。中文词表和规则有限，复合句、上下文指代、否定和未覆盖的领域词可能漏判或误判。只能核对回复中的说明，无法检查实际文件是否修改。请用脱敏样例报告问题。
 
-采用 MIT 许可。使用 Codex 辅助编写代码、文档和测试。依赖 MoonBit 标准库，未复制第三方项目代码。
+## 许可、依赖与 AI 辅助
+
+采用 MIT 许可。
+
+| 第三方与参考 | 用途 | 许可 |
+| --- | --- | --- |
+| [MoonBit 标准库 moonbitlang/core](https://github.com/moonbitlang/core) | 引擎依赖其 json 包，发行包附带其 LICENSE 和 NOTICE | Apache-2.0 |
+| [Node.js](https://nodejs.org/) | 运行 MoonBit 编译出的引擎，由用户自行安装，不随包分发 | MIT |
+| .NET Framework 4.8 与 WPF | Windows 自带的运行库，不随包分发 | Windows 系统组件 |
+| [Codex 官方命令说明](https://learn.chatgpt.com/docs/cli/reference#codex-queue) | 按文档中的排队命令实现 Codex 催办 | 文档参考，未复制代码 |
+
+未移植或复制其他项目的代码。部分收工核对规则参考了作者此前自用的 Codex 收工审核脚本的思路，该脚本由作者自行编写，未公开，也不在本仓库中。
+
+AI 辅助：
+
+- 0.8.4 及以前主要使用 Codex 辅助编写代码、文档和测试。
+- 之后使用 Claude（Claude Code）辅助：把智能模式请求、工具配置与通知转换、窗口识别、Codex 补记、短句指代和清单增删改等判断从 C# 移到 MoonBit；加入作者旧审核脚本的收工规则、认不出来源时显示「未知」、右键修改来源和标题、听懂「第二个」「那两件」，以及重开后继续跟进。这些提交带有 Co-Authored-By 标注。
+- 目标和做法由作者决定。每项具体改动先写明做法，经作者同意后再实施。每一轮先在 Linux 上运行 MoonBit 测试，再由作者在 Windows 上运行小窗自检和模拟测试，验收通过后才上传。开发期间，小窗通过 Claude Code 接入实际盯着助手干活，实际跟进效果在这个过程中观察。
