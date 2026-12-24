@@ -128,7 +128,7 @@ fn outcome_matches(title : String, line : String) -> Bool {
     op in [
       "添加", "修改", "自动识别", "写入", "提交", "保存", "导出",
       "导入", "删除", "恢复", "启用", "安装", "修复", "更新", "发布",
-      "上传", "下载", "隐藏", "显示", "关闭", "打开",
+      "上传", "下载", "隐藏", "显示", "关闭", "打开", "优化", "改进",
     ] {
     if !task.has_prefix(op) && !task.has_suffix(op) {
       continue

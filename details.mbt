@@ -38,6 +38,24 @@ fn first_steps(step : String) -> Json {
   {
     "engine": "mousecheck/moonbit",
     "step": Json::string(page),
+    "skip": Json::boolean(step != "3"),
+    "backLabel": Json::string(
+      if step == "1" {
+        "已接入，下一步"
+      } else {
+        "上一步"
+      },
+    ),
+    "backStep": Json::string(if step == "2" { "1" } else { "2" }),
+    "nextStep": Json::string(
+      match step {
+        "2" => "3"
+        "3" => "0"
+        _ => "2"
+      },
+    ),
+    "primaryLeft": Json::boolean(step == "1"),
+    "openTools": Json::boolean(step == "1"),
     "title": Json::string(title),
     "body": Json::string(body),
     "button": Json::string(button),
@@ -80,6 +98,13 @@ fn picked_request(answer : String, question : String) -> String {
       return ""
     }
     return "添加" + m[1] + "（" + detail + "）"
+  }
+  // A decision about reviewing the existing checklist is not a new deliverable.
+  if rx(
+      question, "本对话的旧待办|整理(?:本对话|旧清单)|整理.{0,10}待办|旧待办怎么处理",
+    ) &&
+    rx(a, "^(?:整理|只补回|保持|保留|不动|跳过|不用|仅整理)") {
+    return ""
   }
   if instruction(a) ||
     rx(

@@ -79,8 +79,11 @@ fn follow_policy(input : Json) -> Json {
   } else if armed &&
     !flag(input, "custom") &&
     review == "allow" &&
-    rx(
-      text, "^(?:[，。！! ]|对不起|抱歉|我错了|我的疏忽|我知道了|我这就做|马上做|我现在继续|还在处理|我会继续)+$",
+    (
+      flag(input, "needsCorrection") ||
+      rx(
+        text, "^(?:[，。！! ]|对不起|抱歉|我错了|我的疏忽|我知道了|我这就做|马上做|我现在继续|还在处理|我会继续)+$",
+      )
     ) {
     review = "continue"
   }

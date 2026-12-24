@@ -81,11 +81,12 @@ fn encode_row(row : Row) -> Json {
 fn hold_reason(text : String) -> Bool {
   has(text, [
     "需要你", "等你", "请你先", "请先确认", "请确认", "请授权",
-    "请批准", "请提供", "待确认", "待授权", "等授权", "等待批准",
-    "等待确认", "需要批准", "需要授权", "需要确认", "缺少权限",
-    "没有权限", "未获授权", "需要登录", "已暂停", "已停止", "暂停执行",
-    "无法继续", "已被拒绝", "无权", "是否允许", "请问", "请决定",
-    "请同意", "请登录", "需要许可", "请拍板",
+    "请批准", "等你批准", "需要许可", "等你拍板", "待批准", "未获批准",
+    "请提供", "待确认", "待授权", "等授权", "等待批准", "等待确认",
+    "需要批准", "需要授权", "需要确认", "缺少权限", "没有权限",
+    "未获授权", "需要登录", "已暂停", "已停止", "暂停执行", "无法继续",
+    "已被拒绝", "无权", "是否允许", "请问", "请决定", "请同意",
+    "请登录", "请拍板",
   ]) ||
   (text.contains("可以") && has(text, ["吗？", "吗?"]))
 }
@@ -269,6 +270,9 @@ fn accept_hint(
   }
   for r in rows {
     if r.id == id && r.task.state == "待办" && !r.held && !r.manual {
+      if !custom && conflicts_with_scope(r.task.title, quote) {
+        continue
+      }
       if !custom &&
         opposite_direction(
           placement_direction(r.task.title),
@@ -417,11 +421,31 @@ fn reminder_for(left : Array[String]) -> String {
 fn advance(input : Json) -> Json {
   match str(input, "role") {
     "guide" => return first_steps(str(input, "step"))
+    "group" =>
+      return group_options(
+        str(input, "sid"),
+        flag(input, "paused"),
+        flag(input, "hidden"),
+        flag(input, "populated"),
+        str(input, "action"),
+      )
+    "progress" => return progress_view(input)
     "nudge" => return requested_nudge(input)
     "reply" =>
       return {
         "engine": "mousecheck/moonbit",
         "text": Json::string(reply_text(str(input, "text"))),
+      }
+    "commitments" =>
+      return {
+        "engine": "mousecheck/moonbit",
+        "plans": Json::array(
+          commitments(
+            str(input, "text"),
+            decode_rows(input),
+            str(input, "subject"),
+          ),
+        ),
       }
     "policy" => return follow_policy(input)
     "proposals" => return proposed_edits(input)
@@ -445,12 +469,18 @@ fn advance(input : Json) -> Json {
   }
   let rows = decode_rows(input)
   let role = str(input, "role")
+  let previous_titles = if role == "user" {
+    rows.map(fn(r) { r.id + "\n" + r.task.title })
+  } else {
+    []
+  }
   let text = str(input, "text").trim().to_owned()
   let turn = if role == "user" || role == "assistant" {
     classify({
       "text": Json::string(text),
       "assistant": Json::boolean(role == "assistant"),
       "offer": prop(input, "offer"),
+      "topic": prop(input, "topic"),
       "filler": prop(input, "filler"),
     })
   } else {
@@ -490,7 +520,7 @@ fn advance(input : Json) -> Json {
   let mut reason = ""
   let paused = flag(input, "paused")
   if !paused && role == "user" {
-    if kind == "status" || kind == "filler" {
+    if kind == "status" || kind == "filler" || kind == "question" {
       armed = false
     } else if kind == "resume" || kind == "defects" || kind == "structured" {
       let titles = structured.unwrap_or(strings(turn, "titles"))
@@ -541,8 +571,73 @@ fn advance(input : Json) -> Json {
       }
     }
   }
+  let additions = if role == "user" {
+    rows.filter(fn(r) {
+      r.task.state == "待办" &&
+      !previous_titles.contains(r.id + "\n" + r.task.title)
+    })
+  } else {
+    []
+  }
+  let stopped = if role == "user" {
+    stop_request(text) || (flag(input, "stopped") && !armed)
+  } else {
+    flag(input, "stopped")
+  }
+  let plans = if !stopped &&
+    !paused &&
+    !flag(input, "customReview") &&
+    (role == "assistant" || role == "review") {
+    commitments(text, rows, str(input, "subject"))
+  } else {
+    []
+  }
+  let pledged : Array[String] = []
+  for p in plans {
+    let mut key = str(p, "id")
+    if key == "" && role == "assistant" && !flag(input, "desktop") {
+      key = "p" + (rows.length() + 1).to_string()
+      while rows.any(fn(r) { r.id == key }) {
+        key = key + "x"
+      }
+      rows.push({
+        id: key,
+        task: { title: str(p, "title"), state: "待办", proof: "", },
+        held: false,
+        manual: false,
+        follow: true,
+      })
+      changed = true
+    }
+    if key != "" {
+      pledged.push(key)
+    }
+  }
+  let fault = if paused ||
+    (role != "assistant" && role != "review") ||
+    flag(input, "customReview") {
+    Json::empty_object()
+  } else if role == "review" && prop(input, "assessment") is Object(_) {
+    prop(input, "assessment")
+  } else {
+    admission_targets(
+      rows.filter(fn(r) { r.task.state == "待办" }),
+      input,
+      text,
+    )
+  }
+  let targets = strings(fault, "targets")
+  for id in pledged {
+    if !targets.contains(id) {
+      targets.push(id)
+    }
+  }
+  let focused = flag(fault, "seen") || pledged.length() > 0
+  let unclear = flag(fault, "unclear")
   if !paused && role == "assistant" && text != "" {
-    let active = rows.filter(fn(r) { !retracted_repair(r.task.title, text) })
+    let active = rows.filter(fn(r) {
+      !targets.contains(r.id) && !retracted_repair(r.task.title, text)
+    })
     let usable = split_results(active, text)
     let eligible = if flag(input, "custom") {
       active
@@ -559,36 +654,104 @@ fn advance(input : Json) -> Json {
     if !flag(input, "custom") {
       listed_results(eligible, text)
       evaluate(eligible, usable)
+      handoff_receipt(eligible, text)
+      for r in eligible {
+        let fix = str(prop(fault, "repairs"), r.id)
+        if fix != "" &&
+          !r.held &&
+          !r.manual &&
+          r.task.state == "待办" &&
+          !conflicts_with_scope(r.task.title, fix) &&
+          !pending_line(text) &&
+          !hold_reason(text) {
+          r.task.state = "完成"
+          r.task.proof = fix
+        }
+      }
     }
   }
   let left : Array[String] = []
+  let focus : Array[String] = []
   for r in rows {
-    if r.task.state == "待办" && r.follow && !r.held && left.length() < 8 {
+    if r.task.state == "待办" &&
+      r.follow &&
+      !r.held &&
+      (left.length() < 8 || (targets.contains(r.id) && focus.length() < 8)) {
       let title = r.task.title
         .replace_all(old="\n", new=" ")
         .replace_all(old="\r", new=" ")
         .replace_all(old="<", new="")
         .replace_all(old=">", new="")
-      left.push(
-        if title.length() > 54 {
-          String::from_array(title.to_array().iter().take(53).collect()) + "…"
+      let short = if title.length() > 54 {
+        String::from_array(title.to_array().iter().take(53).collect()) + "…"
+      } else {
+        title
+      }
+      if left.length() < 8 {
+        left.push(short)
+      }
+      if targets.contains(r.id) && focus.length() < 8 {
+        let error = str(prop(fault, "kinds"), r.id)
+        let kind = if error == "" && pledged.contains(r.id) {
+          "已承诺"
         } else {
-          title
-        },
-      )
+          error
+        }
+        let next = match kind {
+          "已承诺" => {
+            let mut task = ""
+            for plan in plans {
+              if str(plan, "id") == r.id && str(plan, "title") != short {
+                task = str(plan, "title")
+                  .replace_all(old="<", new="")
+                  .replace_all(old=">", new="") +
+                  "，"
+              }
+            }
+            task + "核对原要求，继续落实并说明结果"
+          }
+          "方向弄反" => "按用户最后指定的方向改回并核对"
+          "漏做" => "补上遗漏的部分并核对结果"
+          "未落实" => "从解释或计划继续到实际操作"
+          _ => "对照原要求查明偏差并修正"
+        }
+        focus.push(short + "（" + kind + "，" + next + "）")
+      }
     }
+  }
+  let needs_correction = focus.length() > 0 ||
+    (
+      unclear &&
+      left.length() > 0 &&
+      rows.all(fn(r) { r.follow && !r.held && r.task.state == "待办" })
+    )
+  if !stopped && focus.length() > 0 && pledged.length() > 0 {
+    armed = true
   }
   if (role == "assistant" || role == "review") &&
     !paused &&
     armed &&
-    left.length() > 0 {
+    left.length() > 0 &&
+    (!focused || needs_correction) {
     if sent || flag(input, "continued") {
       decision = "once"
     } else if flag(input, "wait") || hold_reason(text) {
       decision = "wait"
     } else if flag(input, "notify", fallback=true) && text != "" {
       decision = "block"
-      reason = reminder_for(left)
+      reason = if focused {
+        let issue = if unclear && focus.is_empty() {
+          "你已承认出错。先回看本轮用户要求和刚才的回复，找出具体错项。不要猜测或重做无关任务。"
+        } else {
+          "下列事项仍需跟进，助手的承诺不代表用户授权。" +
+          Json::Json(focus).stringify()
+        }
+        "[别漏了·收工核对] " +
+        issue +
+        " 请对照最新要求，实际纠正或补做并核对结果，不能只道歉或承诺。若已修好，指出对应结果。仅限已获授权、仍可执行的原任务，暂停、取消、受阻或待批准时不要执行。"
+      } else {
+        reminder_for(left)
+      }
       sent = true
     }
   }
@@ -600,8 +763,28 @@ fn advance(input : Json) -> Json {
     "armed": Json::boolean(armed),
     "sent": Json::boolean(sent),
     "offer": prop(turn, "offer"),
+    "topic": prop(turn, "topic"),
     "filler": Json::boolean(kind == "filler"),
     "left": Json::Json(left),
+    "assessment": fault,
+    "stopped": Json::boolean(stopped),
+    "subject": if kind == "filler" {
+      prop(input, "subject")
+    } else {
+      Json::string(pending_object(text))
+    },
+    "recentId": Json::string(
+      if role == "user" {
+        if additions.length() == 1 {
+          additions[0].id
+        } else {
+          ""
+        }
+      } else {
+        str(input, "recentId")
+      },
+    ),
+    "needsCorrection": Json::boolean(needs_correction),
     "rows": Json::array(rows.map(encode_row)),
   }
 }

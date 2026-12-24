@@ -24,7 +24,7 @@ fn strings(input : Json, field : String) -> Array[String] {
 }
 
 ///|
-fn card(raw : Json) -> Json {
+fn card(raw : Json, allowed~ : Bool = true) -> Json {
   let done = flag(raw, "done")
   let cancelled = flag(raw, "cancelled")
   let opened = flag(raw, "expanded")
@@ -52,6 +52,29 @@ fn card(raw : Json) -> Json {
     "expanded": Json::boolean(opened),
     "strike": Json::boolean(done || cancelled),
     "showFollow": Json::boolean(opened && !done && !cancelled),
+    "showNudge": Json::boolean(
+      allowed &&
+      str(raw, "sid") != "" &&
+      !done &&
+      !cancelled &&
+      !flag(raw, "removed"),
+    ),
+    "followLabel": Json::string(
+      if flag(raw, "follow", fallback=true) {
+        "关闭自动跟进"
+      } else {
+        "开启自动跟进"
+      },
+    ),
+    "followHint": Json::string(
+      if str(raw, "sid") == "" {
+        "关联对话后才可催办"
+      } else if flag(raw, "follow", fallback=true) {
+        "遗漏时提醒 AI 补做"
+      } else {
+        "保留待办和完成核对，遗漏时不催办"
+      },
+    ),
     "checkLabel": Json::string(
       if done || cancelled {
         "恢复待办"
@@ -80,6 +103,9 @@ fn panel(input : Json) -> Json {
   let pins = strings(input, "pins")
   let folded = strings(input, "folded")
   let done_open = strings(input, "doneOpen")
+  let paused = strings(input, "paused")
+  let hidden = strings(input, "hidden")
+  let waiting = strings(input, "waiting")
   let mut left = 0
   let mut total = 0
   let mut has_named = false
@@ -135,6 +161,10 @@ fn panel(input : Json) -> Json {
   }
   for id in ordered {
     let group = by_id[id]
+    let available = id != "" &&
+      !paused.contains(id) &&
+      !hidden.contains(id) &&
+      !waiting.contains(id)
     let count = group.finished.length()
     let reveal = done_open.contains(id)
     if reveal && count > 0 {
@@ -145,6 +175,33 @@ fn panel(input : Json) -> Json {
       let collapsed = folded.contains(id)
       nodes.push({
         "kind": "heading",
+        "canNudge": Json::boolean(
+          available &&
+          group.pending.any(fn(it) {
+            flag(it, "follow", fallback=true) && !flag(it, "held")
+          }),
+        ),
+        "menu": group_options(
+          id,
+          paused.contains(id),
+          hidden.contains(id),
+          group.pending.length() + group.cancelled.length() + count > 0,
+          "",
+        ),
+        "stateLabel": Json::string(
+          if paused.contains(id) {
+            "已暂停 · "
+          } else {
+            ""
+          },
+        ),
+        "pinLabel": Json::string(
+          if pins.contains(id) {
+            "取消置顶"
+          } else {
+            "置顶这组待办"
+          },
+        ),
         "sid": Json::string(id),
         "pinned": Json::boolean(pins.contains(id)),
         "current": Json::boolean(active),
@@ -176,7 +233,7 @@ fn panel(input : Json) -> Json {
         if writing && editing != "" && editing == str(t, "id") {
           nodes.push({ "kind": "editor" })
         } else {
-          nodes.push(card(t))
+          nodes.push(card(t, allowed=available))
         }
       }
     }
@@ -310,4 +367,124 @@ fn pasted_items(input : Json) -> Json {
     }
   }
   { "engine": "mousecheck/moonbit", "rows": Json::array(rows) }
+}
+
+///|
+/// Both the floating list and the manager use the same available actions.
+/// Request the decision again at click time to handle stale menus safely.
+fn group_options(
+  sid : String,
+  paused : Bool,
+  hidden : Bool,
+  populated : Bool,
+  action : String,
+) -> Json {
+  let toggle = if sid == "" { "" } else if paused { "resume" } else { "pause" }
+  let can_delete = populated && !hidden
+  let remove = action == "delete" && can_delete
+  let allowed = remove || (action != "" && action == toggle)
+  let confirm = if remove {
+    "group"
+  } else if allowed && action == "pause" {
+    "pause"
+  } else {
+    ""
+  }
+  let note = match confirm {
+    "group" =>
+      "将删除全部 {count} 项，无法撤销。" +
+      (if paused {
+        "记录仍会暂停，可在管理中恢复。"
+      } else {
+        "有新要求时会重新显示。"
+      })
+    "pause" =>
+      "保留已有待办。暂停期间不记录，恢复后不补读。"
+    _ => ""
+  }
+  {
+    "engine": "mousecheck/moonbit",
+    "toggle": Json::string(toggle),
+    "label": Json::string(
+      if paused {
+        "继续记录该窗口"
+      } else {
+        "暂停记录该窗口"
+      },
+    ),
+    "canDelete": Json::boolean(can_delete),
+    "allowed": Json::boolean(allowed),
+    "confirm": Json::string(confirm),
+    "note": Json::string(note),
+    "remove": Json::boolean(remove),
+    "paused": Json::boolean(
+      if allowed && !remove {
+        action == "pause"
+      } else {
+        paused
+      },
+    ),
+    "hidden": Json::boolean(
+      if remove {
+        sid != ""
+      } else if allowed && action == "resume" {
+        false
+      } else {
+        hidden
+      },
+    ),
+  }
+}
+
+///|
+fn progress_view(input : Json) -> Json {
+  let mut done = 0
+  let mut pending = 0
+  let mut cancelled = 0
+  for item in array_field(input, "items") {
+    if flag(item, "removed") {
+      continue
+    }
+    if flag(item, "cancelled") {
+      cancelled += 1
+    } else if flag(item, "done") {
+      done += 1
+    } else {
+      pending += 1
+    }
+  }
+  let processed = done + cancelled
+  let total = pending + processed
+  let percent = if total == 0 {
+    0
+  } else {
+    let q = processed * 100 / total
+    let r = processed * 100 % total * 2
+    if r > total || (r == total && q % 2 == 1) {
+      q + 1
+    } else {
+      q
+    }
+  }
+  {
+    "engine": "mousecheck/moonbit",
+    "label": Json::string(
+      "已处理  " + processed.to_string() + " / " + total.to_string(),
+    ),
+    "percent": Json::string(percent.to_string() + "%"),
+    "processed": Json::string(processed.to_string()),
+    "remaining": Json::string(
+      if total == 0 {
+        "1"
+      } else {
+        pending.to_string()
+      },
+    ),
+    "types": ["已完成", "待办", "已取消"],
+    "counts": Json::Json([
+      done.to_string(),
+      pending.to_string(),
+      cancelled.to_string(),
+    ]),
+  }
 }
