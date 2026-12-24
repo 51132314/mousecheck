@@ -80,12 +80,25 @@ fn items_json(list : Array[Item]) -> Json {
 
 ///|
 /// Record a change and mirror it on the working list, so later steps see it.
+/// A task added here gets a temporary id (「new:1:」) so later steps of the same
+/// message can refer to it; the add carries it as "temp" and C# swaps it for
+/// the real id when it creates the task.
 fn apply_op(flow : Flow, op : Json) -> Unit {
-  flow.ops.push(op)
   if str(op, "op") == "add" {
+    let before = flow.list.length()
     simulate_add(flow.list, str(op, "title"), str(op, "raw"))
+    if flow.list.length() > before && op is Object(fields) {
+      let last = flow.list.length() - 1
+      let temp = "new:" + (flow.ops.length() + 1).to_string() + ":"
+      flow.list[last] = { ..flow.list[last], id: temp }
+      fields["temp"] = Json::string(temp)
+      flow.ops.push(Json::object(fields))
+    } else {
+      flow.ops.push(op)
+    }
     return
   }
+  flow.ops.push(op)
   let id = str(op, "id")
   for k, i in flow.list {
     if i.id != id || id == "" {
@@ -139,11 +152,14 @@ fn new_open(flow : Flow) -> Array[Item] {
 
 ///|
 /// The task the conversation is about, as the window's Aim picks it.
+/// A task added during this message has no id yet; it still counts, as it
+/// does for the window once the task exists.
 fn point_at(flow : Flow, picked : Array[Item]) -> Unit {
   let ids : Array[String] = []
   for i in picked {
-    if open_item(i) && !i.held && !ids.contains(i.id) {
-      ids.push(i.id)
+    let key = if i.id == "" { "new:" + i.title } else { i.id }
+    if open_item(i) && !i.held && !ids.contains(key) {
+      ids.push(key)
     }
   }
   flow.recent = if ids.length() == 1 { ids[0] } else { "" }

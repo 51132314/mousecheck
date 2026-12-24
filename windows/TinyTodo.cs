@@ -810,7 +810,12 @@ partial class Tiny : Window {
         KeepMemory(sid,r);
         object subject;
         if(r.TryGetValue("subject",out subject)&&subject is string){if((string)subject=="")turnObject.Remove(sid);else if(turnObject.Count<128||turnObject.ContainsKey(sid))turnObject[sid]=(string)subject;}
-        ApplyOps(sid,NodeList(r,"ops"));
+        var temp=ApplyOps(sid,NodeList(r,"ops"));
+        // The open list before the message names new tasks by their real ids too.
+        if(r.ContainsKey("before"))r["before"]=StringList(r,"before").Select(b=>{
+            foreach(var t in temp)if(b.StartsWith(t.Key,StringComparison.Ordinal))return t.Value+b.Substring(t.Key.Length);
+            return b;
+        }).ToArray();
         var aim=r.ContainsKey("aim")?r["aim"] as Dictionary<string,object>:null;
         if(aim!=null){
             var ids=aim.ContainsKey("ids")?StringList(aim,"ids"):new string[0];
@@ -1490,10 +1495,19 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
     }
     bool ShortTurn(string sid,bool user,string text){return Turn(sid,user,text,false)!="";}
     // Applies list changes decided by the engine: add (through admission) or update fields.
-    void ApplyOps(string sid,IEnumerable<Dictionary<string,object>> ops){
+    Dictionary<string,string> ApplyOps(string sid,IEnumerable<Dictionary<string,object>> ops){
+        // A task the engine added in this message carries a temporary id until it exists.
+        var temp=new Dictionary<string,string>();
         foreach(var op in ops){
-            if(Field(op,"op")=="add"){AddAuto(sid,Field(op,"title"),Field(op,"raw"),Field(op,"writer"),op.ContainsKey("original")?Field(op,"original"):null);continue;}
-            var item=items.FirstOrDefault(a=>a.session==sid&&a.key==Field(op,"id"));
+            if(Field(op,"op")=="add"){
+                int count=items.Count;
+                AddAuto(sid,Field(op,"title"),Field(op,"raw"),Field(op,"writer"),op.ContainsKey("original")?Field(op,"original"):null);
+                if(op.ContainsKey("temp")&&items.Count>count)temp[Field(op,"temp")]=items[items.Count-1].key;
+                continue;
+            }
+            string key=Field(op,"id");string real;
+            if(temp.TryGetValue(key,out real))key=real;
+            var item=items.FirstOrDefault(a=>a.session==sid&&a.key==key);
             if(item==null)continue;
             if(op.ContainsKey("title"))item.title=Field(op,"title");
             if(op.ContainsKey("original"))item.original=Field(op,"original");
@@ -1502,6 +1516,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
             if(On(op,"done"))item.done=true;
             if(op.ContainsKey("proof"))item.proof=Field(op,"proof");
         }
+        return temp;
     }
     void RememberEdit(string sid,List<string> before){
         string memory;turnMemory.TryGetValue(sid,out memory);

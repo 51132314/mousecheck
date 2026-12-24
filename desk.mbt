@@ -58,6 +58,7 @@ fn desk_aim(d : Desk, picked : Array[Json]) -> Unit {
 
 ///|
 fn desk_apply(d : Desk, r : Json) -> Unit {
+  let temp : Map[String, String] = Map([])
   d.memory = str(r, "memory")
   if prop(r, "subject") is String(s) {
     d.subject = s
@@ -84,12 +85,16 @@ fn desk_apply(d : Desk, r : Json) -> Unit {
       match str(verdict, "action") {
         "insert" => {
           d.next_id += 1
+          if str(op, "temp") != "" {
+            temp[str(op, "temp")] = "t" + d.next_id.to_string()
+          }
           d.items.push({
             "id": Json::string("t" + d.next_id.to_string()),
             "title": prop(verdict, "title"),
             "original": if prop(op, "original") is String(o) { Json::string(o) } else { Json::string(raw) },
             "signature": prop(verdict, "sign"),
             "follow": true,
+            "writer": prop(op, "writer"),
           })
         }
         "reopen" => {
@@ -102,7 +107,10 @@ fn desk_apply(d : Desk, r : Json) -> Unit {
       }
       continue
     }
-    let id = str(op, "id")
+    let id = match temp.get(str(op, "id")) {
+      Some(real) => real
+      None => str(op, "id")
+    }
     for key in ["title", "original"] {
       if prop(op, key) is String(v) {
         set_field(d, id, key, Json::string(v))
@@ -139,6 +147,19 @@ fn desk_apply(d : Desk, r : Json) -> Unit {
   d.watching = flag(r, "watching")
   if prop(r, "inspect") is Object(_) {
     d.seen = prop(r, "inspect")
+  }
+  // The open list before the message names new tasks by their real ids too.
+  if r is Object(fields) {
+    let before = strings(r, "before").map(fn(b) {
+      let mut out = b
+      for t, real in temp {
+        if b.has_prefix(t) {
+          out = real + b[t.length():].to_owned()
+        }
+      }
+      Json::string(out)
+    })
+    fields["before"] = Json::array(before)
   }
   if flag(r, "rememberEdit") {
     let e = remember_edit({
@@ -226,6 +247,12 @@ fn desk_send(
   if next != "empty" && verdict != "" && verdict != "continue" {
     return ""
   }
+  desk_review(d, text, again)
+}
+
+///|
+/// The final review of a finished reply, as the window runs it.
+fn desk_review(d : Desk, text : String, again : Bool) -> String {
   let assessment = if str(d.seen, "text") == text { prop(d.seen, "assessment") } else { Json::null() }
   let review = advance({
     "role": "review",

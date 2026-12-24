@@ -330,3 +330,109 @@ test "a 别 task is done when the reply says it no longer happens" {
     inspect(status_after("不要再自动关闭窗口", reply), content="open")
   }
 }
+
+///|
+test "smart mode keeps a locally resolved short reply for the model's context" {
+  let d = desk()
+  ignore(
+    desk_send(d, false, "检查过后发现一个问题。搜索速度确实还不够快。", smart=true, answer=model_said([], review="allow")),
+  )
+  let input = desk_input(d, true, "那你优化一下", 1.0)
+  input["smart"] = true
+  let r = desk_message(Json::object(input))
+  inspect(str(r, "next"), content="skip")
+  inspect(str(r, "remember"), content="用户 那你优化一下")
+}
+
+///|
+/// The rest of the window's context check (CheckContext in Details.cs).
+test "the window's context check: corrections, promises and objects from earlier replies" {
+  for smart in [false, true] {
+    let d = desk()
+    let quiet = model_said([], review="allow")
+    let answer = fn(text : String) { desk_send(d, false, text, smart~, answer=quiet) }
+    let ask = fn(text : String) { ignore(desk_send(d, true, text, smart~)) }
+    let find = fn(title : String) { d.items.filter(fn(i) { str(i, "title") == title }) }
+    ignore(answer("检查过后发现一个问题。搜索速度确实还不够快。"))
+    ask("那你优化一下")
+    ignore(answer("已优化搜索速度。"))
+    ignore(answer("标题太小。"))
+    ask("那你优化一下")
+    ask("整理的时候不看你的回复吗？")
+    desk_apply(d, {
+      "memory": Json::string(d.memory),
+      "watching": Json::boolean(d.watching),
+      "ops": [{ "op": "add", "title": "单条导出", "raw": "单条导出", "writer": "本机规则" }],
+    })
+    if smart {
+      ignore(desk_send(d, true, "修复批量导出需手动确认", smart~, answer=model_said([
+        { "action": "add", "title": "修复批量导出需手动确认", "quote": "修复批量导出需手动确认" },
+      ])))
+    } else {
+      ask("修复批量导出需手动确认")
+    }
+    ask("批量倒是可以")
+    ignore(answer("单条导出现在可以直接保存，不用手动确认。"))
+    // 「mistake overrules stale receipt and model allow」
+    d.returned = false
+    d.watching = true
+    let sent = answer("已完成：优化标题。更正，我把标题改错了。")
+    let issue = find("优化标题")[0]
+    assert_true(!flag(issue, "done"))
+    assert_true(sent.contains("标题") && sent.contains("纠正") && !sent.contains("单条导出"))
+    assert_true(d.returned)
+    // 「correction once」
+    inspect(desk_review(d, "我把标题改错了。", false), content="")
+    d.returned = false
+    d.watching = true
+    ignore(answer("我把标题改错了，现在已修正并验证通过。"))
+    assert_true(flag(find("优化标题")[0], "done") && !d.returned)
+    ask("…………")
+    // 「promise alone starts targeted review」
+    let sent = answer("我会继续检查导出路径。")
+    let pledge = find("检查导出路径")
+    inspect(pledge.length(), content="1")
+    assert_true(sent.contains("检查导出路径") && !sent.contains("单条导出") && !flag(pledge[0], "done"))
+    ignore(answer("我会继续检查导出路径。"))
+    inspect(find("检查导出路径").length(), content="1")
+    desk_apply(d, {
+      "memory": Json::string(d.memory),
+      "watching": Json::boolean(d.watching),
+      "ops": [{ "op": "add", "title": "写 handoff 文档", "raw": "写 handoff 文档", "writer": "本机规则" }],
+    })
+    ignore(answer("交接文档也写好了。还没发布。"))
+    assert_true(flag(find("写 handoff 文档")[0], "done"))
+    ignore(answer("此前使用的是 4256 正式版。尚未找到 4256 安装包。"))
+    ask("…………")
+    ignore(answer("4256 我会继续想办法找。"))
+    let found = find("查找4256 正式版安装包")
+    assert_true(found.length() == 1 && str(found[0], "writer") == "助手承诺")
+  }
+}
+
+///|
+/// The window's Local(...) helper: only the local reading of one message.
+fn desk_local_send(d : Desk, user : Bool, text : String) -> Unit {
+  desk_apply(d, desk_local(Json::object(desk_input(d, user, text, 1.0))))
+}
+
+///|
+test "the window's wish check through the local reading" {
+  let d = desk()
+  desk_local_send(d, true, "我希望工具图标折叠在任务栏右下角")
+  inspect(d.items.map(fn(i) { str(i, "title") }).join(" | "), content="工具图标常驻托盘")
+  desk_local_send(d, true, "我希望它一直在托盘里")
+  inspect(d.items.length(), content="1")
+  desk_local_send(d, true, "刚刚的也没记录")
+  inspect(str(last_item(d), "title"), content="排查待办漏记")
+  desk_local_send(d, true, "我希望能获奖")
+  desk_local_send(d, true, "我希望按钮居中可以吗？")
+  inspect(d.items.length(), content="2")
+  desk_local_send(d, true, "我希望侧栏自动收起")
+  inspect(str(last_item(d), "title"), content="侧栏自动收起")
+  desk_local_send(d, false, "工具图标常驻托盘已启用。已查明并排查待办漏记的原因。")
+  inspect(d.items.filter(fn(i) { flag(i, "done") }).length(), content="2")
+  let key = desk()
+  desk_local_send(key, true, "自动记录的修复通过了测试。这个改了吗")
+  inspect(key.items.length(), content="0")
+}
