@@ -11,76 +11,22 @@ partial class Tiny {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int id);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,StringBuilder buf,int count);
-    static string TermTitle(string t){
-        return Regex.Replace(t.Split(new[]{" | "},StringSplitOptions.None)[0],@"^[\u2800-\u28ff]\s*","").Trim();
-    }
-    static string ResolveName(string title,bool term,Dictionary<string,string[]> labels){
-        var hits=labels.Where(x=>x.Value.Length==3&&x.Value[0]==title&&(x.Value[1]=="Codex"||(x.Value[1]=="codex-tui")==term)&&x.Value[2]=="unique").ToList();
-        return hits.Count==1?hits[0].Key:"";
-    }
-// Only match known labels for a connected source, never scan chat bodies.
-    sealed class Target {
-        public string sid,key,id,title,original,task;
-        public bool allowed;
-    }
+    // Only known labels for a connected source are matched, never chat bodies.
+    // The MoonBit engine decides (selection.mbt); this side reads windows and UI elements.
     readonly Dictionary<string,string> captions=new Dictionary<string,string>();
-    static string CleanCaption(string value,bool mask=true){
-        if(String.IsNullOrWhiteSpace(value)||value.Length>150||value.Any(Char.IsControl))return "";
-        var t=Regex.Replace(value.Trim(),@"\s+"," ");
-        if(t.Length<2||(mask&&Scrub(t)!=t)||Regex.IsMatch(t,@"^(?:New (?:Chat|Session|Conversation)|新对话|新会话|新聊天|Chat|Agent|Gemini|OpenCode|Copilot|Cursor|Windsurf|Antigravity|Terminal|PowerShell|对话|聊天)$",RegexOptions.IgnoreCase))return "";
-        return t;
-    }
-    static string HostKey(string process){
-        switch(process.ToLowerInvariant()){
-            case "antigravity":case "antigravity-insiders":return "ag";
-            case "cursor":case "cursor-insiders":return "cursor";
-            case "windsurf":case "windsurf - next":return "windsurf";
-            case "code":case "code - insiders":return "copilot";
-            case "opencode":case "opencode desktop":return "opencode";
-            case "windowsterminal":case "windowsterminalpreview":return "terminal";
-            default:return "";
-        }
-    }
-    static bool AcceptHost(string host,string key){
-        return host!=""&&(host==key||(host=="terminal"&&(key=="gemini"||key=="opencode"||key=="ag")));
-    }
-    Target[] Snapshot(){
-        var rows=new List<Target>();
+    object[] Snapshot(){
+        var rows=new List<object>();
         foreach(var sid in sessions.Concat(items.Select(a=>a.session)).Distinct()){
             if(!sid.StartsWith("google/")&&!sid.StartsWith("link/"))continue;
-            string key=sid.StartsWith("google/")?"ag":sid.Split('/')[1],name;
-            if(!new[]{"cursor","opencode","windsurf","copilot","gemini","ag"}.Contains(key))continue;
             var first=items.FirstOrDefault(a=>!a.removed&&a.session==sid&&!a.manual);
-            captions.TryGetValue(sid,out name);
-            rows.Add(new Target{sid=sid,key=key,id=sid.Substring(sid.LastIndexOf('/')+1),title=CleanCaption(name),
-                original=first==null?"":CleanCaption(first.original),task=first==null?"":CleanCaption(first.title),
+            string name;captions.TryGetValue(sid,out name);
+            rows.Add(new{sid,caption=name??"",original=first==null?"":first.original??"",task=first==null?"":first.title,
                 allowed=!paused.Contains(sid)&&!hiddenGroups.Contains(sid)&&!awaitNew.Contains(sid)});
         }
         return rows.ToArray();
     }
-    static string MatchTarget(string host,Target[] source,IEnumerable<string> labels){
-        var hits=new HashSet<string>();
-        foreach(string raw in labels){
-            string text=CleanCaption(raw);if(text=="")continue;
-            foreach(var t in source){
-                if(!AcceptHost(host,t.key))continue;
-                if(text==t.title||text==t.original||text==t.task||
-                    (t.id.Length>=8&&Regex.IsMatch(text,@"(?<![\w-])"+Regex.Escape(t.id)+@"(?![\w-])")))hits.Add(t.sid);
-            }
-        }
-        return hits.Count==1&&source.Any(t=>t.allowed&&hits.Contains(t.sid))?hits.First():"";
-    }
-    static IEnumerable<string> CaptionParts(string title){
-        yield return title;
-        string clean=Regex.Replace(title.Trim(),@"^[\u2800-\u28ff]\s*","");
-        var parts=Regex.Split(clean,@"\s+(?:[-—–|·])\s+");
-        yield return parts[0];
-        if(parts.Length>1&&Regex.IsMatch(parts[0],@"^(?:Gemini(?: CLI)?|OpenCode|Antigravity|Cursor|Windsurf|Copilot|Chat)$",RegexOptions.IgnoreCase))yield return parts[1];
-        yield return Regex.Replace(clean,@"^(?:Gemini(?: CLI)?|OpenCode|Antigravity|Cursor|Windsurf|Copilot|Chat)\s*[:：]\s*","",RegexOptions.IgnoreCase);
-    }
-    static string InEditor(IntPtr hwnd,string host,Target[] rows,string title){
-        if(!rows.Any(t=>AcceptHost(host,t.key)))return "";
-        if(host=="terminal")return MatchTarget(host,rows,CaptionParts(title));
+    // Selected tabs and list entries of an editor window, as the engine asked.
+    static object[] EditorItems(IntPtr hwnd){
         var win=AutomationElement.FromHandle(hwnd);
         var active=new OrCondition(new PropertyCondition(SelectionItemPattern.IsSelectedProperty,true),
             new PropertyCondition(AutomationElement.HasKeyboardFocusProperty,true));
@@ -89,56 +35,43 @@ partial class Tiny {
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.TreeItem),
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
         var matches=win.FindAll(TreeScope.Descendants,new AndCondition(active,kind,new PropertyCondition(AutomationElement.IsOffscreenProperty,false)));
-        var selected=new List<string>();
-        foreach(AutomationElement item in matches){
-            string cls=item.Current.ClassName??"";
-            if(!Regex.IsMatch(cls,@"chat|conversation|session|agent|composer|thread|cascade",RegexOptions.IgnoreCase)&&
-                item.Current.ControlType!=ControlType.TabItem)continue;
-            string label=item.Current.Name;
-            if(label.Length>150)continue;
-            selected.AddRange(CaptionParts(label));selected.Add(item.Current.AutomationId);
+        var list=new List<object>();
+        foreach(AutomationElement item in matches)
+            list.Add(new{cls=item.Current.ClassName??"",name=item.Current.Name??"",aid=item.Current.AutomationId??"",tab=item.Current.ControlType==ControlType.TabItem});
+        return list.ToArray();
+    }
+    // The highlighted thread in the Codex or ChatGPT sidebar.
+    static string[] CodexSelection(IntPtr hwnd){
+        var win=AutomationElement.FromHandle(hwnd);
+        var buttons=win.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+        var names=new List<string>();
+        foreach(AutomationElement b in buttons){
+            string style=b.Current.ClassName??"";
+            if(!style.Contains("sidebar-thread-selected")||!style.Contains("--color-text:var(--color-text-emphasis)")||b.Current.IsOffscreen)continue;
+            names.Add(b.Current.Name??"");
         }
-        return MatchTarget(host,rows,selected.Count>0?selected:CaptionParts(title));
+        return names.ToArray();
     }
     static void TestSelection(){
-        foreach(string key in new[]{"ag","cursor","windsurf","copilot","gemini","opencode"}){
-            string host=key=="gemini"?"terminal":key;
-            var a=new Target{key=key,sid="a",id="12345678",title="报表整理",allowed=true};
-            var b=new Target{key=key,sid="b",id="abcdef90",title="添加搜索",allowed=true};
-            var rows=new[]{a,b};
-            Expect(MatchTarget(host,rows,CaptionParts("报表整理 - Project"))=="a","first "+key);
-            Expect(MatchTarget(host,rows,new[]{"添加搜索"})=="b","switch "+key);
-            Expect(MatchTarget(host,rows,new[]{"chat-unknown"})==""&&MatchTarget("unknown",rows,new[]{"添加搜索"})=="","unrelated");
-            Expect(MatchTarget(host,rows,new[]{"报表整理","添加搜索"})=="","conflict");
-            Expect(MatchTarget(host,rows,new[]{"session:12345678"})=="a","identifier");
-            b.allowed=false;Expect(MatchTarget(host,rows,new[]{"添加搜索"})=="","paused");
-            b.title=a.title;Expect(MatchTarget(host,rows,new[]{a.title})=="","duplicate");
-        }
+        Func<string,string,object,object,string> pick=(process,title,rows,items)=>Field(RunCore(items==null?(object)new{role="select",process,title,targets=rows}:new{role="select",process,title,targets=rows,items}),"sid");
+        var two=new object[]{new{sid="link/cursor/12345678",caption="报表整理",allowed=true},new{sid="link/cursor/abcdef90",caption="添加搜索",allowed=true}};
+        Expect(Field(RunCore(new{role="select",process="Cursor",title="x",targets=two}),"next")=="editor","asks for editor items");
+        Expect(pick("Cursor","x",two,new[]{new{cls="tab",name="添加搜索",aid="",tab=true}})=="link/cursor/abcdef90","editor match");
+        var term=new object[]{new{sid="link/gemini/12345678",caption="报表整理",allowed=true}};
+        Expect(pick("WindowsTerminal","报表整理 - Project",term,null)=="link/gemini/12345678","terminal match");
+        Expect(pick("notepad","报表整理",term,null)=="","unrelated");
     }
-
-    static string Selected(IntPtr hwnd,Dictionary<string,string[]> labels,Target[] targets){
+    static string Selected(IntPtr hwnd,Dictionary<string,string[]> labels,object[] targets){
         if(hwnd==IntPtr.Zero||(labels.Count==0&&targets.Length==0))return "";
         int pid;GetWindowThreadProcessId(hwnd,out pid);
         string proc;
         using(var app=System.Diagnostics.Process.GetProcessById(pid))proc=app.ProcessName;
-        string host=HostKey(proc);
-        if(host!=""){
-            var sb=new StringBuilder(1024);GetWindowText(hwnd,sb,1024);
-            string other=InEditor(hwnd,host,targets,sb.ToString());
-            if(host!="terminal")return other;
-            string code=ResolveName(TermTitle(sb.ToString()),true,labels);
-            return code!=""&&other!=""?"":code!=""?code:other;
-        }
-        if(proc!="ChatGPT"&&proc!="Codex")return "";
-        var win=AutomationElement.FromHandle(hwnd);
-        var buttons=win.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
-        var matches=new List<string>();
-        foreach(AutomationElement b in buttons){
-            string style=b.Current.ClassName??"";
-            if(!style.Contains("sidebar-thread-selected")||!style.Contains("--color-text:var(--color-text-emphasis)")||b.Current.IsOffscreen)continue;
-            matches.Add(ResolveName(b.Current.Name.Trim(),false,labels));
-        }
-        return matches.Count==1?matches[0]:"";
+        var sb=new StringBuilder(1024);GetWindowText(hwnd,sb,1024);
+        string title=sb.ToString();
+        var plan=RunCore(new{role="select",process=proc,title,labels,targets});
+        if(Field(plan,"next")=="editor")plan=RunCore(new{role="select",process=proc,title,labels,targets,items=EditorItems(hwnd)});
+        else if(Field(plan,"next")=="codex")plan=RunCore(new{role="select",process=proc,title,labels,targets,names=CodexSelection(hwnd)});
+        return Field(plan,"sid");
     }
     void StartSelection(){
         var worker=new System.Threading.Thread(()=>{
@@ -183,7 +116,7 @@ partial class Tiny {
                         Dispatcher.BeginInvoke(new Action(()=>{names=next;if(!writing&&!busy)Refresh();}));
                     }
                     var hwnd=GetForegroundWindow();
-                    Target[] targets=null;
+                    object[] targets=null;
                     Dispatcher.Invoke(new Action(()=>{if(!writing&&!busy&&!configuring)targets=Snapshot();}));
                     if(targets==null)continue;
                     var sid=Selected(hwnd,known,targets);

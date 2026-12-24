@@ -480,6 +480,16 @@ fn advance(input : Json) -> Json {
     return admit(input)
   }
   match str(input, "role") {
+    "source" => return source_label(input)
+    "codex-log" => return codex_event(input)
+    "select" => return select_chat(input)
+    "caption" => return caption_role(input)
+    "bridge-config" => return bridge_config(input)
+    "project-config" => return project_config(input)
+    "config-path" =>
+      return engine_reply({ "path": Json::string(config_path(str(input, "app"))) })
+    "convert" => return convert_event(input)
+    "bridge-answer" => return bridge_answer(input)
     "model-data" => return model_data(input)
     "model-request" => return model_request(input)
     "model-reply" => return model_reply(input)

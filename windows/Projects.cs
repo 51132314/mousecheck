@@ -9,20 +9,9 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 partial class Tiny {
     static string ProjectConfig(bool google,string exe){
-        if(Regex.IsMatch(exe,@"[&|<>%!\x22\x27$\x60\r\n^]"))throw new ArgumentException("请把小窗放在名称不含特殊符号的目录。");
-        var command="powershell.exe -NoProfile -NonInteractive -Command \"& '"+exe+"' --watch"+(google?" --antigravity":"")+"\"";
-        var events=new Dictionary<string,object>();
-        foreach(var kind in google?new[]{"SessionStart","PreInvocation","Stop"}:new[]{"SessionStart","UserPromptSubmit","Stop"}){
-            var action=new Dictionary<string,object>{{"type","command"},{"command",command},{"timeout",kind=="Stop"?48:12}};
-            if(google)events.Add(kind,new[]{action});
-            else{
-                action["commandWindows"]=command;
-                var group=new Dictionary<string,object>{{"hooks",new[]{action}}};
-                if(kind=="SessionStart")group["matcher"]="startup";
-                events.Add(kind,new[]{group});
-            }
-        }
-        return new JavaScriptSerializer().Serialize(new Dictionary<string,object>{{google?"TinyTodo":"hooks",events}});
+        var r=RunCore(new{role="project-config",google,exe});
+        if(Field(r,"error")!="")throw new ArgumentException(Field(r,"error"));
+        return new JavaScriptSerializer().Serialize(r["config"]);
     }
     void FreeGoogle(){
         try{

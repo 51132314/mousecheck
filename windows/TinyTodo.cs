@@ -71,10 +71,18 @@ partial class Tiny : Window {
     }
     readonly Dictionary<string,string> aliases=new Dictionary<string,string>();
     readonly Dictionary<string,string> platforms=new Dictionary<string,string>();
+    // The label shown for a conversation's tool. The engine decides; plain ids need Codex evidence.
+    // BridgeSource below stays the internal routing check used for Codex nudges.
+    string SourceLabel(string sid){
+        string platform;platforms.TryGetValue(sid??"",out platform);
+        string[] meta;string indexed=sid!=null&&names.TryGetValue(sid,out meta)&&meta.Length==3?meta[1]:"";
+        Guid thread;bool ticket=Guid.TryParseExact(sid??"","D",out thread)&&
+            (File.Exists(Path.Combine(folder,"new-sessions",sid+".active"))||File.Exists(Path.Combine(folder,"observed",sid+".seen")));
+        return Field(RunCore(new{role="source",sid=sid??"",platform=platform??"",indexed,ticket}),"label");
+    }
     string SourceName(string sid){
-        string src;
         if(sid=="")return "手动添加";
-        if(!platforms.TryGetValue(sid,out src))src=BridgeSource(sid);
+        string src=SourceLabel(sid);
         string[] meta;
         if(names.TryGetValue(sid,out meta))return src+" · "+meta[0]+(meta[2]=="shared"?" · "+sid.Substring(sid.Length-5):"");
         string label;
@@ -501,7 +509,12 @@ partial class Tiny : Window {
             if(src.Length>2000000)return 0;
             var js=new System.Web.Script.Serialization.JavaScriptSerializer();
             var obj=js.Deserialize<Dictionary<string,object>>(src);
-            if(bridge!=""&&!ConvertEvent(obj,bridge,forcedEvent))return 0;
+            if(bridge!=""){
+                // The MoonBit engine converts each tool's event into the common shape.
+                var converted=RunCore(new{role="convert",app=bridge,forced=forcedEvent,@event=obj});
+                if(!On(converted,"ok"))return 0;
+                obj=(Dictionary<string,object>)converted["event"];
+            }
             if(google&&!GoogleEvent(obj))return 0;
             string type=Field(obj,"hook_event_name"),sid=Field(obj,"session_id");
             if(!test&&!isolated&&!trial&&!google&&bridge==""){
@@ -529,8 +542,9 @@ partial class Tiny : Window {
             var subset=new Dictionary<string,string>{{"session_id",sid},{"hook_event_name",type},{field,value},{"continued",active?"1":""}};
             if(delivery!=""||(!google&&bridge==""&&!test)){subset["delivery"]=delivery==""?"hook":delivery;subset["turn_id"]=Field(obj,"turn_id");}
             if(bridge!=""||google){
-                // The relay stays engine-free; the window masks the caption when it arrives.
-                string caption=CleanCaption(PickField(obj,"session_title","sessionTitle","conversationTitle","conversation_title","chatTitle","chat_title"),false);
+                // The window cleans and masks the caption when it arrives.
+                string caption=PickField(obj,"session_title","sessionTitle","conversationTitle","conversation_title","chatTitle","chat_title");
+                if(caption.Length>150)caption="";
                 if(caption!="")subset["caption"]=caption;
                 if(Field(obj,"cursorStop")=="1")subset["cursorStop"]="1";
                 if(Field(obj,"generation_id")!="")subset["generation_id"]=Field(obj,"generation_id");
@@ -812,7 +826,7 @@ partial class Tiny : Window {
                 if(Field(e,"antigravity")!=""&&!AcceptGoogle(e))continue;
                 if(Field(e,"antigravity")!="")platforms[sid]="Antigravity";
                 if(paused.Contains(sid)||(!user&&awaitNew.Contains(sid)))continue;
-                var shownCaption=CleanCaption(Field(e,"caption"));if(shownCaption!="")captions[sid]=shownCaption;
+                if(Field(e,"caption")!=""){var shownCaption=Field(RunCore(new{role="caption",text=Field(e,"caption")}),"caption");if(shownCaption!="")captions[sid]=shownCaption;}
                 if(type=="SessionStart"&&sid!=""){FocusChat(sid);continue;}
                 if(sid.StartsWith("link/cursor/")){
                     string generation=Field(e,"generation_id"),previous;
@@ -1047,51 +1061,17 @@ partial class Tiny : Window {
     static string PickField(Dictionary<string,object> data,params string[] keys){
         foreach(string key in keys){string x=Field(data,key);if(x!="")return x;}return "";
     }
-    static bool ConvertEvent(Dictionary<string,object> e,string app,string forced){
-        if(!AppKeys.Skip(2).Contains(app)||Field(e,"agent_id")!=""||Field(e,"agentId")!="")return false;
-        string id=app=="cursor"?PickField(e,"conversation_id","session_id"):PickField(e,"session_id","sessionId","conversation_id","trajectory_id","cascade_id","session");
-        if(!Regex.IsMatch(id,@"^[a-zA-Z0-9_.:-]{1,140}$"))return false;
-        string k=forced!=""?forced:PickField(e,"hook_event_name","hookEventName","agent_action_name","event","role");
-        if(app=="cursor"&&k=="stop"){
-            int loops;object n;
-            bool stop=Field(e,"status")=="completed"&&e.TryGetValue("loop_count",out n)&&Int32.TryParse(Convert.ToString(n),out loops)&&loops==0;
-            e["session_id"]="link/cursor/"+id;e["hook_event_name"]="Stop";e["cursorStop"]="1";
-            e["last_assistant_message"]="";e["stop_hook_active"]=!stop;return true;
-        }
-        if(app=="copilot"&&(object.Equals(e.ContainsKey("stopHookActive")?e["stopHookActive"]:null,true)||
-            (Field(e,"stop_reason")!=""&&Field(e,"stop_reason")!="end_turn")))e["stop_hook_active"]=true;
-        bool user=new[]{"UserPromptSubmit","userPromptSubmitted","BeforeAgent","beforeSubmitPrompt","pre_user_prompt","user"}.Contains(k);
-        if(!user&&!new[]{"Stop","agentStop","AfterAgent","afterAgentResponse","post_cascade_response","assistant"}.Contains(k))return false;
-        object o;var data=e.TryGetValue("tool_info",out o)?o as Dictionary<string,object>:e;
-        string value=user?PickField(data,"prompt","user_prompt","text","content"):PickField(data,"last_assistant_message","prompt_response","response","text","content");
-        if(String.IsNullOrWhiteSpace(value))return false;
-        e["session_id"]="link/"+app+"/"+id;
-        e["hook_event_name"]=user?"UserPromptSubmit":"Stop";
-        e[user?"prompt":"last_assistant_message"]=value;
-        return true;
+    static string BridgeAnswer(string app,string reason){
+        object answer;var r=RunCore(new{role="bridge-answer",app,reason});
+        return r.TryGetValue("answer",out answer)&&answer!=null?new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(answer):"{}";
     }
-    static string BridgeAnswer(string app,string reason){var json=new System.Web.Script.Serialization.JavaScriptSerializer();
-        if(app=="gemini")return json.Serialize(new{decision="deny",reason=reason});
-        if(app=="cursor")return json.Serialize(new{followup_message=reason});
-        if(app=="other"||app=="claudecode"||app=="copilot"||app=="opencode")return json.Serialize(new{decision="block",reason=reason});
-        return "{}";
-    }
+    // Settings come from the engine; serialising them here keeps files written by older versions byte-identical.
     static string BridgeConfig(string app,string exe){
-        if(Regex.IsMatch(exe,@"[&|<>%!\x22\x27$\x60\r\n^]"))throw new ArgumentException("请将程序放在不含特殊符号的路径。");
+        var r=RunCore(new{role="bridge-config",app,exe});
+        if(Field(r,"error")!="")throw new ArgumentException(Field(r,"error"));
         var js=new System.Web.Script.Serialization.JavaScriptSerializer();
-        if(app=="opencode")return OC.Replace("EXE_PATH",js.Serialize(exe));
-        var dict=new Dictionary<string,object>();
-        string[] keys=app=="gemini"?new[]{"BeforeAgent","AfterAgent"}:app=="cursor"?new[]{"beforeSubmitPrompt","afterAgentResponse","stop"}:app=="windsurf"?new[]{"pre_user_prompt","post_cascade_response"}:app=="copilot"?new[]{"userPromptSubmitted","agentStop"}:new[]{"UserPromptSubmit","Stop"};
-        foreach(var k in keys){
-            string command="\""+exe+"\" --watch --bridge="+app+" --event="+k;
-
-            if(app=="copilot")dict[k]=new[]{new{type="command",powershell="& '"+exe+"' --watch --bridge="+app+" --event="+k,timeoutSec=50}};
-            else if(app=="cursor"||app=="windsurf")dict[k]=new[]{new{command=command}};
-            else dict[k]=new[]{new{hooks=new[]{new{type="command",command=command,timeout=app=="gemini"?50000:50}}}};
-        }
-        var root=new Dictionary<string,object>{{"hooks",dict}};
-        if(app=="cursor"||app=="copilot")root["version"]=1;
-        return js.Serialize(root);
+        if(r.ContainsKey("template"))return Field(r,"template").Replace("EXE_PATH",js.Serialize(exe));
+        return js.Serialize(r["config"]);
     }
     static string Locate(string key,string[] bins){
         if(key=="other"||key=="claudecode")return "";
@@ -1105,17 +1085,7 @@ partial class Tiny : Window {
         }
         return "";
     }
-    static string ConfigPath(string key){
-        switch(key){
-            case "gemini":return @".gemini\settings.json";
-            case "cursor":return @".cursor\hooks.json";
-            case "copilot":return @".github\hooks\mousecheck.json";
-            case "windsurf":return @".windsurf\hooks.json";
-            case "opencode":return @".opencode\plugins\mousecheck.js";
-
-            default:return "";
-        }
-    }
+    static string ConfigPath(string key){return Field(RunCore(new{role="config-path",app=key}),"path");}
     static bool WriteBridge(string root,string key,string config,bool disconnect){
         if(!new[]{"gemini","cursor","copilot","windsurf","opencode"}.Contains(key))return false;
         string path=Path.Combine(root,ConfigPath(key));
@@ -1164,73 +1134,6 @@ partial class Tiny : Window {
         }catch{Note("无法接入，请检查目录权限、路径和剪贴板");}
     }
 
-    const string OC=@"import { spawn } from ""node:child_process"";
-const exe = EXE_PATH;
-const marker=""[别漏了·收工核对]"";
-function emit(session,role,text,session_title="""",continued=false) {
-  return new Promise(resolve=>{
-    if(!text || text.length>48000)return resolve("""");
-    const child=spawn(exe,[""--watch"",""--bridge=opencode""],{stdio:[""pipe"",""pipe"",""ignore""],windowsHide:true});
-    let result="""";
-    child.stdout.setEncoding(""utf8"");
-    child.stdout.on(""data"",chunk=>{if(result.length<12000)result+=chunk;});
-    child.on(""error"",()=>resolve(""""));
-    child.on(""close"",code=>{
-      try{
-        const r=JSON.parse(result);
-        if(!code&&!continued&&role===""assistant""&&r.decision===""block""&&typeof r.reason===""string""&&r.reason.startsWith(marker)&&r.reason.length<1600)return resolve(r.reason);
-      }catch{}
-      resolve("""");
-    });
-    child.stdin.on(""error"",()=>{});
-    child.stdin.end(JSON.stringify({session,role,text,session_title,stop_hook_active:continued}));
-  });
-}
-export const Mousecheck = async ({client})=>{
- const pending=new Map(),sent=new Map();
- return {
-  ""chat.message"":async(input,output)=>{
-    const session=input.sessionID;
-    const text=output.parts.filter(p=>p.type===""text""&&!p.synthetic&&!p.ignored).map(p=>p.text).join(""\n"");
-    if(!session||!text)return;
-    const record={id:output.message.id,continued:text.startsWith(marker),working:false};
-    pending.set(session,record);
-    if(record.continued||input.parentID)return;
-    sent.delete(session);
-    await emit(session,""user"",text);
-  },
-  event:async({event})=>{
-    const id=event.properties?.sessionID;
-    if([""session.error"",""session.deleted""].includes(event.type)){pending.delete(id);sent.delete(id);return;}
-    if(event.type!==""session.idle"")return;
-    const turn=pending.get(id);
-    if(!turn||turn.working||!turn.id)return;
-    turn.working=true;
-    try{
-      const path={id};
-      const latest=async()=>{
-        const rows=(await client.session.messages({path,query:{limit:12}})).data;
-        const user=rows.filter(x=>x.info.role===""user"").pop();
-        const last=rows.filter(x=>x.info.role===""assistant"").pop();
-        return user?.info.id===turn.id&&last?.info.parentID===turn.id&&!last.info.error&&last.info.finish===""stop""?last:null;
-      };
-      const last=await latest();
-      if(!last||pending.get(id)!==turn)return;
-      const info=(await client.session.get({path})).data;
-      if(!info||info.parentID||pending.get(id)!==turn)return;
-      const text=last.parts.filter(p=>p.type===""text""&&!p.ignored&&!p.synthetic).map(p=>p.text).join(""\n"");
-      const reason=await emit(id,""assistant"",text,info.title||"""",turn.continued);
-      if(!reason||turn.continued||sent.get(id)===turn.id||pending.get(id)!==turn)return;
-      if((await latest())?.info.id!==last.info.id||pending.get(id)!==turn)return;
-      sent.set(id,turn.id);
-      const options={path,body:{parts:[{type:""text"",text:reason}]}};
-      if(typeof client.session.promptAsync===""function"")await client.session.promptAsync(options);
-      else await client.session.prompt(options);
-    }catch{}finally{if(pending.get(id)===turn)pending.delete(id);}
-  }
- };
-};
-";
     void BridgeWindow(){
         string title="接入编程工具";
         var dialog=new Window{Title=title,Icon=base.Icon,FontFamily=FontFamily,Width=Math.Min(500,SystemParameters.WorkArea.Width),
@@ -1860,9 +1763,8 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         Expect(rows.Children.Count==oldRows&&recentSession=="fresh","expand");
         Press(groupButtons["fresh"]);Press(plus);Expect(!foldedGroups.Contains("fresh"),"manual opens group");
         writing=false;Refresh();
-        Expect(TermTitle("⠙ 旅行 | folder")=="旅行","terminal name");
-        Expect(ResolveName("旅行",false,new Dictionary<string,string[]>{{"a",new[]{"旅行","Codex Desktop","unique"}}})=="a","exact selection");
-        Expect(ResolveName("旅行",false,new Dictionary<string,string[]>{{"a",new[]{"旅行","Codex Desktop","shared"}}})=="","ambiguous selection");
+        Expect(Field(RunCore(new{role="select",process="Codex",title="",targets=new object[0],names=new[]{" 旅行 "},
+            labels=new Dictionary<string,string[]>{{"a",new[]{"旅行","Codex Desktop","unique"}}}}),"sid")=="a","exact selection");
         Local("indirect",true,"列表名称不能直接用项目名吗 比如这个叫旅行");
         Expect(ForSession("indirect").Single().title=="列表名称用项目名","indirect");
         Local("scope",true,"我们的目标是获奖，要多考虑不同情况；每次都要简洁；标题有点生硬");

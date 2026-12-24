@@ -202,10 +202,7 @@ partial class Tiny {
     Button clearSearch,openSettings;
     string chosen="";
     readonly Dictionary<string,Button> tabs=new Dictionary<string,Button>(), actions=new Dictionary<string,Button>();
-    string Origin(string id){
-        string src;
-        return id==""?"手动添加":platforms.TryGetValue(id,out src)?src:BridgeSource(id);
-    }
+    string Origin(string id){return SourceLabel(id);}
     string ChatTitle(string id){
         string[] meta;
         if(names.TryGetValue(id,out meta))return meta[0]+(meta[2]=="shared"?" · "+id.Substring(Math.Max(0,id.Length-5)):"");

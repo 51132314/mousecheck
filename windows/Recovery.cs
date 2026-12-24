@@ -123,23 +123,11 @@ partial class Tiny {
             Note(enable?"已开启补记":"已停止此目录的补记");
         }catch{Note("补记设置未保存");}
     }
+    // The MoonBit engine reads the log line (codex_log.mbt); this quick check only skips unrelated lines.
     static string NewEvent(JavaScriptSerializer parser,string line,string sid,string start,string scope){
         if(line.IndexOf("\"event_msg\"",0,Math.Min(line.Length,150),StringComparison.Ordinal)<0)return null;
-        var e=parser.Deserialize<Dictionary<string,object>>(line);
-        string at=Field(e,"timestamp");
-        if(Field(e,"type")!="event_msg"||String.CompareOrdinal(at,start)<0||!Regex.IsMatch(at,@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$"))return null;
-        var p=(Dictionary<string,object>)e["payload"];
-        string turn=Field(p,"turn_id");if(turn=="")return null;
-        bool user=Field(p,"type")=="item_completed";string body="";
-        if(user){
-            var item=(Dictionary<string,object>)p["item"];
-            if(Field(p,"thread_id")!=sid||Field(item,"type")!="UserMessage")return null;
-            var parts=(System.Collections.IEnumerable)item["content"];
-            body=String.Join("\n",parts.Cast<object>().OfType<Dictionary<string,object>>().Where(c=>Field(c,"type")=="text").Select(c=>Field(c,"text")));
-        }else if(Field(p,"type")=="task_complete")body=Field(p,"last_agent_message");
-        if(String.IsNullOrWhiteSpace(body)||body.Length>48000)return null;
-        return parser.Serialize(new Dictionary<string,string>{{"session_id",sid},{"turn_id",turn},{"delivery","follow"},{"continued","1"},{"scope",scope},{"at",at},
-            {"hook_event_name",user?"UserPromptSubmit":"Stop"},{user?"prompt":"last_assistant_message",body}});
+        object found;var r=RunCore(new{role="codex-log",line,sid,start,scope});
+        return r.TryGetValue("event",out found)&&found!=null?parser.Serialize(found):null;
     }
     static long Tail(string path,long offset,Action<string> emit){
         using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){

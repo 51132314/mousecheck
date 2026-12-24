@@ -237,7 +237,7 @@ partial class Tiny {
             var hits=new List<IntPtr>();
             foreach(string proc in new[]{"Codex","ChatGPT"})foreach(var app in Process.GetProcessesByName(proc))using(app){
                 var hwnd=app.MainWindowHandle;
-                if(hwnd!=IntPtr.Zero&&Selected(hwnd,labels,new Target[0])==sid)hits.Add(hwnd);
+                if(hwnd!=IntPtr.Zero&&Selected(hwnd,labels,new object[0])==sid)hits.Add(hwnd);
             }
             if(hits.Count!=1)return 0;
             var h=hits[0];var root=AutomationElement.FromHandle(h);
@@ -245,7 +245,7 @@ partial class Tiny {
             object pattern;
             if(input==null||!input.TryGetCurrentPattern(ValuePattern.Pattern,out pattern))return 0;
             var value=(ValuePattern)pattern;
-            if(value.Current.IsReadOnly||value.Current.Value!=""||!current()||Selected(h,labels,new Target[0])!=sid)return 0;
+            if(value.Current.IsReadOnly||value.Current.Value!=""||!current()||Selected(h,labels,new object[0])!=sid)return 0;
             // Keep drafts and attachments intact. No Enter-key or focus fallback.
             Func<bool> unsafeState=()=>root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button))
                 .Cast<AutomationElement>().Any(b=>!b.Current.IsOffscreen&&Regex.IsMatch(b.Current.Name??"","^(?:停止生成|停止响应|停止任务|停止|Stop|Stop generating|Stop response|移除附件|删除附件|Remove attachment|Remove file|取消编辑|Cancel edit)(?:$| )",RegexOptions.IgnoreCase));
@@ -255,7 +255,7 @@ partial class Tiny {
                 System.Threading.Thread.Sleep(70);
                 var send=UniqueVisible(root,ControlType.Button,e=>Regex.IsMatch(e.Current.Name??"","^(?:发送|发送消息|Send|Send message|Send prompt)$",RegexOptions.IgnoreCase));
                 if(send==null||!send.TryGetCurrentPattern(InvokePattern.Pattern,out pattern))continue;
-                if(!current()||unsafeState()||Selected(h,labels,new Target[0])!=sid||value.Current.Value!=text)return 2;
+                if(!current()||unsafeState()||Selected(h,labels,new object[0])!=sid||value.Current.Value!=text)return 2;
                 ((InvokePattern)pattern).Invoke();return 1;
             }
         }catch{ return state; }
