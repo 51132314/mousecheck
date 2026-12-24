@@ -291,9 +291,7 @@ partial class Tiny : Window {
             using(var ico=new System.Drawing.Icon(stream,System.Windows.Forms.SystemInformation.SmallIconSize))
                 trayImage=(System.Drawing.Icon)ico.Clone();
             trayMenu=new System.Windows.Forms.ContextMenuStrip{ShowImageMargin=false,BackColor=System.Drawing.Color.FromArgb(249,250,244),ForeColor=System.Drawing.Color.FromArgb(66,78,55)};
-            var toggle=trayMenu.Items.Add("显示别漏了");
-            trayMenu.Opening+=(s,e)=>toggle.Text=IsVisible?"收起到托盘":"显示别漏了";
-            toggle.Click+=(s,e)=>{if(IsVisible)Hide();else RestoreFromTray();};
+            // Right-click offers only 退出; a left click opens the window and × hides it to the tray.
             trayExit=trayMenu.Items.Add("退出别漏了");
             trayExit.Click+=(s,e)=>Close();
             tray=new System.Windows.Forms.NotifyIcon{Icon=trayImage,Text="别漏了",ContextMenuStrip=trayMenu};
@@ -309,8 +307,7 @@ partial class Tiny : Window {
         Expect(!t.ShowInTaskbar&&t.tray.Visible,"tray");
         Press(t.hideButton);Expect(!t.IsVisible&&t.tray.Visible,"hide");
         t.RestoreFromTray();Expect(t.IsVisible&&t.tray.Visible&&!t.ShowInTaskbar,"restore");
-        t.trayMenu.Items[0].PerformClick();Expect(!t.IsVisible,"menu hide");
-        t.trayMenu.Items[0].PerformClick();Expect(t.IsVisible,"menu restore");
+        Expect(t.trayMenu.Items.Count==1&&t.trayMenu.Items[0]==t.trayExit,"exit only");
         t.trayExit.PerformClick();Expect(t.ended&&t.tray==null,"exit");
         host.Shutdown();return 0;
     }
