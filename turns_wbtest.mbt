@@ -359,3 +359,17 @@ test "a space before a request opening separates two requests" {
   let explain = desktop_capture({ "text": "我是说 它怎么没自动划掉待办 这一条", "words": [], "ignore": [] })
   inspect(array_field(explain, "rows").length(), content="0")
 }
+
+///|
+test "a polite question with spaces stays one request instead of two halves" {
+  let q = desktop_capture({
+    "text": "能不能在我说可以 按你说的做 这类话的时候 把你刚刚说的当成待办记下来？",
+    "words": [],
+    "ignore": [],
+  })
+  let rows = array_field(q, "rows")
+  inspect(rows.length(), content="1")
+  assert_true(str(rows[0], "title").contains("按你说的做") && str(rows[0], "title").contains("当成待办"))
+  let mixed = desktop_capture({ "text": "检查手机布局 补上删除按钮", "words": [], "ignore": [] })
+  inspect(array_field(mixed, "rows").length(), content="2")
+}

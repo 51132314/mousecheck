@@ -53,6 +53,13 @@ fn stop_kind(text : String) -> String {
 }
 
 ///|
+/// A whole message that asks rather than tells.
+fn asking(t : String) -> Bool {
+  rx(t, "[？?]\\s*$") ||
+  rx(t, "^(?:能不能|能否|可不可以|可以不可以|是不是|是否|要不要|怎么|为什么|为啥|咋|有没有)")
+}
+
+///|
 /// An ambiguous edit may not overwrite either task.
 fn find_edit(rows : Array[Row], phrase : String, partial : Bool) -> Row? {
   let key = flat_key(phrase)
@@ -165,14 +172,21 @@ fn desktop_capture(input : Json) -> Json {
     part in divide(
       sub(
         // People often separate requests with a space; a space before a
-        // typical request opening ends the previous one.
-        t, "\\s+(?=添加|删除|修改|右键|双击|点击|改成|暂停后|继续无需|点击展开|点开查看|点击收起|默认折叠|再加一个|再添加|还要|同时支持|自动保存)|(?<=\\p{Script=Han})\\s+(?=(?:加|改|修|补上|检查|测试|调整|优化|把|给|帮我|顺便|另外|再)\\p{Script=Han})",
+        // typical request opening ends the previous one. A question is one
+        // sentence and is never split at its spaces.
+        t,
+        if asking(t) {
+          "\\s+(?=添加|删除|修改|右键|双击|点击|改成|暂停后|继续无需|点击展开|点开查看|点击收起|默认折叠|再加一个|再添加|还要|同时支持|自动保存)"
+        } else {
+          "\\s+(?=添加|删除|修改|右键|双击|点击|改成|暂停后|继续无需|点击展开|点开查看|点击收起|默认折叠|再加一个|再添加|还要|同时支持|自动保存)|(?<=\\p{Script=Han})\\s+(?=(?:加|改|修|补上|检查|测试|调整|优化|把|给|帮我|顺便|另外|再)\\p{Script=Han})"
+        },
         "；",
       ),
       "[\\r\\n；;。]+|[，,]?\\s*(?:并且|以及|还有|顺便|然后|再帮我|另外)\\s*(?=(?:加|把|帮|添|改|删|做|修|补|看|写|找|查|测|调|打|检查|换|让|给|去|确认|发|整理|记录))|[，,、]\\s*(?=(?:再|帮我|加|修改|删除|补上|检查|更新|修复|确认|记录|缩短|添加|做|写|测试|取消|不用|不要|改成|换成|把|支持|保存|导出|调整|设置|显示|隐藏))",
     ) {
     let v = sub(part, "^(\\d+[、.．)]\\s*|[-*]\\s*)", "").trim().to_owned()
-    if v == "" {
+    // A piece that asks something is not a request.
+    if v == "" || (v != t && rx(v, "[？?]\\s*$")) {
       continue
     }
     let swap = captures(
