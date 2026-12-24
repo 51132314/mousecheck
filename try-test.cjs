@@ -23,7 +23,7 @@ const step = async () => { await Promise.resolve(); const f = timers.shift(); if
   for (let i = 0; i < 4; i++) { await step(); seen.push(text(nodes.verdict)) }
   const tasks = nodes.tasks.children.map(li => li.className + ':' + li.children[1].textContent)
   assert.match(seen[0], /记下了 2 条/)
-  assert.match(seen[2], /小鼠拦下了 AI/)
+  assert.match(seen[2], /别漏了拦下了 AI/)
   assert.ok(nodes.log.children.some(m => m.className === 'msg nudge' && text(m).includes('导出 PDF')), 'nudge names the missing task')
   assert.deepEqual(tasks, ['done:给首页加一个搜索框', 'done:导出 PDF'])
   assert.match(seen[3], /补做完了/)

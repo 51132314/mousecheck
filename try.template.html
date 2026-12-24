@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>别漏了 · 在浏览器里试试</title>
 <link rel="icon" href="mouse.png">
-<meta name="claude:search" content="一个可以直接在浏览器里试用的 AI 编程待办监工演示：输入你的要求和 AI 的回复，右侧的小鼠清单会记录待办、在 AI 没做完就收工时拦下它，并在完成后打勾。浅色与深色界面，左边对话、右边清单，类似桌面悬浮待办小窗。">
+<meta name="claude:search" content="一个可以直接在浏览器里试用的 AI 编程待办监工演示：输入你的要求和 AI 的回复，右侧的待办清单会记录待办、在 AI 没做完就收工时拦下它，并在完成后打勾。浅色与深色界面，左边对话、右边清单，类似桌面悬浮待办小窗。">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#F6F7F1,#1B2017);--card:light-dark(#FFFFFF,#232A1E);--ink:light-dark(#2F3A28,#E3E8DA);
@@ -58,7 +58,7 @@ footer a{color:var(--sage)}
   <img class="logo" src="mouse.png" width="52" height="52" alt="">
   <h1>别漏了 · 在浏览器里试试</h1>
 </header>
-<p class="lead">把要求交给 AI，看小鼠怎么记、怎么拦、怎么打勾。这里运行的是与 Windows 小窗同一份 MoonBit 引擎（命令行接入那条路线），全部在你的浏览器里计算，不联网，刷新就清空。</p>
+<p class="lead">把要求交给 AI，看别漏了怎么记、怎么拦、怎么打勾。这里运行的是与 Windows 小窗同一份 MoonBit 引擎（命令行接入那条路线），全部在你的浏览器里计算，不联网，刷新就清空。</p>
 <main>
   <section aria-label="对话">
     <h2>对话</h2>
@@ -70,8 +70,8 @@ footer a{color:var(--sage)}
       <button type="button" id="asAi">以 AI 身份回复并收工</button>
     </div>
   </section>
-  <aside aria-label="小鼠的清单">
-    <div class="head"><strong>小鼠的清单</strong><span id="count">0 项</span></div>
+  <aside aria-label="别漏了的清单">
+    <div class="head"><strong>别漏了的清单</strong><span id="count">0 项</span></div>
     <ul id="tasks"></ul>
     <div id="verdict" class="verdict" role="status">还没有待办。</div>
     <div class="row">
@@ -81,7 +81,7 @@ footer a{color:var(--sage)}
   </aside>
 </main>
 <footer>
-  这条路线认得的说法比 Windows 小窗少，说得越明确越准，比如「已完成：……」。小鼠只根据 AI 的回复核对，无法检查文件是否真的改了。
+  这条路线认得的说法比 Windows 小窗少，说得越明确越准，比如「已完成：……」。别漏了只根据 AI 的回复核对，无法检查文件是否真的改了。
   源码、Windows 小窗和说明见 <a href="https://github.com/51132314/mousecheck">GitHub</a>。
 </footer>
 <script>const exports={};__MOON__</script>
@@ -166,13 +166,13 @@ footer a{color:var(--sage)}
       const named = (reason.match(/\[("(?:[^"\\]|\\.)*"(?:,"(?:[^"\\]|\\.)*")*)\]/) || [])[1]
       let items = []
       try { items = JSON.parse('[' + (named || '') + ']') } catch {}
-      say('nudge', '小鼠拦下了 AI', items.length ? `还有「${items.join('」「')}」没核实，请接着做。` : '还有没核实的事，请接着做。')
-      verdict('block', '小鼠拦下了 AI：它说收工，但清单里还有没做完的事。', reason)
+      say('nudge', '别漏了拦下了 AI', items.length ? `还有「${items.join('」「')}」没核实，请接着做。` : '还有没核实的事，请接着做。')
+      verdict('block', '别漏了拦下了 AI：它说收工，但清单里还有没做完的事。', reason)
     } else if (again) {
       again = false
-      verdict('', open.length ? '这是补做后的回复。小鼠每轮最多提醒一次，剩下的会留在清单里。' : '补做完了，清单全部核实。')
+      verdict('', open.length ? '这是补做后的回复。别漏了每轮最多提醒一次，剩下的会留在清单里。' : '补做完了，清单全部核实。')
     } else {
-      verdict('', open.length ? 'AI 收工了，这一轮小鼠没有再拦。' : rows().length ? 'AI 收工了，清单全部核实。' : 'AI 收工了，没有要跟进的事。')
+      verdict('', open.length ? 'AI 收工了，这一轮别漏了没有再拦。' : rows().length ? 'AI 收工了，清单全部核实。' : 'AI 收工了，没有要跟进的事。')
     }
   }
   function lock(on) {
