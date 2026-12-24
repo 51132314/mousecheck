@@ -250,3 +250,25 @@ test "questions to the assistant and approvals are not recorded, requests still 
     content="加个搜索框 | 修复登录页 | 让单元测试全部通过",
   )
 }
+
+///|
+test "a yes to 「按上面的修法，……吗？」 records the action, with its quote marks" {
+  let agree = fn(question : String) {
+    let d = desk()
+    ignore(desk_send(d, false, "修法如上。\n\n" + question))
+    ignore(desk_send(d, true, "可以"))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  inspect(
+    agree("要我按上面的修法，让「会……吗」「那……呢」这类问话和「X 通过」不再被记成待办吗？"),
+    content="让「会……吗」「那……呢」这类问话和「X 通过」不再被记成待办",
+  )
+  inspect(agree("要我照刚才说的，把导出改成 CSV 吗？"), content="把导出改成 CSV")
+  inspect(
+    agree("要我把「做好啦、全部做好了」这几种说法也修进去吗？"),
+    content="把「做好啦、全部做好了」这几种说法也修进去",
+  )
+  for vague in ["要我按这个做吗？", "要我按上面的修法做吗？", "要我照你说的来吗？"] {
+    inspect(agree(vague), content="")
+  }
+}

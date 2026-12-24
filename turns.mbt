@@ -647,7 +647,13 @@ fn permission_action(last : String) -> String {
   if m.length() < 2 {
     return ""
   }
-  let title = sub(m[1], "[（(][^）)]*[）)]|\\*\\*|[「」『』]", "")
+  // 「按上面的修法，把导出改成 CSV」: the reference before the comma is skipped,
+  // so the action after it decides. Quote marks stay, so examples read apart.
+  let title = sub(m[1], "[（(][^）)]*[）)]|\\*\\*", "")
+  let title = sub(
+    title, "^(?:照|按|就|依照|按照)?着?(?:上面|这个|那个|刚才|前面|你说的|我说的|上述|以上|这样|那样)的?(?:修法|方案|改法|做法|办法|思路|说的|讲的|步骤|计划)?来?[，,、]\\s*",
+    "",
+  )
     .trim(chars=" ，,。")
     .to_owned()
   if title.length() < 2 ||
