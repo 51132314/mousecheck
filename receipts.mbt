@@ -3,6 +3,12 @@
 /// verdict when the entire result names exactly one task.
 fn receipt_names(title : String, line : String) -> Bool {
   let s = line.replace_all(old="**", new="").trim(chars=" 。！!").to_owned()
+  // The exact title after 已完成： names the task, even if the title is itself
+  // a question that was recorded as a task.
+  if title.length() >= 2 &&
+    ["已完成：", "已完成:"].any(fn(p) { s.has_prefix(p) && s[p.length():].trim().to_owned() == title }) {
+    return true
+  }
   if title.length() < 2 ||
     has(s, [
       "?", "？", "\n", "示例", "例如", "假如", "如果", "原文", "引用",

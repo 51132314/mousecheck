@@ -100,6 +100,17 @@ fn style_key(s : String) -> String {
 
 ///|
 fn natural_equivalent(title : String, line : String) -> Bool {
+  // "改成 X" is done by "已改用 X", "换成了 X" or "改为 X" with the same X.
+  let swap = captures(
+    title, "^(?:把.{0,20}?)?(?:改成|换成|改为|换为|改用|换用)(.{2,24})$",
+  )
+  if swap.length() > 1 &&
+    rx_exact(
+      line,
+      "(?:改成|换成|改为|换为|改用|换用)了?" + regex_escape(swap[1]),
+    ) {
+    return true
+  }
   if title.has_prefix("排查") &&
     !rx(line, "定位|查明|原因|查到|排查") {
     return false
@@ -268,7 +279,7 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
       }
     }
     if rx(
-        s, "已经|已(?:完成|改|换|启用|解决|安装|隐藏|修|加|通过|验证|上线|更新|移除|美化|统一)|改好啦|换成了|改成了|已重新设计|查明|查到|原因是|已定位",
+        s, "已经|已(?:完成|改|换|启用|解决|安装|隐藏|修|加|通过|验证|上线|更新|移除|美化|统一)|改好啦|换成了|改成了|改用了|换用了|改为了|已重新设计|查明|查到|原因是|已定位",
       ) &&
       !s.has_prefix("已完成：") &&
       mark_unique(rows, s, fn(t) { natural_equivalent(t, s) }) {

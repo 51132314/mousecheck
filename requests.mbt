@@ -280,7 +280,10 @@ fn plain_request(v : String, tray : Bool) -> String {
     v.length() > 1500 ||
     v.has_prefix("#") ||
     v.contains("://") ||
-    status_only(v) {
+    status_only(v) ||
+    rx(
+      v, "这是啥|这是什么|又是啥|又是什么|是啥[？?]|啥意思|什么意思|是干嘛|干啥的|指的是什么|是指什么",
+    ) {
     return ""
   }
   let wish = captures(v, "^(?:我)?希望[，, ]*(.{2,52}?)[。！! ]*$")
