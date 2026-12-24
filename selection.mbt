@@ -293,3 +293,67 @@ fn source_label(input : Json) -> Json {
   }
   { "engine": "mousecheck/moonbit", "label": Json::string(label) }
 }
+
+///|
+extern "js" fn first_graphemes(s : String, n : Int) -> String =
+  #| (s, n) => { const g=[...new Intl.Segmenter().segment(s)].map(x=>x.segment); return g.length>n?g.slice(0,n).join('')+'…':s }
+
+///|
+/// Sources a person can choose when renaming a conversation. "" means automatic.
+let source_choices : Array[String] = [
+  "", "Codex", "Claude Code", "Cursor", "Gemini CLI", "Antigravity", "OpenCode",
+  "VS Code Copilot", "Windsurf", "通用接入", "未知",
+]
+
+///|
+/// The source and title shown for a conversation. What the person set by
+/// right-clicking comes first; otherwise the automatic rules decide.
+fn chat_label(input : Json) -> Json {
+  let sid = str(input, "sid")
+  let chosen = str(input, "customSource")
+  let source = if chosen != "" && source_choices.contains(chosen) {
+    chosen
+  } else {
+    str(source_label(input), "label")
+  }
+  let custom = sub(str(input, "customTitle").trim().to_owned(), "\\s+", " ")
+  let index = str(input, "indexName")
+  let shared_suffix = if flag(input, "indexShared") {
+    " · " + (if sid.length() > 5 { sid[sid.length() - 5:].to_owned() } else { sid })
+  } else {
+    ""
+  }
+  // A short label from the first task stays fixed once chosen (C# keeps it).
+  let short_name = if str(input, "alias") != "" && str(input, "alias") != "新对话" {
+    str(input, "alias")
+  } else if str(input, "firstTitle") == "" {
+    "新对话"
+  } else {
+    first_graphemes(sub(str(input, "firstTitle"), "\\s+", " "), 10)
+  }
+  let caption = str(input, "caption")
+  let order = match prop(input, "order") {
+    Number(n, ..) => n.to_int()
+    _ => 1
+  }
+  let (heading, title) = if sid == "" {
+    ("手动添加", "手动添加")
+  } else if custom != "" {
+    (source + " · " + custom, custom)
+  } else if index != "" {
+    (source + " · " + index + shared_suffix, index + shared_suffix)
+  } else if caption != "" {
+    (source + " · " + caption, caption)
+  } else {
+    let heading = source + " " + order.to_string() + "  ·  " + short_name
+    (heading, if short_name == "新对话" { heading } else { short_name })
+  }
+  {
+    "engine": "mousecheck/moonbit",
+    "source": Json::string(source),
+    "heading": Json::string(heading),
+    "title": Json::string(title),
+    "alias": Json::string(short_name),
+    "choices": Json::array(source_choices.map(Json::string)),
+  }
+}

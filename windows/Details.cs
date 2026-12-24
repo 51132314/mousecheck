@@ -165,7 +165,7 @@ partial class Tiny {
             inspections.Remove(id);turnTask.Remove(id);
             items.RemoveAll(a=>a.session==id);sessions.Remove(id);sessions.Remove(other);
             context.Remove(id);returned.Remove(id);watching.Remove(id);reviewNotes.Remove(id);
-            recentFault.Remove(id);lastTopic.Remove(id);nextProposal.Remove(id);
+            turnMemory.Remove(id);
         }
         smart=prior;Refresh();
     }

@@ -1,0 +1,245 @@
+///|
+/// A tiny stand-in for the Windows list: it applies the engine's changes the
+/// way C# does, so whole conversations can be replayed here.
+priv struct Chat {
+  rows : Array[Json]
+  mut memory : String
+  mut watching : Bool
+  mut next : Int
+  mut clock : Double
+}
+
+///|
+fn chat() -> Chat {
+  { rows: [], memory: "{}", watching: false, next: 0, clock: 1000000.0 }
+}
+
+///|
+fn titles(c : Chat) -> Array[String] {
+  c.rows.filter(fn(r) { !flag(r, "removed") }).map(fn(r) { str(r, "title") })
+}
+
+///|
+fn apply(c : Chat, result : Json) -> Unit {
+  c.memory = str(result, "memory")
+  for op in array_field(result, "ops") {
+    if str(op, "op") == "add" {
+      let raw = str(op, "raw")
+      let verdict = admit({
+        "title": prop(op, "title"),
+        "raw": Json::string(raw),
+        "existing": Json::array(c.rows.map(fn(r) -> Json {
+          {
+            "id": prop(r, "id"),
+            "title": prop(r, "title"),
+            "original": prop(r, "original"),
+            "signature": prop(r, "signature"),
+            "removed": prop(r, "removed"),
+            "manual": prop(r, "manual"),
+            "held": prop(r, "held"),
+            "closed": Json::boolean(flag(r, "done") || flag(r, "cancelled")),
+          }
+        })),
+      })
+      if str(verdict, "action") == "insert" {
+        c.next += 1
+        let original = if prop(op, "original") is String(o) { o } else { raw }
+        c.rows.push({
+          "id": Json::string("t" + c.next.to_string()),
+          "title": prop(verdict, "title"),
+          "original": Json::string(original),
+          "signature": prop(verdict, "sign"),
+          "follow": true,
+        })
+      }
+      continue
+    }
+    for i, r in c.rows {
+      if str(r, "id") == str(op, "id") && r is Object(m) {
+        for key in ["title", "original", "sign"] {
+          if prop(op, key) is String(v) {
+            m[if key == "sign" { "signature" } else { key }] = Json::string(v)
+          }
+        }
+        c.rows[i] = Json::object(m)
+      }
+    }
+  }
+  match str(result, "watching") {
+    "add" => c.watching = true
+    "remove" => c.watching = false
+    _ => ()
+  }
+}
+
+///|
+fn say(c : Chat, user : Bool, text : String, smart~ : Bool = false, feature~ : Bool = false) -> Json {
+  c.clock += 1000.0
+  let result = turn({
+    "user": Json::boolean(user),
+    "text": Json::string(text),
+    "feature": Json::boolean(feature),
+    "now": Json::number(c.clock),
+    "memory": Json::string(c.memory),
+    "items": Json::array(c.rows),
+    "smart": Json::boolean(smart),
+    "active": Json::boolean(c.watching),
+  })
+  apply(c, result)
+  result
+}
+
+///|
+test "a bare imperative takes the assistant's last offer, or nothing" {
+  for smart in [false, true] {
+    let c = chat()
+    let r = say(c, true, "做啊", smart~)
+    assert_true(str(r, "path") == "short" && c.rows.is_empty())
+    ignore(say(c, false, "我觉得还应该做一个**通用接入入口**，让其他编程工具也能把对话内容交给 mousecheck。", smart~))
+    let other = chat()
+    ignore(say(other, true, "加一个", smart~))
+    assert_true(other.rows.is_empty())
+    ignore(say(c, true, "做啊", smart~))
+    inspect(titles(c).join(","), content="做一个通用接入入口")
+    ignore(say(c, false, "我建议添加搜索框。也可以增加筛选。", smart~))
+    ignore(say(c, true, "那你现在加", smart~))
+    ignore(say(c, false, "我可以修复标题。", smart~))
+    ignore(say(c, true, "为什么", smart~))
+    ignore(say(c, true, "修吧", smart~))
+    inspect(titles(c).length(), content="1")
+  }
+}
+
+///|
+test "context survives a reaction, and status reports keep follow-up" {
+  for smart in [false, true] {
+    let c = chat()
+    ignore(say(c, false, "我建议把工具栏迁移到新版。", smart~))
+    ignore(say(c, true, "。。。。。。", smart~))
+    ignore(say(c, false, "对不起，我错了。", smart~))
+    ignore(say(c, true, "你倒是做啊？", smart~))
+    inspect(titles(c).join(","), content="把工具栏迁移到新版")
+    assert_true(c.watching)
+    let status = say(c, true, "保存了", smart~)
+    assert_true(flag(status, "returned"))
+    inspect(titles(c).length(), content="1")
+    assert_true(c.watching)
+    ignore(say(c, true, "刚才又没记也没催", smart~))
+    ignore(say(c, true, "一项都不勾，也把保存了误记为待办", smart~))
+    inspect(titles(c).length(), content="5")
+    assert_true(c.watching)
+  }
+}
+
+///|
+test "remembered offers expire after ten minutes" {
+  let c = chat()
+  ignore(say(c, false, "我觉得还应该做一个**通用接入入口**。"))
+  c.clock += memory_life
+  ignore(say(c, true, "做啊"))
+  assert_true(c.rows.is_empty())
+}
+
+///|
+test "a feature request is recorded, then refined by 默认开启 and nothing else" {
+  let phrase = "我觉得应该增加自由选择是否自动跟进该待办的功能"
+  let c = chat()
+  let r = say(c, true, phrase, feature=true)
+  inspect(str(r, "path"), content="feature")
+  inspect(titles(c).join(","), content="每条待办可单独开关自动跟进")
+  assert_true(c.watching)
+  let lonely = chat()
+  ignore(say(lonely, true, "默认关闭", feature=true))
+  assert_true(lonely.rows.is_empty())
+  ignore(say(c, true, "默认开启", feature=true))
+  inspect(titles(c).join(","), content="每条待办可单独开关自动跟进（默认开启）")
+  assert_true(str(c.rows[0], "original").contains(phrase))
+  // The refinement can be changed again while it is fresh.
+  ignore(say(c, true, "默认关闭", feature=true))
+  inspect(titles(c).join(","), content="每条待办可单独开关自动跟进（默认关闭）")
+  assert_false(str(c.rows[0], "original").contains("默认开启"))
+}
+
+///|
+test "a missing record is a repair task in either mode" {
+  for smart in [false, true] {
+    let c = chat()
+    ignore(say(c, true, "普通模式不记那条 优化一下", smart~, feature=true))
+    ignore(say(c, true, "普通模式不记那条 优化一下", smart~, feature=true))
+    inspect(titles(c).join(","), content="修复普通模式漏记需求的问题")
+  }
+}
+
+///|
+test "custom rules and ignore words leave short replies alone" {
+  let c = chat()
+  ignore(say(c, false, "我可以修复标题。"))
+  let custom = turn({ "user": true, "text": "修吧", "edited": true, "now": 1.0, "items": [] })
+  assert_false(flag(custom, "handled"))
+  let ignored = turn({ "user": true, "text": "随口一说 修吧", "ignore": ["随口一说"], "now": 1.0, "items": [] })
+  assert_true(flag(ignored, "handled"))
+  inspect(str(ignored, "watching"), content="remove")
+  assert_true(prop(ignored, "subject") == Json::null())
+}
+
+///|
+test "a new single task becomes what a later correction refers to" {
+  let r = remember_edit({
+    "before": ["a旧任务"],
+    "now": 5.0,
+    "memory": "{}",
+    "items": [
+      { "id": "a", "title": "旧任务" },
+      { "id": "b", "title": "新任务" },
+      { "id": "c", "title": "手动", "manual": true },
+    ],
+  })
+  inspect(strings(r, "aimIds").join(","), content="b")
+  assert_true(str(r, "memory").contains("\"fault\""))
+  let two = remember_edit({
+    "before": [],
+    "now": 5.0,
+    "memory": "{\"fault\":{\"v\":\"x\",\"at\":1}}",
+    "items": [{ "id": "a", "title": "一" }, { "id": "b", "title": "二" }, { "id": "c", "title": "三" }],
+  })
+  inspect(strings(two, "aimIds").length(), content="2")
+  assert_false(str(two, "memory").contains("fault"))
+  assert_true(is_bare_action("那你赶紧改一下吧！") && !is_bare_action("做一个搜索框"))
+}
+
+///|
+test "live captures and plans become explicit changes that spare user tasks" {
+  let rows : Json = [
+    { "id": "a", "title": "添加搜索按钮" },
+    { "id": "b", "title": "导出 CSV", "manual": true },
+  ]
+  let added = capture({ "text": "1. 添加保存按钮 2. 修改标题颜色", "rows": rows })
+  assert_true(flag(added, "changed"))
+  let ops = array_field(added, "ops")
+  inspect(ops.map(fn(o) { str(o, "title") }).join(","), content="添加保存按钮,修改标题颜色")
+  assert_true(ops.all(fn(o) { str(o, "op") == "add" && str(o, "original") == "1. 添加保存按钮 2. 修改标题颜色" }))
+  let renamed = array_field(capture({ "text": "第一项改成添加红色搜索按钮", "rows": rows }), "ops")
+  inspect(str(renamed[0], "title"), content="添加红色搜索按钮")
+  inspect(str(renamed[0], "id"), content="a")
+  // A manual task is never renamed by a capture.
+  let spared = capture({ "text": "第二项改成导出 PDF", "rows": rows })
+  assert_true(array_field(spared, "ops").all(fn(o) { str(o, "id") != "b" }))
+  let quiet = capture({ "text": "好的", "rows": rows })
+  assert_false(flag(quiet, "changed"))
+  let plan = plan_ops({
+    "rows": rows,
+    "writer": "智能模型",
+    "plan": [
+      { "action": "add", "title": "加说明", "source": "请加说明" },
+      { "action": "rename", "id": "a", "title": "添加蓝色搜索按钮", "source": "搜索按钮改成蓝色" },
+      { "action": "cancel", "id": "b" },
+      { "action": "cancel", "id": "missing" },
+    ],
+  })
+  let ops = array_field(plan, "ops")
+  inspect(ops.length(), content="2")
+  inspect(str(ops[0], "writer"), content="智能模型")
+  inspect(str(ops[0], "raw"), content="请加说明")
+  inspect(str(ops[1], "title"), content="添加蓝色搜索按钮")
+  inspect(str(ops[1], "sign"), content=flat_key("搜索按钮改成蓝色"))
+}

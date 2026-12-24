@@ -83,18 +83,9 @@ partial class Tiny {
     bool CaptureInCore(string sid,string text){
         if((smart&&CustomGuide)||(!smart&&(Edited(0)||Edited(1))))return false;
         var open=ForSession(sid).Where(t=>!t.cancelled&&!t.done).ToArray();
-        var output=RunCore(new{role="user",text,rows=open.Select(CoreRow).ToArray(),conservative=true});
-        if(!object.Equals(output["changed"],true))return false;
-        foreach(var r in CoreRows(output)){
-            var item=open.FirstOrDefault(t=>t.key==Field(r,"id"));
-            var title=Field(r,"title");
-            if(item==null){
-                AddAuto(sid,title,title,"本机规则",text.Length<=240&&!text.Contains("\n")?text:title);continue;
-            }
-            if(item.manual||item.hold)continue;
-            if(Field(r,"status")=="cancelled")item.cancelled=true;
-            else if(item.title!=title){item.title=title;item.original=text;item.sign=Flat(text);}
-        }
+        var output=RunCore(new{role="capture",text,rows=open.Select(CoreRow).ToArray()});
+        if(!On(output,"changed"))return false;
+        ApplyOps(sid,NodeList(output,"ops"));
         return true;
     }
     // Only MoonBit can accept a receipt. Never write a provisional checkmark.

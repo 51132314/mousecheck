@@ -413,6 +413,7 @@ fn group_options(
       },
     ),
     "canDelete": Json::boolean(can_delete),
+    "canRename": Json::boolean(sid != ""),
     "allowed": Json::boolean(allowed),
     "confirm": Json::string(confirm),
     "note": Json::string(note),

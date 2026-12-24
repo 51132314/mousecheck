@@ -86,6 +86,50 @@ partial class Tiny {
         return dialog.ShowDialog()==true;
     }
 
+    // Lets the person set the source and title shown for one conversation.
+    // Empty title and "自动判断" go back to the automatic rules.
+    void RenameChat(string sid){
+        if(writing||busy){Note("请先结束当前编辑或整理");return;}
+        var label=ChatLabel(sid);
+        string[] own;chatNames.TryGetValue(sid,out own);
+        var dialog=new Window{Title="修改来源和标题",Icon=base.Icon,FontFamily=FontFamily,Width=Math.Min(347,SystemParameters.WorkArea.Width),
+            SizeToContent=SizeToContent.Height,WindowStyle=WindowStyle.None,AllowsTransparency=true,
+            Background=System.Windows.Media.Brushes.Transparent,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Topmost=true,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,UseLayoutRounding=true};
+        if(!test)dialog.Owner=manager??this;
+        var content=new StackPanel{Margin=new Thickness(19,16,19,17)};
+        var card=new Border{CornerRadius=new CornerRadius(17),Margin=new Thickness(11),BorderBrush=B("#DDE1CE"),BorderThickness=new Thickness(1),Background=B("#FFFFFF"),Child=content,
+            Effect=new System.Windows.Media.Effects.DropShadowEffect{ShadowDepth=2,BlurRadius=12,Opacity=.17,Color=System.Windows.Media.Color.FromRgb(43,55,40)}};
+        var surface=new Grid();surface.Children.Add(card);dialog.Content=surface;
+        var header=G(37,-1,26);header.Height=31;Put(header,MouseFace(),0);
+        var heading=T("修改来源和标题",16);heading.FontWeight=FontWeights.SemiBold;Put(header,heading,1);
+        Put(header,I(cross,"关闭",()=>dialog.DialogResult=false),2);
+        header.MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)dialog.DragMove();};
+        content.Children.Add(header);
+        var titleCaption=T("标题（留空则自动）",12,muted);titleCaption.Margin=new Thickness(3,13,0,5);content.Children.Add(titleCaption);
+        var titleBox=new TextBox{Text=own==null||own[1]==""?Field(label,"title"):own[1],FontSize=14,Padding=new Thickness(8,6,8,6),MaxLength=40};
+        Label(titleBox,"标题");content.Children.Add(titleBox);
+        var sourceCaption=T("来源",12,muted);sourceCaption.Margin=new Thickness(3,11,0,5);content.Children.Add(sourceCaption);
+        var choices=StringList(label,"choices");
+        var sourceBox=new ComboBox{FontSize=14,Padding=new Thickness(8,5,8,5)};
+        foreach(var c in choices)sourceBox.Items.Add(c==""?"自动判断（现在是 "+SourceLabel(sid)+"）":c);
+        int current=own==null?0:Array.IndexOf(choices,own[0]);sourceBox.SelectedIndex=current<0?0:current;
+        Label(sourceBox,"来源");content.Children.Add(sourceBox);
+        var bar=G(-1,10,-1);bar.Margin=new Thickness(0,17,0,0);content.Children.Add(bar);
+        var back=T("取消",13,sage);back.HorizontalAlignment=HorizontalAlignment.Center;
+        var cancel=Btn(back,"取消",()=>dialog.DialogResult=false,"#E8EDD5","#DBE4C4",9);cancel.Height=34;cancel.IsCancel=true;Put(bar,cancel,0);
+        var go=T("保存",13,"#FFFFFF");go.HorizontalAlignment=HorizontalAlignment.Center;go.FontWeight=FontWeights.SemiBold;
+        var accept=Btn(go,"保存",()=>dialog.DialogResult=true,sage,"#455331",9);accept.Height=34;accept.IsDefault=true;Put(bar,accept,2);
+        dialog.ContentRendered+=(s,e)=>{titleBox.Focus();titleBox.SelectAll();};
+        if(test){dialog.Opacity=0;dialog.ShowActivated=false;dialog.Topmost=false;dialog.Loaded+=(s,e)=>dialog.Dispatcher.BeginInvoke(new Action(()=>Press(answerTest?accept:cancel)));}
+        if(dialog.ShowDialog()!=true)return;
+        string chosen=sourceBox.SelectedIndex>0?choices[sourceBox.SelectedIndex]:"";
+        string typed=titleBox.Text.Trim();
+        // Keeping the automatic title unchanged does not pin it.
+        if(own==null&&typed==Field(label,"title"))typed="";
+        if(chosen==""&&typed=="")chatNames.Remove(sid);else chatNames[sid]=new[]{chosen,typed};
+        Save();Refresh();
+    }
     bool Ask(string question){
         if(test)return answerTest;
         return MessageBox.Show(manager??this,question,"别漏了",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
@@ -115,7 +159,7 @@ partial class Tiny {
         string confirm=Field(state,"confirm");
         if(confirm!=""&&!Ask(confirm,SourceName(sid),Field(state,"note").Replace("{count}",ForSession(sid).Count().ToString())))return;
         liveTurns.Remove(sid);nudges.Remove(sid);savedReviews.Remove(sid);
-        watching.Remove(sid);returned.Remove(sid);context.Remove(sid);turnObject.Remove(sid);lastObject.Remove(sid);inspections.Remove(sid);turnTask.Remove(sid);nextProposal.Remove(sid);lastTopic.Remove(sid);recentFault.Remove(sid);fillerTurns.Remove(sid);
+        watching.Remove(sid);returned.Remove(sid);context.Remove(sid);turnObject.Remove(sid);turnMemory.Remove(sid);inspections.Remove(sid);turnTask.Remove(sid);
         lastDelivery.Remove(sid+"/user");lastDelivery.Remove(sid+"/answer");
         activeTurns.RemoveWhere(t=>t.StartsWith(sid,StringComparison.Ordinal));
         awaitNew.Add(sid);
@@ -182,6 +226,7 @@ partial class Tiny {
         var menu=PopupMenu();
         var op=Field(state,"toggle");
         if(op!="")menu.Items.Add(ChatOption(Field(state,"label"),op=="resume"?"M 4,2.8 L 13,8 L 4,13.2 Z":"M 5,3 V 13 M 11,3 V 13",false,()=>ChangeGroup(sid,op)));
+        if(On(state,"canRename"))menu.Items.Add(ChatOption("修改来源和标题",pencil,false,()=>RenameChat(sid)));
         if(On(state,"canDelete"))menu.Items.Add(ChatOption("删除",trash,true,()=>ChangeGroup(sid,"delete")));
         return menu;
     }
@@ -203,12 +248,7 @@ partial class Tiny {
     string chosen="";
     readonly Dictionary<string,Button> tabs=new Dictionary<string,Button>(), actions=new Dictionary<string,Button>();
     string Origin(string id){return SourceLabel(id);}
-    string ChatTitle(string id){
-        string[] meta;
-        if(names.TryGetValue(id,out meta))return meta[0]+(meta[2]=="shared"?" · "+id.Substring(Math.Max(0,id.Length-5)):"");
-        string name=SourceName(id);if(name.EndsWith("新对话"))return name;int cut=name.IndexOf('·');
-        return cut<0?name:name.Substring(cut+1).Trim();
-    }
+    string ChatTitle(string id){return Field(ChatLabel(id),"title");}
     Button Pill(string title,Action click,bool on){
         var t=T(title,12,on?sage:muted);t.Margin=new Thickness(12,0,12,0);t.HorizontalAlignment=HorizontalAlignment.Center;
         if(on)t.FontWeight=FontWeights.SemiBold;

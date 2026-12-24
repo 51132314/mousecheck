@@ -137,3 +137,36 @@ test "a conversation is called Codex only with evidence, otherwise unknown" {
   inspect(label({ "sid": "link/copilot/s1" }), content="VS Code Copilot")
   inspect(label({ "sid": "link/unknown/s1" }), content="未知")
 }
+
+///|
+test "your own source and title come first, then the automatic rules" {
+  let plain = "1f7c0f2e-0000-4000-8000-0000000abcde"
+  let label = fn(extra : Map[String, Json]) -> Json {
+    if !extra.contains("sid") {
+      extra["sid"] = Json::string(plain)
+    }
+    chat_label(Json::object(extra))
+  }
+  let auto = label({ "firstTitle": "把首页标题改成深绿色并居中", "order": 2 })
+  inspect(str(auto, "source"), content="未知")
+  inspect(str(auto, "title"), content="把首页标题改成深绿色…")
+  inspect(str(auto, "heading"), content="未知 2  ·  把首页标题改成深绿色…")
+  let mine = label({ "customSource": "Claude Code", "customTitle": "  黑客松  收尾 ", "firstTitle": "x" })
+  inspect(str(mine, "source"), content="Claude Code")
+  inspect(str(mine, "title"), content="黑客松 收尾")
+  inspect(str(mine, "heading"), content="Claude Code · 黑客松 收尾")
+  let source_only = label({ "customSource": "Cursor", "caption": "报表整理" })
+  inspect(str(source_only, "heading"), content="Cursor · 报表整理")
+  let bogus = label({ "customSource": "Notepad", "ticket": true })
+  inspect(str(bogus, "source"), content="Codex")
+  let indexed = label({ "indexed": "codex-tui", "indexName": "旅行", "indexShared": true })
+  inspect(str(indexed, "title"), content="旅行 · abcde")
+  let fresh = label({ "order": 3 })
+  inspect(str(fresh, "title"), content="未知 3  ·  新对话")
+  let kept = label({ "alias": "旧名字", "firstTitle": "新的第一条" })
+  inspect(str(kept, "title"), content="旧名字")
+  inspect(str(label({ "sid": "" }), "heading"), content="手动添加")
+  assert_true(strings(auto, "choices").contains("未知") && strings(auto, "choices")[0] == "")
+  assert_true(flag(group_options("x", false, false, true, ""), "canRename"))
+  assert_false(flag(group_options("", false, false, true, ""), "canRename"))
+}

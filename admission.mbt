@@ -12,6 +12,7 @@ fn admit(input : Json) -> Json {
   if title == "" ||
     key == "" ||
     source == "" ||
+    is_bare_action(title) ||
     title.has_prefix("[别漏了·收工核对]") {
     action = "ignore"
   } else {

@@ -480,6 +480,11 @@ fn advance(input : Json) -> Json {
     return admit(input)
   }
   match str(input, "role") {
+    "capture" => return capture(input)
+    "plan-ops" => return plan_ops(input)
+    "turn" => return turn(input)
+    "remember" => return remember_edit(input)
+    "chat-label" => return chat_label(input)
     "source" => return source_label(input)
     "codex-log" => return codex_event(input)
     "select" => return select_chat(input)
