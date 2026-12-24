@@ -33,7 +33,7 @@ partial class Tiny : Window {
     static readonly string appDir=AppDomain.CurrentDomain.BaseDirectory;
     static string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TinyTodoContest");
     static string file{get{return Path.Combine(folder,isolated?"offline-example.xml":"list.xml");}}
-    static bool test, demo, isolated;
+    static bool test, demo, isolated, keep;
     static string delivery="";
     readonly Dictionary<string,string> lastDelivery=new Dictionary<string,string>();
     readonly Dictionary<string,string> seenEvents=new Dictionary<string,string>();
@@ -543,7 +543,7 @@ partial class Tiny : Window {
                 catch(TimeoutException){
                     if(delivery=="follow"||delivery=="recover")return 4;
                     if(!start||test||(google?type!="SessionStart"&&!((autoGoogle||trial)&&type=="UserPromptSubmit"):type!="UserPromptSubmit"&&type!="SessionStart"))return 0;
-                    var launch=new System.Diagnostics.ProcessStartInfo(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName,isolated?"--window --offline":trial?"--window --trial":"--window"){UseShellExecute=true};
+                    var launch=new System.Diagnostics.ProcessStartInfo(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName,isolated?"--window --offline"+(keep?" --keep":""):trial?"--window --trial":"--window"){UseShellExecute=true};
                     System.Diagnostics.Process.Start(launch).Dispose();p.Connect(4400);
                 }
                 var writer=new StreamWriter(p,new System.Text.UTF8Encoding(false));writer.WriteLine(js.Serialize(subset));writer.Flush();
@@ -1885,6 +1885,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         Directory.CreateDirectory(folder);
         demo=false;
         isolated=args.Contains("--offline");
+        keep=args.Contains("--keep");
         trial=args.Contains("--trial");
         delivery=args.Contains("--recover")?"recover":args.Contains("--follow")?"follow":args.Contains("--hook")?"hook":"";
         bridge=(args.FirstOrDefault(a=>a.StartsWith("--bridge="))??"--bridge=").Substring(9);
@@ -1918,7 +1919,8 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
                     var clock=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2.6)};
                     clock.Tick+=(s,e)=>{if(!w.writing){w.Example(++step);if(step==5)clock.Stop();}};clock.Start();
                 }else w.Listen();
-                if(isolated||trial){
+                if(isolated&&keep)w.Title="别漏了 · 离线测试";
+                if(trial||(isolated&&!keep)){
                     w.Title=trial?"别漏了 · Gemini 测试":"别漏了 · 离线核对";
                     var quit=new DispatcherTimer{Interval=TimeSpan.FromSeconds(trial?150:14)};
                     quit.Tick+=(s,e)=>{quit.Stop();w.Close();};quit.Start();
