@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>别漏了 · 在浏览器里试试</title>
+<meta name="claude:search" content="一个可以直接在浏览器里试用的 AI 编程待办监工演示：输入你的要求和 AI 的回复，右侧的小鼠清单会记录待办、在 AI 没做完就收工时拦下它，并在完成后打勾。浅色与深色界面，左边对话、右边清单，类似桌面悬浮待办小窗。">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#F6F7F1,#1B2017);--card:light-dark(#FFFFFF,#232A1E);--ink:light-dark(#2F3A28,#E3E8DA);
+  --muted:light-dark(#727B68,#A3AC97);--line:light-dark(#DDE1CE,#38412F);--sage:light-dark(#5E7244,#A9BE86);
+  --sage-bg:light-dark(#E6EBD2,#2E3826);--user:light-dark(#EEF1E4,#2A3222);--ai:light-dark(#FFFFFF,#20271B);
+  --warn-bg:light-dark(#F6E9CF,#3A311D);--warn-ink:light-dark(#6B4E16,#EBD39C);--done:light-dark(#8A9478,#7F8A70)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+header,main,footer{max-width:1120px;margin:0 auto;padding:0 18px}
+header{padding-top:34px;display:flex;gap:14px;align-items:center}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.08;margin:0;font-weight:700}
+.lead{max-width:760px;margin:12px auto 26px;padding:0 18px;color:var(--muted)}
+main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+section,aside{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:600}
+.log{display:flex;flex-direction:column;gap:10px;min-height:260px;max-height:58vh;overflow:auto;padding:4px}
+.msg{max-width:88%;padding:9px 13px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg small{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+.msg.user{align-self:flex-end;background:var(--user)}
+.msg.ai{align-self:flex-start;background:var(--ai);border:1px solid var(--line)}
+.msg.nudge{align-self:flex-start;background:var(--warn-bg);color:var(--warn-ink);font-size:14px}
+.empty{color:var(--muted);font-size:14px;margin:auto;text-align:center}
+textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;resize:vertical;margin-top:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:11px;border:1px solid var(--line);background:var(--sage-bg);color:var(--sage);cursor:pointer}
+button.primary{background:var(--sage);color:var(--card);border-color:var(--sage);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--sage);outline-offset:2px}
+.head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.head strong{font-size:17px}.head span{margin-left:auto;color:var(--muted);font-size:14px}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:6px;align-items:start;padding:8px 10px;border-radius:10px;background:var(--bg)}
+li .mark{width:20px;height:20px;border-radius:50%;border:2px solid var(--sage);margin-top:3px;display:grid;place-items:center;font-size:13px;color:var(--card)}
+li.done .mark{background:var(--sage)}li.done .title{color:var(--done);text-decoration:line-through}
+li.cancelled .mark{border-color:var(--done)}li.cancelled .title{color:var(--done);text-decoration:line-through}
+li .proof{grid-column:2;font-size:12.5px;color:var(--muted)}
+.verdict{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--bg);font-size:14px;min-height:44px}
+.verdict.block{background:var(--warn-bg);color:var(--warn-ink)}
+details{margin-top:6px}summary{cursor:pointer}
+footer{color:var(--muted);font-size:14px;padding-top:22px;padding-bottom:40px}
+footer a{color:var(--sage)}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true"><circle cx="11" cy="13" r="8" fill="#B9C79C"/><circle cx="35" cy="13" r="8" fill="#B9C79C"/><circle cx="23" cy="26" r="15" fill="#829664"/><circle cx="17.5" cy="24" r="2" fill="#20271B"/><circle cx="28.5" cy="24" r="2" fill="#20271B"/><circle cx="23" cy="30" r="2.2" fill="#F2B8B0"/></svg>
+  <h1>别漏了 · 在浏览器里试试</h1>
+</header>
+<p class="lead">把要求交给 AI，看小鼠怎么记、怎么拦、怎么打勾。这里运行的是与 Windows 小窗同一份 MoonBit 引擎（命令行接入那条路线），全部在你的浏览器里计算，不联网，刷新就清空。</p>
+<main>
+  <section aria-label="对话">
+    <h2>对话</h2>
+    <div id="log" class="log" aria-live="polite"><p class="empty" id="empty">点右边的「播放示例」，或者在下面写一句要求试试。</p></div>
+    <label for="text" class="sr" style="position:absolute;left:-9999px">消息</label>
+    <textarea id="text" rows="3" placeholder="写一句要求，比如「1. 加搜索框 2. 导出 CSV」；或者写一段 AI 的回复，比如「已完成：加搜索框」"></textarea>
+    <div class="row">
+      <button type="button" class="primary" id="asUser">以你的身份发送</button>
+      <button type="button" id="asAi">以 AI 身份回复并收工</button>
+    </div>
+  </section>
+  <aside aria-label="小鼠的清单">
+    <div class="head"><strong>小鼠的清单</strong><span id="count">0 项</span></div>
+    <ul id="tasks"></ul>
+    <div id="verdict" class="verdict" role="status">还没有待办。</div>
+    <div class="row">
+      <button type="button" class="primary" id="play">播放示例</button>
+      <button type="button" id="reset">重来</button>
+    </div>
+  </aside>
+</main>
+<footer>
+  这条路线认得的说法比 Windows 小窗少，说得越明确越准，比如「已完成：……」。小鼠只根据 AI 的回复核对，无法检查文件是否真的改了。
+  源码、Windows 小窗和说明见 <a href="https://github.com/51132314/mousecheck">GitHub</a>。
+</footer>
+<script>const exports={};__MOON__</script>
+<script>
+{
+  const $ = id => document.getElementById(id)
+  const example = [
+    [true, '1. 给首页加一个搜索框 2. 把导出改成 CSV'],
+    [true, '第二项改成导出 PDF'],
+    [false, '已完成：给首页加一个搜索框，放在页面右上角。'],
+    [false, '已完成：导出 PDF，文件名带上日期。'],
+  ]
+  let state = '{}', turn = 0, again = false, busy = false
+
+  function rows() {
+    try { return JSON.parse(state).rows || [] } catch { return [] }
+  }
+  function say(kind, label, text) {
+    $('empty')?.remove()
+    const box = document.createElement('div')
+    box.className = 'msg ' + kind
+    const tag = document.createElement('small')
+    tag.textContent = label
+    box.append(tag, document.createTextNode(text))
+    $('log').append(box)
+    $('log').scrollTop = $('log').scrollHeight
+  }
+  function render() {
+    const list = rows()
+    $('tasks').replaceChildren(...list.map(r => {
+      const li = document.createElement('li')
+      li.className = r.status
+      const mark = document.createElement('span'); mark.className = 'mark'
+      mark.textContent = r.status === 'done' ? '✓' : ''
+      const title = document.createElement('span'); title.className = 'title'; title.textContent = r.title
+      li.append(mark, title)
+      if (r.status === 'done' && r.proof) {
+        const proof = document.createElement('span'); proof.className = 'proof'; proof.textContent = '依据：' + r.proof
+        li.append(proof)
+      }
+      return li
+    }))
+    const open = list.filter(r => r.status === 'open').length
+    $('count').textContent = list.length ? `${list.length} 项 · ${open} 项待办` : '0 项'
+  }
+  function verdict(kind, text, detail) {
+    const v = $('verdict')
+    v.className = 'verdict' + (kind ? ' ' + kind : '')
+    v.textContent = text
+    if (detail) {
+      const d = document.createElement('details')
+      const s = document.createElement('summary'); s.textContent = 'AI 收到的提醒原文'
+      d.append(s, document.createTextNode(detail))
+      v.append(d)
+    }
+  }
+  function send(user, raw) {
+    const text = raw.trim()
+    if (!text) return
+    if (user) { turn += 1; again = false }
+    const event = { session_id: 'web-demo', turn_id: 't' + turn, hook_event_name: user ? 'UserPromptSubmit' : 'Stop',
+      [user ? 'prompt' : 'last_assistant_message']: text, stop_hook_active: !user && again }
+    const before = rows().length
+    let reply = {}
+    try {
+      const out = JSON.parse(exports.hook(JSON.stringify(event), state))
+      if (out.state) state = JSON.stringify(out.state)
+      reply = out.response || {}
+    } catch (e) { verdict('', '引擎出错了：' + e.message); return }
+    say(user ? 'user' : 'ai', user ? '你' : 'AI', text)
+    render()
+    const open = rows().filter(r => r.status === 'open')
+    if (user) {
+      const added = rows().length - before
+      verdict('', added > 0 ? `记下了 ${added} 条。` : open.length ? '清单已按你的话更新。' : '这句话里没有要跟进的事。')
+      return
+    }
+    if (reply.decision === 'block') {
+      again = true
+      const reason = String(reply.reason || '')
+      // The reminder lists the open tasks as a JSON array of quoted titles.
+      const named = (reason.match(/\[("(?:[^"\\]|\\.)*"(?:,"(?:[^"\\]|\\.)*")*)\]/) || [])[1]
+      let items = []
+      try { items = JSON.parse('[' + (named || '') + ']') } catch {}
+      say('nudge', '小鼠拦下了 AI', items.length ? `还有「${items.join('」「')}」没核实，请接着做。` : '还有没核实的事，请接着做。')
+      verdict('block', '小鼠拦下了 AI：它说收工，但清单里还有没做完的事。', reason)
+    } else if (again) {
+      again = false
+      verdict('', open.length ? '这是补做后的回复。小鼠每轮最多提醒一次，剩下的会留在清单里。' : '补做完了，清单全部核实。')
+    } else {
+      verdict('', open.length ? 'AI 收工了，这一轮小鼠没有再拦。' : rows().length ? 'AI 收工了，清单全部核实。' : 'AI 收工了，没有要跟进的事。')
+    }
+  }
+  function lock(on) {
+    busy = on
+    for (const id of ['asUser', 'asAi', 'play', 'reset']) $(id).disabled = on
+  }
+  function reset() {
+    state = '{}'; turn = 0; again = false
+    $('log').replaceChildren()
+    const p = document.createElement('p'); p.className = 'empty'; p.id = 'empty'
+    p.textContent = '点右边的「播放示例」，或者在下面写一句要求试试。'
+    $('log').append(p)
+    render(); verdict('', '还没有待办。')
+  }
+  async function play() {
+    if (busy) return
+    reset(); lock(true)
+    const pause = matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 1500
+    for (const [user, text] of example) {
+      await new Promise(r => setTimeout(r, pause))
+      send(user, text)
+    }
+    lock(false)
+  }
+  $('asUser').addEventListener('click', () => { send(true, $('text').value); $('text').value = '' })
+  $('asAi').addEventListener('click', () => { send(false, $('text').value); $('text').value = '' })
+  $('play').addEventListener('click', play)
+  $('reset').addEventListener('click', reset)
+  render()
+}
+</script>
+</body>
+</html>
