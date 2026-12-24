@@ -414,6 +414,9 @@ fn turn(input : Json) -> Json {
   if !fields.contains("path") {
     fields["path"] = if flag(result, "handled") { "short" } else { "" }
   }
+  if !fields.contains("ops") {
+    fields["ops"] = []
+  }
   fields["memory"] = Json::string(Json::object(mem).stringify())
   fields["engine"] = "mousecheck/moonbit"
   Json::object(fields)

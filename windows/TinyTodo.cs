@@ -1498,7 +1498,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         KeepMemory(sid,r);
         object subject;
         if(r.TryGetValue("subject",out subject)&&subject is string){if((string)subject=="")turnObject.Remove(sid);else if(turnObject.Count<128||turnObject.ContainsKey(sid))turnObject[sid]=(string)subject;}
-        ApplyOps(sid,NodeList(r,"ops"));
+        if(r.ContainsKey("ops"))ApplyOps(sid,NodeList(r,"ops"));
         var aimIds=r.ContainsKey("aimIds")?StringList(r,"aimIds"):new string[0];
         var aimTitles=r.ContainsKey("aimTitles")?StringList(r,"aimTitles"):new string[0];
         if(aimIds.Length>0)Aim(sid,ForSession(sid).Where(t=>aimIds.Contains(t.key)));
