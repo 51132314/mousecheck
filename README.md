@@ -10,6 +10,8 @@
 
 所有判断都由 MoonBit 完成。普通版按预设或自定义的关键词判断，免费、离线，什么都不往外发；智能版接入你自己选的模型来审核。
 
+**[在浏览器里试试](https://51132314.github.io/mousecheck/)**：不用安装，打开就能看别漏了怎么记、怎么拦、怎么打勾。页面里运行的是同一份 MoonBit 引擎，全部在浏览器里计算，不联网。
+
 ## 下载与使用
 
 [下载 mousecheck v0.9.2 完整包](https://github.com/51132314/mousecheck/releases/download/v0.9.2/mousecheck.zip)
