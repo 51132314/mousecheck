@@ -4,7 +4,7 @@
 
 ## 下载与使用
 
-[下载 mousecheck v0.8.4 完整包](https://github.com/51132314/mousecheck/releases/download/v0.8.4/mousecheck.zip)
+[下载 mousecheck v0.9.0 完整包](https://github.com/51132314/mousecheck/releases/download/v0.9.0/mousecheck.zip)
 
 1. 在 Windows 10 / 11 上将 Node.js 20 或更新版本安装到默认位置。解压，双击「别漏了.exe」。
 2. 点「接入编程工具」，选择开发工具和项目。普通模式可直接使用，智能模式需要先配置模型。接入范围见下方表格。
@@ -222,4 +222,4 @@ AI 辅助：
 
 - 0.8.4 及以前主要使用 Codex 辅助编写代码、文档和测试。
 - 之后使用 Claude（Claude Code）辅助：把智能模式请求、工具配置与通知转换、窗口识别、Codex 补记、短句指代和清单增删改等判断从 C# 移到 MoonBit；加入作者旧审核脚本的收工规则、认不出来源时显示「未知」、右键修改来源和标题、听懂「第二个」「那两件」，以及重开后继续跟进。这些提交带有 Co-Authored-By 标注。
-- 目标和做法由作者决定。每项具体改动先写明做法，经作者同意后再实施。每一轮先在 Linux 上运行 MoonBit 测试，再由作者在 Windows 上运行小窗自检和模拟测试，验收通过后才上传。开发期间，小窗通过 Claude Code 接入实际盯着助手干活，实际跟进效果在这个过程中观察。
+- 目标和做法由作者决定。每项具体改动先写明做法，经作者同意后再实施。每一轮先在 Linux 上运行 MoonBit 测试，再由作者在 Windows 上运行小窗自检和模拟测试验收。开发期间，小窗通过 Claude Code 接入实际盯着助手干活，实际跟进效果在这个过程中观察。
