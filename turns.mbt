@@ -266,10 +266,25 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     return { "handled": true, "watching": "remove" }
   }
   let (listed, _) = recall(mem, "options", now)
+  let (asked, _) = recall(mem, "asked", now)
   if !user {
     let found = listed_options(text)
     if found.length() >= 2 {
       remember(mem, "options", found.join("\n"), now)
+    } else if asked_action(text) != "" {
+      remember(mem, "asked", asked_action(text), now)
+    }
+  } else if asked != "" && short_yes(text) {
+    // A short yes to a concrete question records what was asked.
+    simulate_add(list, asked, asked)
+    return {
+      "handled": false,
+      "subject": "",
+      "ops": [add_op(asked, asked, text)],
+      "aimTitles": [Json::string(asked)],
+      "watching": "add",
+      "returned": true,
+      "save": true,
     }
   } else if listed != "" {
     match pick_options(text, listed.split("\n").map(fn(s) { s.to_owned() }).collect()) {
@@ -576,6 +591,40 @@ fn kept_watch(input : Json) -> Json {
   })
   { "engine": "mousecheck/moonbit", "keep": Json::array(keep.map(Json::string)) }
 }
+
+///|
+/// The action an assistant reply asks permission for in its last question,
+/// such as 「要我把导出改成 CSV 吗？」. Vague questions give nothing.
+fn asked_action(text : String) -> String {
+  let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).collect().filter(fn(l) { l != "" })
+  if lines.is_empty() {
+    return ""
+  }
+  let last = lines[lines.length() - 1]
+  let m = captures(
+    last, "(?:要我|要不要我?|需要我|要不我)(.{2,80}?)(?:吗|么)?[？?]\\s*$",
+  )
+  if m.length() < 2 {
+    return ""
+  }
+  let title = sub(m[1], "[（(][^）)]*[）)]|\\*\\*|[「」『』]", "")
+    .trim(chars=" ，,。")
+    .to_owned()
+  if title.length() < 2 ||
+    title.length() > 60 ||
+    rx(title, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|这么(?:做|办|改)$|^(?:继续|做|改|开始)(?:吗|吧)?$") {
+    return ""
+  }
+  title
+}
+
+///|
+fn short_yes(text : String) -> Bool {
+  rx(
+    text.trim().to_owned(), "^(?:可以|好|好的|行|嗯|嗯嗯|做吧|改吧|来吧|搞吧|ok|按你说的(?:做|来|办)?|照你说的(?:做|来|办)?|就这么(?:办|做)|就照这个来|没问题)[吧呀啊啦哈！!。~～ ]*$",
+  )
+}
+
 
 ///|
 /// The options an assistant reply ends with: the last block of list items

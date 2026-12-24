@@ -100,16 +100,34 @@ fn style_key(s : String) -> String {
 
 ///|
 fn natural_equivalent(title : String, line : String) -> Bool {
-  // "改成 X" is done by "已改用 X", "换成了 X" or "改为 X" with the same X.
+  // "把 S 改成 X" is done by "已改用 X", "换成了 X", or "S 已经是 X (的)了".
   let swap = captures(
-    title, "^(?:把.{0,20}?)?(?:改成|换成|改为|换为|改用|换用)(.{2,24})$",
+    title, "^(?:把(.{0,20}?))?(?:改成|换成|改为|换为|改用|换用)(.{2,24})$",
   )
-  if swap.length() > 1 &&
-    rx_exact(
-      line,
-      "(?:改成|换成|改为|换为|改用|换用)了?" + regex_escape(swap[1]),
-    ) {
-    return true
+  if swap.length() > 2 {
+    let target = regex_escape(swap[2])
+    if rx_exact(line, "(?:改成|换成|改为|换为|改用|换用)了?" + target) {
+      return true
+    }
+    let subject = swap[1].trim().to_owned()
+    if subject.length() >= 2 &&
+      line.contains(subject) &&
+      rx_exact(line, "(?:已经是|现在是|已是|变成了?|都是)" + target) {
+      return true
+    }
+  }
+  // "给 P 加一个 O" is done by "O 已经加上了" or "已经加好了 O".
+  let add = captures(
+    title, "^(?:给|在|为)?(.{0,12}?)(?:加上|添加|增加|加|补上)(?:一个|一些|个|上)?(.{2,20})$",
+  )
+  if add.length() > 2 {
+    let object = regex_escape(add[2].trim().to_owned())
+    if rx_exact(
+        line,
+        object + "(?:也|都)?(?:已经|已)?(?:加上了|加好了|添加好了|添加了|加了|补上了|做好了|上线了)|(?:已经|已)(?:加上|加好|添加|补上)(?:了)?" + object,
+      ) {
+      return true
+    }
   }
   if title.has_prefix("排查") &&
     !rx(line, "定位|查明|原因|查到|排查") {
@@ -279,7 +297,7 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
       }
     }
     if rx(
-        s, "已经|已(?:完成|改|换|启用|解决|安装|隐藏|修|加|通过|验证|上线|更新|移除|美化|统一)|改好啦|换成了|改成了|改用了|换用了|改为了|已重新设计|查明|查到|原因是|已定位",
+        s, "已经|已(?:完成|改|换|启用|解决|安装|隐藏|修|加|通过|验证|上线|更新|移除|美化|统一)|改好啦|换成了|改成了|改用了|换用了|改为了|加上了|加好了|现在是.{1,24}了|已重新设计|查明|查到|原因是|已定位",
       ) &&
       !s.has_prefix("已完成：") &&
       mark_unique(rows, s, fn(t) { natural_equivalent(t, s) }) {

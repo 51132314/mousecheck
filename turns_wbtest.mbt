@@ -334,3 +334,28 @@ test "options from one reply are recorded when the next message picks them" {
   ignore(say(late, true, "都做"))
   assert_true(late.rows.is_empty())
 }
+
+///|
+test "a short yes to a concrete question records what was asked" {
+  inspect(asked_action("改好了。\n\n要我把导出改成 CSV 吗？"), content="把导出改成 CSV")
+  inspect(asked_action("要不要加一个深色模式？"), content="加一个深色模式")
+  inspect(asked_action("要我照这个改法做吗？"), content="")
+  inspect(asked_action("要我继续吗？"), content="")
+  inspect(asked_action("要我把导出改成 CSV 吗？\n\n另外，标题我也看过了。"), content="")
+  let c = chat()
+  ignore(say(c, false, "页面改好了。要我顺便把导出改成 CSV 吗？"))
+  ignore(say(c, true, "按你说的做"))
+  inspect(titles(c).join(","), content="顺便把导出改成 CSV")
+  let other = chat()
+  ignore(say(other, false, "要我把导出改成 CSV 吗？"))
+  ignore(say(other, true, "先不用"))
+  assert_true(other.rows.is_empty())
+}
+
+///|
+test "a space before a request opening separates two requests" {
+  let r = desktop_capture({ "text": "检查手机布局 补上删除按钮", "words": [], "ignore": [] })
+  inspect(array_field(r, "rows").map(fn(o) { str(o, "title") }).join(" | "), content="检查手机布局 | 补上删除按钮")
+  let explain = desktop_capture({ "text": "我是说 它怎么没自动划掉待办 这一条", "words": [], "ignore": [] })
+  inspect(array_field(explain, "rows").length(), content="0")
+}

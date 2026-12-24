@@ -72,3 +72,16 @@ test "a promise quoted as an example is not the assistant's own promise" {
   let named = commitments("我会修复「导出」按钮。", [], "")
   inspect(named.length(), content="1")
 }
+
+///|
+test "natural replies complete tasks without a 已完成 template" {
+  inspect(status_after("给首页加一个搜索框", "搜索框已经加上了。"), content="done")
+  inspect(status_after("给首页加一个搜索框", "已经加好了搜索框，放在右上角。"), content="done")
+  inspect(status_after("把标题改成蓝色", "做好了，标题已经是蓝色的了。"), content="done")
+  inspect(status_after("把按钮改成圆角", "按钮现在是圆角了。"), content="done")
+  // Plans, other objects and other subjects stay open.
+  inspect(status_after("给首页加一个搜索框", "准备加上搜索框。"), content="open")
+  inspect(status_after("给首页加一个搜索框", "筛选已经加上了。"), content="open")
+  inspect(status_after("把标题改成蓝色", "背景已经是蓝色的了。"), content="open")
+  inspect(status_after("把标题改成蓝色", "标题还不是蓝色。"), content="open")
+}
