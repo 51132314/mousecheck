@@ -1,5 +1,7 @@
 # mousecheck · 别漏了
 
+[![CI](https://github.com/51132314/mousecheck/actions/workflows/ci.yml/badge.svg)](https://github.com/51132314/mousecheck/actions/workflows/ci.yml)
+
 用 AI 开发时，常会遇到 AI 没完成任务，或者只完成一部分就擅自停工。别漏了会自动记录你在对话中提出的需求，在 AI 没做完却停下时督促它继续，让你在 AI 工作的时候可以放心做别的事，不用一直「监工」。
 
 - **AI 只做了一部分就停工**：小鼠对照它的最终回复逐项核对，发现没做完，就自动发消息请它补做。
