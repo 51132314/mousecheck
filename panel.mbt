@@ -166,8 +166,10 @@ fn panel(input : Json) -> Json {
       !hidden.contains(id) &&
       !waiting.contains(id)
     let count = group.finished.length()
+    // Finished and cancelled tasks fold away together.
+    let closed = count + group.cancelled.length()
     let reveal = done_open.contains(id)
-    if reveal && count > 0 {
+    if reveal && closed > 0 {
       keep.push(id)
     }
     if show && has_named {
@@ -214,20 +216,32 @@ fn panel(input : Json) -> Json {
         continue
       }
     }
-    for tier in [group.pending, group.cancelled, group.finished] {
+    let dropped = group.cancelled.length()
+    for tier in [group.pending, group.finished, group.cancelled] {
       if tier.length() == 0 {
         continue
       }
-      if flag(tier[0], "done") {
+      let first_closed = (flag(tier[0], "done") && count > 0) ||
+        (flag(tier[0], "cancelled") && count == 0)
+      if first_closed {
+        let text = if count > 0 && dropped > 0 {
+          "已完成 " + count.to_string() + " 项 · 已取消 " + dropped.to_string() + " 项"
+        } else if count > 0 {
+          "已完成 " + count.to_string() + " 项"
+        } else {
+          "已取消 " + dropped.to_string() + " 项"
+        }
         nodes.push({
           "kind": "completed",
           "sid": Json::string(id),
-          "text": Json::string("已完成 " + count.to_string() + " 项"),
+          "text": Json::string(text),
           "open": Json::boolean(reveal),
         })
-        if !reveal {
-          continue
-        }
+      }
+      if tier.length() > 0 && !flag(tier[0], "done") && !flag(tier[0], "cancelled") {
+        ()
+      } else if !reveal {
+        continue
       }
       for t in tier {
         if writing && editing != "" && editing == str(t, "id") {

@@ -248,3 +248,43 @@ test "conversation manager filters and does not restore a hidden paused conversa
     content="当前  ·  1 项待办",
   )
 }
+
+///|
+test "cancelled tasks fold away with finished ones" {
+  let layout = fn(items : Json, open : Bool) {
+    let plan = panel({
+      "items": items,
+      "current": "c",
+      "doneOpen": if open { ["c"] } else { [] },
+    })
+    array_field(plan, "nodes")
+    .filter(fn(n) { str(n, "kind") != "heading" })
+    .map(fn(n) {
+      match str(n, "kind") {
+        "card" => "card:" + str(n, "id")
+        "completed" => "fold:" + str(n, "text")
+        k => k
+      }
+    })
+    .join(" / ")
+  }
+  let mixed : Json = [
+    { "sid": "c", "id": "a", "title": "做统一顺序", "done": true },
+    { "sid": "c", "id": "b", "title": "加搜索框" },
+    { "sid": "c", "id": "d", "title": "改标题", "cancelled": true },
+    { "sid": "c", "id": "e", "title": "排查漏勾", "done": true },
+  ]
+  inspect(layout(mixed, false), content="card:b / fold:已完成 2 项 · 已取消 1 项")
+  inspect(
+    layout(mixed, true),
+    content="card:b / fold:已完成 2 项 · 已取消 1 项 / card:a / card:e / card:d",
+  )
+  let only_cancelled : Json = [
+    { "sid": "c", "id": "b", "title": "加搜索框" },
+    { "sid": "c", "id": "d", "title": "改标题", "cancelled": true },
+  ]
+  inspect(layout(only_cancelled, false), content="card:b / fold:已取消 1 项")
+  inspect(layout(only_cancelled, true), content="card:b / fold:已取消 1 项 / card:d")
+  let only_done : Json = [{ "sid": "c", "id": "a", "title": "做统一顺序", "done": true }]
+  inspect(layout(only_done, false), content="fold:已完成 1 项")
+}
