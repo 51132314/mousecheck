@@ -231,6 +231,18 @@ fn local_user(flow : Flow) -> Unit {
   if text == "" {
     return
   }
+  // 「网页解释文字太多了吧 把主体放大」: complaints become requests, and a later
+  // 「把主体 / 它 / 这个」 carries what the message is about. Both keep the
+  // whole message as the original.
+  let plain_rules = if smart {
+    !flag(input, "customGuide")
+  } else {
+    !flag(input, "edited")
+  }
+  let text = if plain_rules { reframe(flow, text) } else { text }
+  if text == "" {
+    return
+  }
   // 「问话和通过都别记」: a change the program should make is work to do.
   if !(smart && flag(input, "customGuide")) {
     for p in message_pieces(text) {
@@ -308,6 +320,108 @@ fn prohibition(piece : String) -> (String, String, String)? {
     Some(("restraint", if verb.length() > 0 { verb[0] } else { "" }, object))
   } else {
     Some(("change", p, head))
+  }
+}
+
+///|
+/// 「X 太多 / 太小 / 太大 / 太长了」 as the request it implies: (title, X).
+/// 「现在太小了」 names no thing and gives nothing.
+fn complaint_task(piece : String) -> (String, String)? {
+  let m = captures(
+    piece.trim().to_owned(), "^(.{1,16}?)(?:也|还|都)?(?:太|有点|有些)(多|小|大|长)了?(?:吧|啊|呀|哦|啦)?[。！!～~]*$",
+  )
+  if m.length() < 3 {
+    return None
+  }
+  let x = sub(m[1], "(?:的|也|还|都)+$", "").trim().to_owned()
+  if x == "" ||
+    rx(
+      x, "^(?:现在|这样|那样|感觉|好像|有点|还是|它|这个|那个|这|那|目前|今天|整体来说|总之|其实|就是)$|[我你]",
+    ) {
+    return None
+  }
+  let title = match m[2] {
+    "多" => "精简" + x
+    "小" => "把" + x + "放大"
+    "大" => "把" + x + "缩小"
+    _ => "缩短" + x
+  }
+  Some((title, x))
+}
+
+///|
+/// The thing a phrase is about: 「网页解释文字」 is about 「网页」.
+fn head_noun(x : String) -> String {
+  let head = sub(
+    x, "(?:的|解释|文字|字体|字|里|上|中|按钮|标题|颜色|内容|部分|主体|界面|区域).*$",
+    "",
+  )
+  if head.length() >= 2 {
+    head
+  } else {
+    x
+  }
+}
+
+///|
+/// A request whose object is only 「主体」「它」「这个」…, with the thing the
+/// message is about put in: 「把主体放大」 → 「把网页主体放大」.
+fn with_topic(piece : String, topic : String, subject : String) -> String? {
+  let p = piece.trim(chars=" 。！!").to_owned()
+  if topic == "" || p.contains(topic) {
+    return None
+  }
+  let pronoun = captures(p, "^(.*?把)(它|这个|那个)(.+)$")
+  if pronoun.length() > 3 {
+    return Some(pronoun[1] + (if subject != "" { subject } else { topic }) + pronoun[3])
+  }
+  let part = captures(p, "^(.*?把)(主体|整体|内容|文字|字体|字|界面|页面)(.+)$")
+  if part.length() > 3 {
+    return Some(part[1] + topic + part[2] + part[3])
+  }
+  let verb = captures(p, "^(放大|缩小|调大|调小|精简|简化|删掉|去掉)(主体|整体|内容|文字|字体|字|界面|页面)(.*)$")
+  if verb.length() > 3 {
+    return Some(verb[1] + topic + verb[2] + verb[3])
+  }
+  None
+}
+
+///|
+/// Records complaints and topic-carrying requests from a user message and
+/// returns the rest of the message for the usual reading.
+fn reframe(flow : Flow, text : String) -> String {
+  let pieces = message_pieces(text)
+  let rest : Array[String] = []
+  let mut topic = ""
+  let mut subject = ""
+  let mut changed = false
+  for p in pieces {
+    match complaint_task(p) {
+      Some((title, x)) => {
+        add_task(flow, title, p, "本机规则", original=flow.text)
+        subject = x
+        if topic == "" {
+          topic = head_noun(x)
+        }
+        changed = true
+        continue
+      }
+      None => ()
+    }
+    match with_topic(p, topic, subject) {
+      Some(title) => {
+        add_task(flow, title, p, "本机规则", original=flow.text)
+        changed = true
+        continue
+      }
+      None => ()
+    }
+    rest.push(p)
+  }
+  if changed {
+    rest.join("，")
+  } else {
+    text
   }
 }
 

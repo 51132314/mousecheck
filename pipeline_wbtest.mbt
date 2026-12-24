@@ -436,3 +436,42 @@ test "the window's wish check through the local reading" {
   desk_local_send(key, true, "自动记录的修复通过了测试。这个改了吗")
   inspect(key.items.length(), content="0")
 }
+
+///|
+test "complaints become requests and a later 把主体 / 它 carries the topic" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  inspect(record("网页解释文字太多了吧 把主体放大 现在太小了"), content="精简网页解释文字 | 把网页主体放大")
+  inspect(record("字太小了"), content="把字放大")
+  inspect(record("这个按钮太大了"), content="把这个按钮缩小")
+  inspect(record("说明文字太长了"), content="缩短说明文字")
+  inspect(record("首页的按钮太小了，把它放大"), content="把首页的按钮放大")
+  inspect(record("现在太小了"), content="")
+  inspect(record("把字体调大"), content="把字体调大")
+  // The whole message stays as the original.
+  let d = desk()
+  ignore(desk_send(d, true, "网页解释文字太多了吧 把主体放大"))
+  inspect(str(d.items[1], "original"), content="网页解释文字太多了吧 把主体放大")
+}
+
+///|
+test "可以 followed by more records what was agreed, then reads the rest" {
+  let d = desk()
+  ignore(desk_send(d, false, "搜索框加好了。要我把导出改成 CSV 吗？"))
+  ignore(desk_send(d, true, "可以 顺便把标题改成蓝色"))
+  inspect(d.items.map(fn(i) { str(i, "title") }).join(" | "), content="把导出改成 CSV | 把标题改成蓝色")
+  // A question about 「这三点」 or a quoted example in a list item names nothing.
+  let list = desk()
+  ignore(desk_send(list, false, "修法：\n1. 标题开头的「再」去掉。\n2. 示例换回「再把导出改成 CSV」。\n\n要我按这三点改吗？"))
+  ignore(desk_send(list, true, "可以 网页解释文字太多了吧"))
+  inspect(list.items.map(fn(i) { str(i, "title") }).join(" | "), content="精简网页解释文字")
+  for q in ["要我把这三处都改了吗？", "要我把这些都改了吗？"] {
+    let v = desk()
+    ignore(desk_send(v, false, q))
+    ignore(desk_send(v, true, "可以"))
+    inspect(v.items.length(), content="0")
+  }
+}

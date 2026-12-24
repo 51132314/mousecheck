@@ -239,3 +239,13 @@ test "我先 / 我也 + action + 了 reports work done, not a promise" {
   inspect(promised("我先看了一下代码，再改标题。"), content="改标题")
   inspect(promised("我马上检查导出路径。"), content="检查导出路径")
 }
+
+///|
+test "我会把 X 改成 Y and 我马上把 X 加上 are promises" {
+  let promised = fn(t : String) { commitments(t, [], "").map(fn(p) { str(p, "title") }).join(" | ") }
+  inspect(promised("我会把标题改成蓝色。"), content="把标题改成蓝色")
+  inspect(promised("我马上把搜索框加上。"), content="把搜索框加上")
+  inspect(promised("我把标题改错了。"), content="")
+  inspect(promised("如果需要，我会把导出改成 CSV。"), content="")
+  inspect(promised("我会把标题改成蓝色吗？"), content="")
+}

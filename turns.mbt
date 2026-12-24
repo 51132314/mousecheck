@@ -276,7 +276,7 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     if agreed.length() > 0 {
       remember(mem, "asked", agreed.join("\n"), now)
     }
-  } else if asked != "" && short_yes(text) {
+  } else if asked != "" && (short_yes(text) || leading_yes(text)) {
     // A short yes records what was asked, or what the reply recommended.
     let titles = asked.split("\n").map(fn(t) { t.to_owned() }).collect()
     for title in titles {
@@ -658,7 +658,7 @@ fn permission_action(last : String) -> String {
     .to_owned()
   if title.length() < 2 ||
     title.length() > 60 ||
-    rx(title, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|这么(?:做|办|改)$|^(?:继续|做|改|开始|动手|开工|开干|干|进行|执行|处理|修|弄|搞|接着做|开始做|动手做)(?:吗|吧)?$|哪|什么|怎么|多少|几个") {
+    rx(title, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|^(?:照|按|就)?(?:这|那|上面|下面|以上|上述)[一二两三四五六七八九十几]*(?:点|项|条|处|个|些|样)|(?:这|那|上面|以上|上述)[一二两三四五六七八九十几]+(?:点|项|条|处|个|些)|^把?(?:这些|那些|上面这些|以上)(?:都|全部|一起)?(?:改|做|修|处理|弄)|这么(?:做|办|改)$|^(?:继续|做|改|开始|动手|开工|开干|干|进行|执行|处理|修|弄|搞|接着做|开始做|动手做)(?:吗|吧)?$|哪|什么|怎么|多少|几个") {
     return ""
   }
   title
@@ -792,6 +792,9 @@ fn marked_before(text : String, first_question : String) -> String {
     return ""
   }
   let before = all[at - 1]
+  if rx(before, "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)") {
+    return ""
+  }
   let m = captures(before, "(?:\\*\\*([^*]{2,40})\\*\\*|「([^」]{2,40})」)(?![：:])[^「*]*$")
   if m.length() < 3 {
     return ""
@@ -801,6 +804,13 @@ fn marked_before(text : String, first_question : String) -> String {
     return ""
   }
   agreed_title(item, true)
+}
+
+///|
+/// 「可以 网页解释文字太多了吧」: a yes first, then more to read.
+fn leading_yes(text : String) -> Bool {
+  let m = captures(text.trim().to_owned(), "^([^\\s，,。！!]+)[\\s，,。！!]+(.+)$")
+  m.length() > 2 && short_yes(m[1])
 }
 
 ///|
