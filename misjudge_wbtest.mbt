@@ -85,3 +85,55 @@ test "natural replies complete tasks without a 已完成 template" {
   inspect(status_after("把标题改成蓝色", "背景已经是蓝色的了。"), content="open")
   inspect(status_after("把标题改成蓝色", "标题还不是蓝色。"), content="open")
 }
+
+///|
+test "everyday ways of saying done complete a named task" {
+  for reply in [
+    "统一顺序做完了。", "统一顺序全部做完了。", "「统一顺序」做完了。", "统一顺序弄好了。",
+    "统一顺序弄完了。", "统一顺序搞定了。", "统一顺序处理完了。",
+  ] {
+    inspect(status_after("做统一顺序", reply), content="done")
+  }
+  for reply in ["搜索框加完了。", "搜索框写好了。", "搜索框写完了。", "搜索框搞定了。"] {
+    inspect(status_after("添加搜索框", reply), content="done")
+  }
+  inspect(status_after("修改说明", "说明改完了。"), content="done")
+  // The proof keeps the assistant's own words.
+  let r = advance({
+    "role": "assistant",
+    "text": "统一顺序搞定了。",
+    "rows": [{ "id": "k", "title": "做统一顺序", "follow": true }],
+    "desktop": true,
+  })
+  inspect(str(array_field(r, "rows")[0], "proof"), content="统一顺序搞定了")
+}
+
+///|
+test "not done, unsure, asked, or naming nothing stays open" {
+  for reply in [
+    "统一顺序还没做完。", "统一顺序做完了吗？", "统一顺序也许做完了。", "统一顺序没做完。",
+    "全部做完了。", "都搞定了。",
+  ] {
+    inspect(status_after("做统一顺序", reply), content="open")
+  }
+  inspect(status_after("添加搜索框", "搜索框还没加完。"), content="open")
+}
+
+///|
+test "也 between the subject and the verb does not hide the second task" {
+  let r = advance({
+    "role": "assistant",
+    "text": "搜索框加好了，标题也改成蓝色了。",
+    "rows": [
+      { "id": "a", "title": "添加搜索框", "follow": true },
+      { "id": "b", "title": "标题改成蓝色", "follow": true },
+    ],
+    "desktop": true,
+  })
+  inspect(
+    array_field(r, "rows").map(fn(x) { str(x, "status") }).join(","),
+    content="done,done",
+  )
+  inspect(status_after("修改说明", "说明也改完了。"), content="done")
+  inspect(status_after("标题改成蓝色", "标题也没改。"), content="open")
+}

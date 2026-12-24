@@ -174,7 +174,7 @@ fn grouped_results(rows : Array[Row], text : String) -> Unit {
   for raw in text.split("\n") {
     let line = raw.trim().to_owned()
     if rx(
-        line, "^(?:我|已经|已|功能|两版|两个版本|都|全部|本次|这次|已全部|两版都|已成功|现在|都已)*(?:做好啦|做好了|完成了|改好了|已完成|完成|启用|上线|安装|已启用|已更新|已安装|已上线)(?:[，,].{0,18}已(?:启用|安装|上线|更新))?[！!:： ]*$",
+        done_words(line), "^(?:我|已经|已|功能|两版|两个版本|都|全部|本次|这次|已全部|两版都|已成功|现在|都已)*(?:做好啦|做好了|完成了|改好了|已完成|完成|启用|上线|安装|已启用|已更新|已安装|已上线)(?:[，,].{0,18}已(?:启用|安装|上线|更新))?[！!:： ]*$",
       ) {
       summary = line
       continue
@@ -229,6 +229,21 @@ fn grouped_results(rows : Array[Row], text : String) -> Unit {
 }
 
 ///|
+/// Everyday ways of saying a task is finished, read as the forms the rules
+/// below know: 「做完了」「弄好了」「搞定了」 as 「做好了」, 「改完了」 as
+/// 「改好了」, 「加完了」 as 「加好了」, and a 「也」 between the subject and
+/// the verb dropped (「标题也改成蓝色了」). Negations and questions keep the
+/// words that rule them out (没, 吗).
+fn done_words(s : String) -> String {
+  let s = sub(s, "(?<=[\\p{Script=Han}A-Za-z0-9])也(?!许)", "")
+  let s = sub(
+    s, "(?:全部|都)?(?:做完|弄完|弄好|搞定|写完|写好|处理完)了", "做好了",
+  )
+  let s = sub(s, "(?:全部|都)?改完了", "改好了")
+  sub(s, "(?:全部|都)?加完了", "加好了")
+}
+
+///|
 fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
   let custom = flag(input, "custom")
   let manual = flag(input, "desktop")
@@ -258,6 +273,9 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
       mark_unique(rows, s, fn(t) { t == exact[1] }, manual~) {
       continue
     }
+    // Matching reads everyday wording; the proof keeps the AI's own words.
+    let proof = s
+    let s = done_words(s)
     if s.length() > 220 ||
       pending_line(s) ||
       rx(
@@ -277,7 +295,7 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
       ignore(
         mark_unique(
           rows,
-          s,
+          proof,
           fn(t) { flat_key(t) == "改成" + color[1] },
           manual~,
         ),
@@ -293,14 +311,14 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
       if rx(
           s, "已|完成|做好了|改好了|调整了|更新了|移除了|删掉了|修好了|添加了|新增了|修复了|测试通过|检查通过|加好了",
         ) {
-        ignore(mark_unique(rows, s, fn(t) { same_operation(t, part) }))
+        ignore(mark_unique(rows, proof, fn(t) { same_operation(t, part) }))
       }
     }
     if rx(
         s, "已经|已(?:完成|改|换|启用|解决|安装|隐藏|修|加|通过|验证|上线|更新|移除|美化|统一)|改好啦|换成了|改成了|改用了|换用了|改为了|加上了|加好了|现在是.{1,24}了|已重新设计|查明|查到|原因是|已定位",
       ) &&
       !s.has_prefix("已完成：") &&
-      mark_unique(rows, s, fn(t) { natural_equivalent(t, s) }) {
+      mark_unique(rows, proof, fn(t) { natural_equivalent(t, s) }) {
       continue
     }
     let m = captures(
@@ -308,13 +326,13 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     )
     if m.length() > 0 {
       let target = m[1] + m[2]
-      if mark_unique(rows, s, fn(t) { flat_key(t) == flat_key(target) }) {
+      if mark_unique(rows, proof, fn(t) { flat_key(t) == flat_key(target) }) {
         continue
       }
       let obj = object_key(target)
       if obj.length() >= 2 {
         ignore(
-          mark_unique(rows, s, fn(t) {
+          mark_unique(rows, proof, fn(t) {
             object_key(t) == obj &&
             rx(t, "^(检查|测试|验证)") == rx(s, "检查|测试|验证") &&
             (
