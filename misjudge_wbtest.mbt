@@ -220,3 +220,22 @@ test "the smart prompt carries today's rules" {
     assert_true(default_guide.contains(rule))
   }
 }
+
+///|
+test "a leading 再 / 另外 / 顺便 comes off a new title, 还原 keeps its 还" {
+  let title = fn(t : String) { str(admit({ "title": Json::string(t), "raw": Json::string(t), "existing": [] }), "title") }
+  inspect(title("再把导出改成 CSV"), content="把导出改成 CSV")
+  inspect(title("顺便加一个搜索框"), content="加一个搜索框")
+  inspect(title("另外加一个导出按钮"), content="加一个导出按钮")
+  inspect(title("再生成一次报告"), content="生成一次报告")
+  inspect(title("还原设置"), content="还原设置")
+}
+
+///|
+test "我先 / 我也 + action + 了 reports work done, not a promise" {
+  let promised = fn(t : String) { commitments(t, [], "").map(fn(p) { str(p, "title") }).join(" | ") }
+  inspect(promised("我先核对了一遍标题的样式，现在的颜色是灰色。"), content="")
+  inspect(promised("我也改了一下标题。"), content="")
+  inspect(promised("我先看了一下代码，再改标题。"), content="改标题")
+  inspect(promised("我马上检查导出路径。"), content="检查导出路径")
+}

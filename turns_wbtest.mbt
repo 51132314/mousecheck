@@ -345,7 +345,7 @@ test "a short yes to a concrete question records what was asked" {
   let c = chat()
   ignore(say(c, false, "页面改好了。要我顺便把导出改成 CSV 吗？"))
   ignore(say(c, true, "按你说的做"))
-  inspect(titles(c).join(","), content="顺便把导出改成 CSV")
+  inspect(titles(c).join(","), content="把导出改成 CSV")
   let other = chat()
   ignore(say(other, false, "要我把导出改成 CSV 吗？"))
   ignore(say(other, true, "先不用"))

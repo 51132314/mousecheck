@@ -731,6 +731,12 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
           "^(?:并|再|接着|继续|先|会|想办法|帮你|去)+",
           "",
         )
+        // 「我先核对了一遍标题的样式」 reports work already done. 「我会把标题改了」
+        // and 「……，再改标题」 are still promises.
+        if rx(s, "^(?!把|将)[\\p{Script=Han}]{1,4}(?:了|过)") &&
+          !rx(quote, "我(?:会|将|马上|这就|接下来|稍后|一定|保证|负责|答应|去)") {
+          continue
+        }
         let front = match_parts[1].trim(chars=" ，,：:").to_owned()
         let bare = captures(
           s, "^(找|寻找|查找|找回|找回来|处理|修复|检查|验证|测试|排查|核对|补齐|修改|更新|优化|完善|写|整理|补上|解决|跟进|分析|修正|补充|改|做|修|查|下载|导出|安装|完成)(?:一下|这个|这条|它|那个)?$",

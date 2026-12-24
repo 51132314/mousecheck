@@ -221,7 +221,7 @@ test "a short yes records every concrete closing question, or the recommendation
   inspect(agree(advised, "按你说的做"), content="做统一顺序")
   inspect(
     agree("页面改好了。\n要我把导出改成 CSV 吗？要不要顺便加一个搜索框？", "可以"),
-    content="把导出改成 CSV | 顺便加一个搜索框",
+    content="把导出改成 CSV | 加一个搜索框",
   )
   inspect(agree("看了一圈，我觉得 **先修导出按钮** 最划算。要我动手吗？", "好"), content="修导出按钮")
   for reply in [
