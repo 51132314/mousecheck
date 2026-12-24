@@ -243,3 +243,20 @@ test "live captures and plans become explicit changes that spare user tasks" {
   inspect(str(ops[1], "title"), content="添加蓝色搜索按钮")
   inspect(str(ops[1], "sign"), content=flat_key("搜索按钮改成蓝色"))
 }
+
+///|
+test "follow-up survives a restart only where there is still work" {
+  let r = kept_watch({
+    "watching": ["a", "b", "c", "d", "e"],
+    "blocked": ["d"],
+    "items": [
+      { "sid": "a", "follow": true },
+      { "sid": "b", "done": true },
+      { "sid": "c", "follow": false },
+      { "sid": "d" },
+      { "sid": "e", "held": true },
+      { "sid": "f" },
+    ],
+  })
+  inspect(strings(r, "keep").join(","), content="a")
+}

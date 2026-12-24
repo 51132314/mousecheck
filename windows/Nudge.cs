@@ -323,6 +323,8 @@ partial class Tiny {
         Store(path);
         var original=items.ToArray();items.Clear();liveTurns.Remove(id);watching.Remove(id);
         Read(path);System.IO.File.Delete(path);
+        // Reloading may restore follow-up for a chat with open work; check the turn rule on its own.
+        watching.Remove(id);
         RestoreReview(id,"other");Expect(!watching.Contains(id),"ignore wrong turn");
         RestoreReview(id,"six");Expect(watching.Contains(id),"restore matching review");
         items.Clear();items.AddRange(original.Where(x=>x.session!=id&&x.session!=other));

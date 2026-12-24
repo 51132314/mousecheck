@@ -524,3 +524,26 @@ fn plan_ops(input : Json) -> Json {
   }
   { "engine": "mousecheck/moonbit", "ops": Json::array(ops) }
 }
+
+///|
+/// Which conversations keep follow-up across a restart: those being followed
+/// now that still have an unfinished, followed task that is not on hold, and
+/// that are not paused or hidden. Chats stopped with 停 are not followed, so
+/// they stay stopped.
+fn kept_watch(input : Json) -> Json {
+  let blocked = strings(input, "blocked")
+  let rows = array_field(input, "items")
+  let keep = strings(input, "watching").filter(fn(sid) {
+    sid != "" &&
+    !blocked.contains(sid) &&
+    rows.any(fn(t) {
+      str(t, "sid") == sid &&
+      !flag(t, "done") &&
+      !flag(t, "cancelled") &&
+      !flag(t, "removed") &&
+      flag(t, "follow", fallback=true) &&
+      !flag(t, "held")
+    })
+  })
+  { "engine": "mousecheck/moonbit", "keep": Json::array(keep.map(Json::string)) }
+}

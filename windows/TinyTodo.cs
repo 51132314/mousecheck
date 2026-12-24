@@ -220,6 +220,10 @@ partial class Tiny : Window {
                 savedReviews[sid]=turn;activeTurns.Add(sid+turn);
             }
         }
+        foreach(var x in doc.Elements("watch")){
+            var sid=(string)x.Attribute("sid")??"";
+            if(sid!="")watching.Add(sid);
+        }
         foreach(var x in doc.Elements("label")){
             var sid=(string)x.Attribute("sid")??"";
             if(sid!="")chatNames[sid]=new[]{(string)x.Attribute("source")??"",(string)x.Attribute("title")??""};
@@ -233,6 +237,10 @@ partial class Tiny : Window {
     void Store(string dest){
         var doc=new XElement("todos",items.Select(a=>new XElement("task",new XAttribute("id",a.key),new XAttribute("session",a.session),new XAttribute("cancelled",a.cancelled),new XAttribute("done",a.done),
             new XAttribute("writer",a.writer),new XAttribute("recorded",a.recorded),new XAttribute("follow",a.follow),new XAttribute("hold",a.hold),new XAttribute("manual",a.manual),new XAttribute("removed",a.removed),new XElement("proof",a.proof),new XElement("sign",a.sign),new XElement("name",a.title),new XElement("text",a.original))));
+        // Conversations being followed keep follow-up after a restart (the engine decides which).
+        var kept=RunCore(new{role="watch-keep",watching=watching.ToArray(),blocked=paused.Union(hiddenGroups).Union(awaitNew).ToArray(),
+            items=items.Select(a=>new{sid=a.session,a.done,a.cancelled,a.removed,a.follow,held=a.hold}).ToArray()});
+        foreach(var sid in StringList(kept,"keep"))doc.Add(new XElement("watch",new XAttribute("sid",sid)));
         foreach(var pair in chatNames)
             doc.Add(new XElement("label",new XAttribute("sid",pair.Key),new XAttribute("source",pair.Value[0]),new XAttribute("title",pair.Value[1])));
         foreach(var pair in savedReviews)if(!liveTurns.ContainsKey(pair.Key)&&NudgeAllowed(pair.Key)&&ForSession(pair.Key).Any(Followable))
