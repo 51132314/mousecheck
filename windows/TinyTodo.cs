@@ -1160,7 +1160,8 @@ partial class Tiny : Window {
         intro.Margin=new Thickness(0,8,0,12);intro.TextWrapping=TextWrapping.Wrap;content.Children.Add(intro);
         var list=new StackPanel();
         content.Children.Add(new ScrollViewer{Content=list,MaxHeight=Math.Max(128,SystemParameters.WorkArea.Height-185),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        string[] desc={"记录、核对、催办","Gemini 项目对话","记录、核对、催办","记录、核对、催办","通知含回复时才核对和催办","核对、催办 · 项目插件","记录、核对 · Cascade","复制命令 · 自定义消息来源","手动接入 · 仅复制通知配置"};
+        // "未实测" marks tools implemented from their documentation and checked only with simulated events.
+        string[] desc={"记录、核对、催办","Gemini 项目对话","记录、核对、催办 · 未实测","记录、核对、催办 · 未实测","通知含回复时才核对和催办 · 未实测","核对、催办 · 项目插件 · 未实测","记录、核对 · Cascade · 未实测","复制命令 · 自定义消息来源","手动接入 · 仅复制通知配置"};
         // Only order the tiles. Descriptions, discovery and actions still use the original index.
         var priority=new[]{0,8,1,2};
         var displayOrder=priority.Concat(Enumerable.Range(0,AppKeys.Length).Except(priority));

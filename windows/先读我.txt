@@ -42,7 +42,7 @@ Windows 10 / 11 桌面小窗 · v0.9.1
 · Cursor 需收到本轮回复及正常结束通知。取消、报错或已经追加过一轮时不再催办。
 · OpenCode 需要支持项目插件和会话消息接口。只在当前回合正常结束后尝试追加一条核对请求。
 · VS Code Copilot 需要提供回复正文并接受阻止结束的请求。仅有结束通知时只记录要求，不读历史补全。Windsurf 仅记录和核对。
-· 只有已接入且支持补做的工具才能收到提醒。是否继续由工具决定，可能产生一轮额外费用。新增接入目前仅做离线模拟验证。
+· 只有已接入且支持补做的工具才能收到提醒。是否继续由工具决定，可能产生一轮额外费用。已实测：Codex（命令行和 ChatGPT 桌面版）、Antigravity、Claude Code（记录、核对和催办）。Gemini CLI、Cursor、VS Code Copilot、Windsurf、OpenCode 按官方文档实现，只做过模拟测试，未实测，接入列表中标有「未实测」。
 · 旧项目升级时，请先用旧版断开后再用新版接入。手动合并过的配置需要自行更新。已有配置不会被自动覆盖。
 通用命令也接受标准事件。可在支持命令通知的工具中，把同一个命令分别用于 UserPromptSubmit 和 Stop，输入包含 session_id、hook_event_name 和 prompt 或 last_assistant_message。首次停止时可返回 decision 为 block 的补做说明，宿主需支持此响应。只配置自己选择的项目。没有配置的应用不会被自动接入。
 
