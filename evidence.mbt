@@ -353,6 +353,25 @@ fn diagnosed(rows : Array[Row], proof : String) -> Row? {
 }
 
 ///|
+/// A 「别 / 不要」 task (「问话和通过都别记」「不要再自动关闭窗口」) is done when
+/// the reply says the thing no longer happens: 「现在问话和通过都不记了」,
+/// 「窗口不会自动关闭了」. Plans, questions and 「还会……」 do not count.
+fn stops_doing(title : String, line : String) -> Bool {
+  if !(prohibition(title) is Some(("change", _, _))) ||
+    pending_line(line) ||
+    !rx(line, "不会|不再|不|没有|没") ||
+    !rx(line, "了|已|现在|已经|不再") {
+    return false
+  }
+  let wanted = sub(title, "[别不要准许再都也了的又\\s]", "")
+  let said = sub(line, "不会|不再|没有|[不会再都也了现在已经的没有又\\s。！!，,]", "")
+  let chars = wanted.to_array()
+  chars.length() >= 2 &&
+  chars.all(fn(c) { said.contains_char(c) }) &&
+  said.length() <= wanted.length() + 10
+}
+
+///|
 fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
   let custom = flag(input, "custom")
   let manual = flag(input, "desktop")
@@ -385,6 +404,9 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     // Matching reads everyday wording; the proof keeps the AI's own words.
     let proof = s
     let s = done_words(s)
+    if mark_unique(rows, proof, fn(t) { stops_doing(t, s) }) {
+      continue
+    }
     if s.length() > 220 ||
       pending_line(s) ||
       rx(

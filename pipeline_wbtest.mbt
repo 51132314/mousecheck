@@ -272,3 +272,61 @@ test "a yes to 「按上面的修法，……吗？」 records the action, with 
     inspect(agree(vague), content="")
   }
 }
+
+///|
+test "别 / 不要: program changes are recorded, hands-off rules are not" {
+  let d = desk()
+  for text in ["问话和通过都别记", "不要再自动关闭窗口", "托盘菜单别显示展开", "不要用小鼠 那是昵称"] {
+    ignore(desk_send(d, true, text))
+  }
+  inspect(
+    d.items.map(fn(i) { str(i, "title") }).join(" | "),
+    content="问话和通过都别记 | 不要再自动关闭窗口 | 托盘菜单别显示展开 | 不要用小鼠",
+  )
+  let quiet = desk()
+  for text in [
+    "别再改了", "标题别再改了", "别动配置文件", "以后别用英文回复", "别记这条", "不要记这个", "别急",
+    "要不要加个搜索框", "特别是标题", "区别不大",
+  ] {
+    ignore(desk_send(quiet, true, text))
+  }
+  inspect(quiet.items.length(), content="0")
+}
+
+///|
+test "a hands-off rule takes back the conflicting open task only" {
+  let state = fn(steps : Array[String]) {
+    let d = desk()
+    for s in steps {
+      ignore(desk_send(d, true, s))
+    }
+    d.items
+    .map(fn(i) {
+      str(i, "title") + ":" + (if flag(i, "cancelled") { "cancelled" } else { "open" })
+    })
+    .join(" | ")
+  }
+  inspect(
+    state(["把标题改成蓝色，再加个搜索框", "标题别再改了"]),
+    content="把标题改成蓝色:cancelled | 加个搜索框:open",
+  )
+  inspect(state(["把标题改成蓝色", "别再改了"]), content="把标题改成蓝色:cancelled")
+  inspect(
+    state(["把标题改成蓝色", "加个搜索框", "别再改了"]),
+    content="把标题改成蓝色:open | 加个搜索框:open",
+  )
+  inspect(
+    state(["把标题改成蓝色，再加个搜索框", "不要再加搜索框了"]),
+    content="把标题改成蓝色:open | 加个搜索框:cancelled",
+  )
+}
+
+///|
+test "a 别 task is done when the reply says it no longer happens" {
+  inspect(status_after("问话和通过都别记", "改好了，现在问话和通过都不记了。"), content="done")
+  inspect(status_after("不要再自动关闭窗口", "窗口不会自动关闭了。"), content="done")
+  inspect(status_after("托盘菜单别显示展开", "托盘菜单不显示展开了。"), content="done")
+  for reply in ["窗口还会自动关闭。", "我会让窗口不再自动关闭。", "窗口不会自动关闭了吗？"] {
+    inspect(status_after("不要再自动关闭窗口", reply), content="open")
+  }
+}

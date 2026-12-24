@@ -327,7 +327,11 @@ fn split_results(rows : Array[Row], text : String) -> String {
       ]) {
       continue
     }
-    if explicit_receipt(rows, s) || (valid_result(s) && !pending_line(s)) {
+    if explicit_receipt(rows, s) ||
+      (valid_result(s) && !pending_line(s)) ||
+      rows.any(fn(r) {
+        r.task.state == "待办" && stops_doing(r.task.title, done_words(s))
+      }) {
       lines.push(s)
       continue
     }

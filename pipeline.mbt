@@ -215,6 +215,14 @@ fn local_user(flow : Flow) -> Unit {
   if text == "" {
     return
   }
+  // 「问话和通过都别记」: a change the program should make is work to do.
+  if !(smart && flag(input, "customGuide")) {
+    for p in message_pieces(text) {
+      if prohibition(p) is Some(("change", title, _)) {
+        add_task(flow, title, p, "本机规则")
+      }
+    }
+  }
   let edited = flag(input, "edited")
   if !(
       (smart && flag(input, "customGuide")) ||
@@ -245,6 +253,84 @@ fn local_user(flow : Flow) -> Unit {
   for op in array_field(ops, "ops") {
     apply_op(flow, op)
   }
+}
+
+///|
+/// A 「别 / 不要」 instruction in one piece of a message. "change" asks for the
+/// program or product to behave differently (「问话和通过都别记」「不要再自动
+/// 关闭窗口」) and is work to do. "restraint" tells the assistant to keep its
+/// hands off (「别再改了」「标题别再改了」「以后别用英文回复」): it is a lasting
+/// rule, never finished, so it is not recorded. Returns (kind, title, object);
+/// for a restraint, the title is the action it holds back (改, 删, 加 …).
+fn prohibition(piece : String) -> (String, String, String)? {
+  let p = piece.trim(chars=" 。！!～~").to_owned()
+  if p == "" ||
+    rx(p, "(?:别|不要|不用|不需要)(?:再)?(?:记|记录|列入)(?:这|那|它|下来|进去)|不要列入待办") {
+    return None
+  }
+  let m = captures(
+    p, "^(.*?)(?<![区特分告类级识辨鉴性差派个])(?<!要)(?:别|不要|不准|不许)(?!人|的|处|名|漏了|说|急|担心|怕|紧|客气|生气|难过)((?:再|都|也|又)*)(.+)$",
+  )
+  if m.length() < 4 {
+    return None
+  }
+  let head = sub(m[1], "(?:都|也|再|又|可|就)+$", "").trim().to_owned()
+  let act = sub(m[3], "(?:了|啊|呀|吧|哦|啦)+$", "").trim().to_owned()
+  if act.length() < 1 {
+    return None
+  }
+  let standing = rx(p, "^(?:以后|今后|每次|永远|一直|往后|下次|之后)")
+  let editing = "^(?:改|动|碰|删|换|调|修|弄|做|管|加|写)"
+  if standing || rx(act, editing) {
+    let head = sub(head, "^(?:以后|今后|每次|永远|一直|往后|下次|之后)", "")
+    let object = if head != "" {
+      head
+    } else {
+      sub(act, editing + "(?:一下|掉|成|了)?", "")
+    }
+    let verb = captures(act, editing)
+    Some(("restraint", if verb.length() > 0 { verb[0] } else { "" }, object))
+  } else {
+    Some(("change", p, head))
+  }
+}
+
+///|
+fn message_pieces(text : String) -> Array[String] {
+  let out : Array[String] = []
+  for p in divide(text.trim().to_owned(), "[\\s，,；;。！!\\n]+") {
+    if p.trim() != "" {
+      out.push(p.trim().to_owned())
+    }
+  }
+  out
+}
+
+///|
+/// The open tasks a 「别再改」-style rule takes back: those about its object
+/// doing the same kind of thing, or, with no object, the task just discussed.
+/// 「别再改了」 takes back a change, not an addition; 「别动」 takes back any edit.
+fn restrained(flow : Flow, verb : String, object : String, just : String) -> Array[Item] {
+  let edits = match verb {
+    "改" | "换" | "调" => "改|换|调|变|替换"
+    "删" => "删|去掉|移除"
+    "加" => "加|添加|增加|补"
+    "写" => "写|补|加|改"
+    _ => "改|换|调|删|去掉|移除|加|添加|增加|动|修|变|替换|补|写"
+  }
+  flow.list.filter(fn(i) {
+    open_item(i) &&
+    !i.manual &&
+    !i.held &&
+    rx(i.title, edits) &&
+    (
+      if object != "" {
+        flat_key(i.title).contains(flat_key(object))
+      } else {
+        i.id == just
+      }
+    )
+  })
 }
 
 ///|
@@ -573,6 +659,41 @@ fn first_user_pass(flow : Flow) -> Json {
     }
     note(flow, "已暂停 · 不再催办", "")
     return finish(flow, "skip")
+  }
+  if !smart || !custom_guide {
+    let rules = message_pieces(text).filter_map(fn(p) {
+      match prohibition(p) {
+        Some(("restraint", verb, object)) => Some((verb, object))
+        _ => None
+      }
+    })
+    if rules.length() > 0 {
+      let gone : Array[String] = []
+      for rule in rules {
+        let (verb, object) = rule
+        for i in restrained(flow, verb, object, just) {
+          if !gone.contains(i.id) {
+            gone.push(i.id)
+            apply_op(flow, {
+              "op": "update",
+              "id": Json::string(i.id),
+              "cancelled": true,
+              "proof": Json::string(text),
+            })
+            note(flow, "已取消「" + i.title + "」· 其余照常跟进", "")
+          }
+        }
+      }
+      if gone.length() > 0 {
+        flow.save = true
+      }
+      // A message that only sets such rules records nothing.
+      if message_pieces(text).all(fn(p) {
+          not_a_task(p) || prohibition(p) is Some(("restraint", _, _))
+        }) {
+        return finish(flow, "skip")
+      }
+    }
   }
   flow.before = open_keys(flow.list)
   let choice = flag(input, "choice")
