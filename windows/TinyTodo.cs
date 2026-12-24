@@ -107,11 +107,11 @@ partial class Tiny : Window {
     void GroupHeading(Dictionary<string,object> node){
         var sid=Field(node,"sid");
         shownGroups.Add(sid);
-        string name=(paused.Contains(sid)?"已暂停 · ":"")+SourceName(sid);
+        string name=Field(node,"stateLabel")+SourceName(sid);
         bool recent=On(node,"current"),closed=On(node,"folded");
         var left=Field(node,"count");
-        bool canNudge=NudgeAllowed(sid)&&ForSession(sid).Any(t=>Followable(t)&&!t.hold);
-        var g=G(-1,22,38,canNudge?25:0,30);menus[sid]=MenuFor(sid);g.ContextMenu=menus[sid];g.Background=Brushes.Transparent;g.Height=29;
+        bool canNudge=On(node,"canNudge");
+        var g=G(-1,22,38,canNudge?25:0,30);menus[sid]=MenuFor(sid,(Dictionary<string,object>)node["menu"]);g.ContextMenu=menus[sid];g.Background=Brushes.Transparent;g.Height=29;
         var text=T(Field(node,"prefix")+name,12,recent?sage:muted);
         text.FontWeight=FontWeights.SemiBold;text.TextTrimming=TextTrimming.CharacterEllipsis;
         text.Margin=new Thickness(6,0,1,0);
@@ -126,7 +126,7 @@ partial class Tiny : Window {
         var tag=T(Field(node,"tag"),10.5,sage);tag.HorizontalAlignment=HorizontalAlignment.Center;
         Put(g,Btn(tag,"选中此组，手动添加到这里",()=>{if(!writing&&!busy)FocusChat(sid);}),2);
         bool pinned=On(node,"pinned");
-        var pin=I("M 4,2 L 12,2 M 5,2 L 5.8,7 L 3,10 L 13,10 L 10.2,7 L 11,2 M 8,10 L 8,15",pinned?"取消置顶":"置顶这组待办",()=>ChangePin(sid),pinned?sage:muted,pinned?"#D3DCBD":"#00000000");
+        var pin=I("M 4,2 L 12,2 M 5,2 L 5.8,7 L 3,10 L 13,10 L 10.2,7 L 11,2 M 8,10 L 8,15",Field(node,"pinLabel"),()=>ChangePin(sid),pinned?sage:muted,pinned?"#D3DCBD":"#00000000");
         if(!pinned)((Canvas)pin.Content).RenderTransform=new RotateTransform(36,8,8);
         if(canNudge)Put(g,NudgeButton(sid,null),3);
         pinButtons[sid]=pin;Put(g,pin,4);
@@ -455,7 +455,7 @@ partial class Tiny : Window {
     void DrawCard(Item a,Dictionary<string,object> node){
             Sep(rows);bool open=On(node,"expanded");
             string iconName=Field(node,"icon");bool done=iconName=="tick";
-            bool canNudge=!a.done&&!a.cancelled&&NudgeAllowed(a.session);
+            bool canNudge=On(node,"showNudge");
             var row=G(30,-1,canNudge?25:0,23);row.MinHeight=42;
             var circle=new Border{Width=18,Height=18,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 BorderThickness=new Thickness(1.6),BorderBrush=B(a.done?sage:"#ABB492"),Background=B(a.done?sage:"#FFFFFF"),CornerRadius=new CornerRadius(10)};
@@ -474,7 +474,7 @@ partial class Tiny : Window {
             rows.Children.Add(row);
             if(open){
                 DrawRecord(Field(node,"record"));
-                var more=G(-1,34,34);if(On(node,"showFollow"))Put(more,FollowButton(a),0);more.Margin=new Thickness(0,-2,0,6);
+                var more=G(-1,34,34);if(On(node,"showFollow"))Put(more,FollowButton(a,node),0);more.Margin=new Thickness(0,-2,0,6);
                 Put(more,I(edit,"编辑",()=>Begin(a),sage),1);
                 Put(more,I(trash,"删除",()=>Remove(a),"#A26A72"),2);rows.Children.Add(more);
             }
@@ -612,7 +612,7 @@ partial class Tiny : Window {
     IEnumerable<Item> ForSession(string sid){
         return items.Where(i=>i.session==sid&&!i.removed);
     }
-    void AddAuto(string sid,string title,string raw,string writer="本机规则"){
+    void AddAuto(string sid,string title,string raw,string writer="本机规则",string original=null){
         if(String.IsNullOrWhiteSpace(title)||String.IsNullOrWhiteSpace(raw)||IsBareAction(title))return;
           var admitted=RunCore(new{role="candidate",title,key=Flat(title),source=Flat(raw),
               existing=items.Where(a=>a.session==sid).Select(a=>new{id=a.key,key=Flat(a.title),
@@ -621,10 +621,10 @@ partial class Tiny : Window {
           title=Field(admitted,"title");
           if(Field(admitted,"action")=="reopen"){
               var old=items.Single(a=>a.session==sid&&a.key==Field(admitted,"id"));
-              old.done=false;old.cancelled=false;old.proof="";old.title=title;old.original=raw;return;
+              old.done=false;old.cancelled=false;old.proof="";old.title=title;old.original=original??raw;old.sign=Flat(raw);return;
           }
           if(Field(admitted,"action")!="insert")return;
-        var created=new Item(Guid.NewGuid().ToString("N"),title.Trim(),raw){session=sid,sign=Flat(raw)};created.Stamp(writer);items.Add(created);
+        var created=new Item(Guid.NewGuid().ToString("N"),title.Trim(),original??raw){session=sid,sign=Flat(raw)};created.Stamp(writer);items.Add(created);
     }
     readonly Dictionary<string,string> reviewNotes=new Dictionary<string,string>();
     void ReviewNotice(string sid,string message){
@@ -762,13 +762,21 @@ partial class Tiny : Window {
             else if(Field(op,"action")=="rename"){item.title=title;item.original=source;item.sign=Flat(source);}
         }
     }
+    // Keep a bounded, per-chat memory even when a short user request was
+    // resolved locally. No document bodies or new history are loaded here.
+    void RememberTurn(string sid,string text){
+        string prev;context.TryGetValue(sid,out prev);
+        var combined=prev+"\n"+text;
+        context[sid]=combined.Length>4500?combined.Substring(combined.Length-4500):combined;
+    }
     readonly Queue<string> mockResults=new Queue<string>();
     async System.Threading.Tasks.Task<string> Query(string sid,bool user,string text){
         if(test&&mockResults.Count>0)return mockResults.Dequeue();
         if(test||demo||isolated||trial)throw new InvalidOperationException("No network during self-test");
         string prev;context.TryGetValue(sid,out prev);
         var tasks=ForSession(sid).Where(a=>!a.done&&!a.cancelled&&!a.manual).Select(a=>new{id=a.key,title=a.title,locked=a.manual,follow=a.follow}).Take(100).ToArray();
-        var data=json.Serialize(new{tasks=tasks.Select(a=>new{id=a.id,title=Scrub(a.title),locked=a.locked,follow=a.follow,check=(!user&&!CustomGuide&&a==tasks[0]?"关闭跟进的项仍核对完成，不据此催办。逐项核对对象、动作与结果，允许同义改写。每个已完成项单独引用原话，部分完成、等待确认或计划保留。":"")}).ToArray(),previous=Scrub(prev),role=user?"user":"assistant",current=Scrub(text)});
+        string focus;turnTask.TryGetValue(sid,out focus);
+        var data=json.Serialize(new{currentTask=user?"":focus,tasks=tasks.Select(a=>new{id=a.id,title=Scrub(a.title),locked=a.locked,follow=a.follow,check=(!user&&!CustomGuide&&a==tasks[0]?"关闭跟进的项仍核对完成，不据此催办。逐项核对对象、动作与结果，允许同义改写。每个已完成项单独引用原话，部分完成、等待确认或计划保留。对照最近要求、改口、本轮任务和当前答复，检查是否承认做错、做反、漏做、只解释或承诺却没落实。即使开头说完成也看后文是否撤回。仍能补做的具体错项用 continue，另在顶层 mistakes 数组逐项给出 id 和 quote（当前助手回复中连续的原句），不要写入 done。没指明对象时参考 currentTask 和上文，无法确定不要猜。已纠正、仅举例、暂停、受阻或需要授权时不催。":"")}).ToArray(),previous=Scrub(prev),role=user?"user":"assistant",current=Scrub(text)});
         var selected=profile;var preference=UserGuide();
         if(existingInstall&&selected==null)return await System.Threading.Tasks.Task.Run(()=>ProviderRequest(WithGuide(data,preference)));
         return await System.Threading.Tasks.Task.Run(()=>ModelApi.Send(selected,data,null,preference));
@@ -776,7 +784,10 @@ partial class Tiny : Window {
     void Changes(string sid,bool user,string text,string answer,string writer="智能模型"){
         var obj=json.Deserialize<Dictionary<string,object>>(Regex.Replace(answer.Trim(),@"^\x60{3}(json)?\s*|\s*\x60{3}$",""));
         var changes=(System.Collections.IEnumerable)obj["changes"];
-        if(!user){ApplyResults(sid,text,changes);return;}
+        if(!user){
+            object mistakes;obj.TryGetValue("mistakes",out mistakes);
+            ApplyResults(sid,text,changes,mistakes);return;
+        }
         var open=ForSession(sid).Where(t=>!t.cancelled&&!t.done).ToDictionary(t=>t.key);
         var plan=RunCore(new{role="proposals",text,custom=CustomGuide,changes,
             rows=open.Values.Select(CoreRow).ToArray()});
@@ -847,8 +858,19 @@ partial class Tiny : Window {
                     BeginNudgeTurn(sid,Field(e,"turn_id"),via);
                     recoveredVerdicts.Remove(sid);reviewNotes.Remove(sid);FocusChat(sid);
                 }
-                if(user&&FeatureMessage(sid,text))continue;
-                if(ShortTurn(sid,user,text))continue;
+                if(user){
+                    inspections.Remove(sid);turnTask.Remove(sid);
+                    if(Stopping(text))stoppedChats.Add(sid);
+                    else if(!Regex.IsMatch(text,@"^[\s.。…！!？?]+$"))stoppedChats.Remove(sid);
+                }
+                if(user&&FeatureMessage(sid,text)){
+                    lastObject.Remove(sid);turnObject.Remove(sid);lastTopic.Remove(sid);recentFault.Remove(sid);nextProposal.Remove(sid);continue;
+                }
+                if(ShortTurn(sid,user,text)){
+                    if(user&&smart&&!CustomGuide&&turnTask.ContainsKey(sid)&&text.Length<=240&&!text.Contains("\n"))
+                        RememberTurn(sid,"用户 "+text);
+                    continue;
+                }
                 if(user){
                     if(!smart&&Phrases(ruleWords[1]).Any(word=>text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0)){watching.Remove(sid);continue;}
                     var actions=DocumentTasks(text);
@@ -856,6 +878,7 @@ partial class Tiny : Window {
                         returned.Remove(sid);
                         if(actions.Count==0){watching.Remove(sid);continue;}
                         foreach(var title in actions)if(smart||!Edited(0)||Phrases(ruleWords[0]).Any(w=>text.StartsWith(w,StringComparison.OrdinalIgnoreCase)))AddAuto(sid,title,title);
+                        Aim(sid,ForSession(sid).Where(i=>actions.Contains(i.title)));
                         if(ForSession(sid).Any(i=>!i.done&&!i.cancelled&&actions.Contains(i.title)))watching.Add(sid);
                         Save();Refresh();continue;
                     }
@@ -884,7 +907,11 @@ partial class Tiny : Window {
                     TakeNudge(sid,Field(e,"turn_id"),text,true,true);
                     result=Review(sid,text,Field(e,"continued")=="1");continue;
                 }
-                if(user&&(!smart||!CustomGuide)&&(choice||On(InspectText(text),"local"))){Local(sid,true,text);}
+                if(user&&(!smart||!CustomGuide)&&(choice||On(InspectText(text),"local"))){
+                    Local(sid,true,text);
+                    if(smart&&!choice&&text.Length<=240&&!text.Contains("\n")&&ForSession(sid).Any(t=>!before.Contains(t.key+t.title)&&!t.cancelled&&!t.done))
+                        RememberTurn(sid,"用户 "+text);
+                }
                 else if(smart&&!demo){
                     Note("整理中…");
                     try{
@@ -910,17 +937,15 @@ partial class Tiny : Window {
                             Local(sid,true,text);
                             if(ForSession(sid).Any(t=>!before.Contains(t.key+t.title)&&!t.done&&!t.cancelled))intake="";
                         }
-                        string prev;context.TryGetValue(sid,out prev);
-                        string combined=prev+"\n"+(user?"用户":"助手")+" "+text;
-                        context[sid]=combined.Length>4500?combined.Substring(combined.Length-4500):combined;
+                        RememberTurn(sid,(user?"用户":"助手")+" "+text);
                     }catch(Exception ex){failure=ex is ModelError?ex.Message:"模型暂不可用";fail=true;verdict="";Local(sid,user,text);}
                 }else Local(sid,user,text);
-                var policy=RunCore(new{role="policy",text,user,review=verdict,custom=CustomGuide,
+                var policy=RunCore(new{role="policy",text,user,review=verdict,custom=smart&&CustomGuide,needsCorrection=!user&&NeedCorrection(sid,text),
                     armed=watching.Contains(sid),
                     added=user&&ForSession(sid).Any(t=>Followable(t)&&!t.hold&&!before.Contains(t.key+t.title))});
                 if(On(policy,"armed"))watching.Add(sid);else watching.Remove(sid);
                 verdict=Field(policy,"review");
-                if(user)Save();
+                if(user){RememberEdit(sid,before);Save();}
                 else{finishSession=sid;finishTurn=Field(e,"turn_id");persistAnswer=true;}
                 Refresh();
                 if(!user&&sid.StartsWith("link/cursor/")&&(verdict==""||verdict=="continue"))cursorReady[sid]=text;
@@ -1526,25 +1551,62 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
     static bool IsBareAction(string line){
         return Regex.IsMatch(line.Trim(),@"^(?:(?:那|就|你|赶紧|快|直接|现在|继续|帮我|先|去|给我|请|赶快|赶忙|再|接着)\s*)*(?:做|弄|改|加|搞|修|处理|优化|安排)(?:一下|一个|起来|下)?[吧呀啦啊哦呢嘛！!。 ]*$");
     }
+    readonly Dictionary<string,Tuple<string,DateTime>> recentFault=new Dictionary<string,Tuple<string,DateTime>>();
+    readonly Dictionary<string,Tuple<string,DateTime>> lastTopic=new Dictionary<string,Tuple<string,DateTime>>();
+    readonly Dictionary<string,Tuple<string,DateTime>> lastObject=new Dictionary<string,Tuple<string,DateTime>>();
+    readonly Dictionary<string,string> turnObject=new Dictionary<string,string>();
+    static string PopReference(Dictionary<string,Tuple<string,DateTime>> memory,string sid){
+        Tuple<string,DateTime> value;
+        if(!memory.TryGetValue(sid,out value))return "";
+        memory.Remove(sid);
+        return DateTime.UtcNow-value.Item2<TimeSpan.FromMinutes(10)?value.Item1:"";
+    }
+    void RememberEdit(string sid,List<string> before){
+        var changed=ForSession(sid).Where(a=>!a.cancelled&&!a.done&&!a.manual&&!a.hold&&!before.Contains(a.key+a.title)).Take(2).ToArray();
+        recentFault.Remove(sid);
+        Aim(sid,changed);
+        if(changed.Length==1&&recentFault.Count<128)recentFault[sid]=Tuple.Create(changed[0].key,DateTime.UtcNow);
+    }
     readonly HashSet<string> fillerTurns=new HashSet<string>();
     bool ShortTurn(string sid,bool user,string text){
         Tuple<string,DateTime> prev;
         nextProposal.TryGetValue(sid,out prev);nextProposal.Remove(sid);
         bool filler=fillerTurns.Remove(sid);
+        string topic=PopReference(lastTopic,sid);
+        string recentKey=user?PopReference(recentFault,sid):"";
         if((smart&&CustomGuide)||(!smart&&Edited(0)))return false;
         if(user&&!smart&&Phrases(ruleWords[1]).Any(word=>text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0)){
             watching.Remove(sid);return true;
         }
         string offer=prev!=null&&DateTime.UtcNow-prev.Item2<TimeSpan.FromMinutes(10)?prev.Item1:"";
-        var intent=RunCore(new{role="classify",text,assistant=!user,offer,filler});
+        var target=recentKey==""?null:ForSession(sid).FirstOrDefault(t=>t.key==recentKey&&!t.manual&&!t.hold&&!t.done&&!t.cancelled);
+        var intent=RunCore(new{role="classify",text,assistant=!user,offer,filler,topic,
+            recent=target==null?"":target.title,
+            scopes=target==null?new string[0]:ForSession(sid).Where(t=>!t.cancelled).Select(t=>t.title).ToArray()});
+        turnObject.Remove(sid);
+        if(Field(intent,"kind")!="filler"){
+            string prior=PopReference(lastObject,sid);
+            if(!user&&prior!="")turnObject[sid]=prior;
+            if(Field(intent,"subject")!=""&&lastObject.Count<128)lastObject[sid]=Tuple.Create(Field(intent,"subject"),DateTime.UtcNow);
+        }
+        if(!user&&Field(intent,"topic")!=""&&lastTopic.Count<128)
+            lastTopic[sid]=Tuple.Create(Field(intent,"topic"),DateTime.UtcNow);
         var pendingTitle=Field(intent,"offer");
         if(pendingTitle!=""&&nextProposal.Count<128){
             nextProposal[sid]=Tuple.Create(pendingTitle,pendingTitle==offer?prev.Item2:DateTime.UtcNow);
         }
         if(!user)return false;
         string kind=Field(intent,"kind");
-        if(kind=="filler"||kind=="status"){
+        if(kind=="correct"&&target!=null){
+            target.title=Field(intent,"correction");
+            target.original=target.original+"\n"+text;target.sign=Flat(target.title);
+            Aim(sid,new[]{target});
+            returned.Remove(sid);if(Followable(target))watching.Add(sid);
+            Save();Refresh();return true;
+        }
+        if(kind=="filler"||kind=="status"||kind=="question"){
             if(kind=="filler"&&pendingTitle!="")fillerTurns.Add(sid);
+            if(kind=="filler")returned.Remove(sid);
             watching.Remove(sid);return true;
         }
         if(kind=="defects"&&On(InspectText(text),"specific"))return false;
@@ -1554,13 +1616,13 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         bool active=watching.Contains(sid);
         returned.Remove(sid);
         foreach(var title in titles){
-            // Different defects from one message must not share a deduplication key.
-            AddAuto(sid,title,title);
+            // Keep the actual short reply for display, but deduplicate by its resolved subject.
+            AddAuto(sid,title,title,"本机规则",text);
         }
         if(ForSession(sid).Any(t=>Followable(t)&&!t.hold&&(titles.Contains(t.title)||(titles.Length==0&&active))))
             watching.Add(sid);
         else watching.Remove(sid);
-        if(titles.Length>0){Save();Refresh();}
+        if(titles.Length>0){Aim(sid,ForSession(sid).Where(t=>titles.Contains(t.title)));Save();Refresh();}
         else if(!active)Note("缺少明确的待办对象","请说明要做的事。不会把单独的催促记成待办。");
         return true;
     }
@@ -1625,13 +1687,14 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
         Save();Refresh();return true;
     }
     static bool Followable(Item a){return !a.done&&!a.cancelled&&!a.removed&&a.follow&&a.session!="";}
-    Button FollowButton(Item a){
+    Button FollowButton(Item a,Dictionary<string,object> node=null){
+        if(node==null)node=NodeList(PanelPlan(),"nodes").First(n=>Field(n,"id")==a.key);
         var grid=G(36,-1);grid.Margin=new Thickness(4,0,4,0);
         var track=new Border{Width=30,Height=17,CornerRadius=new CornerRadius(9),Background=B(a.follow?sage:"#D6D9D0"),HorizontalAlignment=HorizontalAlignment.Center};
         track.Child=new Border{Width=13,Height=13,CornerRadius=new CornerRadius(7),Background=Brushes.White,Margin=new Thickness(2),HorizontalAlignment=a.follow?HorizontalAlignment.Right:HorizontalAlignment.Left};
         Put(grid,track,0);
         var txt=T("自动跟进",12,a.follow?sage:muted);txt.Margin=new Thickness(5,0,0,0);Put(grid,txt,1);
-        var b=Btn(grid,a.follow?"关闭自动跟进":"开启自动跟进",()=>{
+        var b=Btn(grid,Field(node,"followLabel"),()=>{
             if(a.removed||a.cancelled||a.done||writing)return;
             EditCard(a,"follow");
             if(!test&&!demo){
@@ -1641,7 +1704,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
             Refresh();
         });
         b.HorizontalAlignment=HorizontalAlignment.Left;b.Height=30;b.Width=112;
-        b.ToolTip=a.session==""?"关联对话后才可催办":a.follow?"遗漏时提醒 AI 补做":"保留待办和完成核对，遗漏时不催办";
+        b.ToolTip=Field(node,"followHint");
         return b;
     }
     void CheckPerTask(){

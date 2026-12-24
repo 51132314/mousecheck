@@ -36,22 +36,21 @@ partial class Tiny {
         header.MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)dialog.DragMove();};
         content.Children.Add(header);
         if(progress){
-            var tasks=items.Where(i=>!i.removed).ToList();
-            int total=tasks.Count,cancelled=tasks.Count(i=>i.cancelled),done=tasks.Count(i=>i.done&&!i.cancelled);
-            int processed=done+cancelled;
+            var stats=RunCore(new{role="progress",items=items.Select(t=>new{t.done,t.cancelled,t.removed}).ToArray()});
+            int processed=int.Parse(Field(stats,"processed")),remaining=int.Parse(Field(stats,"remaining"));
             var summary=new StackPanel{Margin=new Thickness(14,12,14,12)};
-            var top=G(-1,69);var lineText=T("已处理  "+processed+" / "+total,14,ink);lineText.FontWeight=FontWeights.SemiBold;
+            var top=G(-1,69);var lineText=T(Field(stats,"label"),14,ink);lineText.FontWeight=FontWeights.SemiBold;
             Put(top,lineText,0);
-            var percent=T((total==0?0:Math.Round(100.0*processed/total))+"%",14,sage);
+            var percent=T(Field(stats,"percent"),14,sage);
             percent.HorizontalAlignment=HorizontalAlignment.Right;percent.FontWeight=FontWeights.SemiBold;Put(top,percent,1);
             summary.Children.Add(top);
             var track=new Grid{Height=8,Margin=new Thickness(0,10,0,14)};
             track.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(processed,GridUnitType.Star)});
-            track.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(Math.Max(1,total)-processed,GridUnitType.Star)});
+            track.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(remaining,GridUnitType.Star)});
             var bg=new Border{Background=B("#E1E6D6"),CornerRadius=new CornerRadius(4)};Grid.SetColumnSpan(bg,2);track.Children.Add(bg);
             Put(track,new Border{Background=B("#829664"),CornerRadius=new CornerRadius(4)},0);summary.Children.Add(track);
             var nums=G(-1,-1,-1);
-            string[] types={"已完成","待办","已取消"};int[] values={done,total-processed,cancelled};
+            var types=StringList(stats,"types");var values=StringList(stats,"counts");
             for(int k=0;k<3;k++){
                 var cell=new StackPanel();
                 var value=T(values[k].ToString(),18,k==0?sage:ink);value.TextAlignment=TextAlignment.Center;value.FontWeight=FontWeights.SemiBold;
@@ -111,28 +110,25 @@ partial class Tiny {
     }
     void ChangeGroup(string sid,string action){
         if(writing||busy){Note("请先结束当前编辑或整理");return;}
-        if(action=="pause"&&!Ask("pause",SourceName(sid),"保留已有待办。暂停期间不记录，恢复后不补读。"))return;
-        if(action=="delete"&&(hiddenGroups.Contains(sid)||!ForSession(sid).Any()))return;
-        if(action=="delete"&&!Ask("group",SourceName(sid),"将删除全部 "+ForSession(sid).Count()+" 项，无法撤销。"+(paused.Contains(sid)?"记录仍会暂停，可在管理中恢复。":"有新要求时会重新显示。")))return;
+        var state=GroupState(sid,action);
+        if(!On(state,"allowed"))return;
+        string confirm=Field(state,"confirm");
+        if(confirm!=""&&!Ask(confirm,SourceName(sid),Field(state,"note").Replace("{count}",ForSession(sid).Count().ToString())))return;
         liveTurns.Remove(sid);nudges.Remove(sid);savedReviews.Remove(sid);
-        watching.Remove(sid);returned.Remove(sid);context.Remove(sid);nextProposal.Remove(sid);fillerTurns.Remove(sid);
+        watching.Remove(sid);returned.Remove(sid);context.Remove(sid);turnObject.Remove(sid);lastObject.Remove(sid);inspections.Remove(sid);turnTask.Remove(sid);nextProposal.Remove(sid);lastTopic.Remove(sid);recentFault.Remove(sid);fillerTurns.Remove(sid);
         lastDelivery.Remove(sid+"/user");lastDelivery.Remove(sid+"/answer");
         activeTurns.RemoveWhere(t=>t.StartsWith(sid,StringComparison.Ordinal));
         awaitNew.Add(sid);
         since[sid]=DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ",System.Globalization.CultureInfo.InvariantCulture);
-        if(action=="pause")paused.Add(sid);
-        if(action=="resume"){
-            paused.Remove(sid);hiddenGroups.Remove(sid);
-
-        }
+        if(On(state,"paused"))paused.Add(sid);else paused.Remove(sid);
+        if(On(state,"hidden"))hiddenGroups.Add(sid);else hiddenGroups.Remove(sid);
         cursorTurns.Remove(sid);cursorReady.Remove(sid);
-        if(action=="delete"){
+        if(On(state,"remove")){
             captions.Remove(sid);
             items.RemoveAll(a=>a.session==sid);
             if(undo!=null&&undo.session==sid)undo=null;
             foldedGroups.Remove(sid);expanded.RemoveWhere(a=>a.session==sid);
             if(pins.Contains(sid))ChangePin(sid);
-            if(sid!="")hiddenGroups.Add(sid);
             if(recentSession==sid)recentSession="";
             Save();
         }
@@ -178,11 +174,15 @@ partial class Tiny {
         box.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
         menu.Template=new ControlTemplate(typeof(ContextMenu)){VisualTree=box};return menu;
     }
-    ContextMenu MenuFor(string sid){
+    Dictionary<string,object> GroupState(string sid,string action){
+        return RunCore(new{role="group",sid,action,paused=paused.Contains(sid),hidden=hiddenGroups.Contains(sid),populated=ForSession(sid).Any()});
+    }
+    ContextMenu MenuFor(string sid,Dictionary<string,object> state=null){
+        if(state==null)state=GroupState(sid,"");
         var menu=PopupMenu();
-        bool stopped=paused.Contains(sid);
-        if(sid!="")menu.Items.Add(ChatOption(stopped?"继续记录该窗口":"暂停记录该窗口",stopped?"M 4,2.8 L 13,8 L 4,13.2 Z":"M 5,3 V 13 M 11,3 V 13",false,()=>ChangeGroup(sid,stopped?"resume":"pause")));
-        if(!hiddenGroups.Contains(sid)&&ForSession(sid).Any())menu.Items.Add(ChatOption("删除",trash,true,()=>ChangeGroup(sid,"delete")));
+        var op=Field(state,"toggle");
+        if(op!="")menu.Items.Add(ChatOption(Field(state,"label"),op=="resume"?"M 4,2.8 L 13,8 L 4,13.2 Z":"M 5,3 V 13 M 11,3 V 13",false,()=>ChangeGroup(sid,op)));
+        if(On(state,"canDelete"))menu.Items.Add(ChatOption("删除",trash,true,()=>ChangeGroup(sid,"delete")));
         return menu;
     }
     void TestMenu(string id,bool resume){

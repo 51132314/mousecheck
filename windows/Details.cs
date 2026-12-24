@@ -57,7 +57,7 @@ partial class Tiny {
         var heading=T("快速上手    "+Field(plan,"step"),11.5,sage);
         heading.FontWeight=FontWeights.SemiBold;Put(top,heading,0);
         guideSkip=Btn(T("跳过",11.5,muted),"跳过快速上手",()=>GuideStep(0));
-        if(step<3)Put(top,guideSkip,1);
+        if(On(plan,"skip"))Put(top,guideSkip,1);
         body.Children.Add(top);
         var track=G(-1,-1,-1);track.Margin=new Thickness(0,4,0,11);
         for(int i=0;i<3;i++)Put(track,new Border{Height=3,Background=B(i<step?"#85965A":"#DFE5CE"),CornerRadius=new CornerRadius(2),Margin=new Thickness(0,0,4,0)},i);
@@ -67,15 +67,17 @@ partial class Tiny {
         var desc=T(Field(plan,"body"),12.5,"#596149");
         desc.TextWrapping=TextWrapping.Wrap;desc.LineHeight=20;desc.Margin=new Thickness(0,6,0,12);
         body.Children.Add(desc);
-        var actions=step==1?G(104,-1):G(-1,104);actions.Height=31;
-        guideBack=Btn(T(step==1?"已接入，下一步":"上一步",12,sage),step==1?"已接入，下一步":"上一步",()=>GuideStep(step==1?2:step-1));
+        bool left=On(plan,"primaryLeft");
+        var actions=left?G(104,-1):G(-1,104);actions.Height=31;
+        string back=Field(plan,"backLabel");
+        guideBack=Btn(T(back,12,sage),back,()=>GuideStep(int.Parse(Field(plan,"backStep"))));
         var name=Field(plan,"button");
         guideNext=Btn(T(name,12.5,"#FFFFFF"),name,()=>{
-            GuideStep(step==3?0:step+1);
-            if(step==1)BridgeWindow();
+            GuideStep(int.Parse(Field(plan,"nextStep")));
+            if(On(plan,"openTools"))BridgeWindow();
         },"#627446","#52633B");
-        Put(actions,step==1?guideNext:guideBack,0);
-        Put(actions,step==1?guideBack:guideNext,1);
+        Put(actions,left?guideNext:guideBack,0);
+        Put(actions,left?guideBack:guideNext,1);
         body.Children.Add(actions);
         rows.Children.Add(guideBox);
     }
@@ -100,7 +102,75 @@ partial class Tiny {
         Expect(ForSession(sid).Count()==6&&ForSession(sid).Last().title=="添加一键催办","both scopes in smart mode");
         smart=was;items.RemoveAll(x=>x.session==sid);watching.Remove(sid);sessions.Remove(sid);Refresh();
     }
+    void answerForCheck(string sid,string text,string token){
+        if(smart)mockResults.Enqueue(json.Serialize(new{changes=new object[0],review="allow"}));
+        pending.Enqueue(json.Serialize(new{session_id=sid,hook_event_name="Stop",last_assistant_message=text,token}));Drain();
+    }
+    void CheckContext(){
+        bool prior=smart;
+        const string id="context-test",other="context-other";
+        Action<string,string> ask=(sid,text)=>{
+            pending.Enqueue(json.Serialize(new{session_id=sid,hook_event_name="UserPromptSubmit",prompt=text}));Drain();
+        };
+        Action<string> answer=text=>{
+            if(smart)mockResults.Enqueue(json.Serialize(new{changes=new object[0],review="allow"}));
+            pending.Enqueue(json.Serialize(new{session_id=id,hook_event_name="Stop",last_assistant_message=text}));Drain();
+        };
+        foreach(bool mode in new[]{false,true}){
+            smart=mode;
+            answer("检查过后发现一个问题。搜索速度确实还不够快。");
+            ask(other,"那你优化一下");Expect(!ForSession(other).Any(),"no cross-thread topic");
+            ask(id,"那你优化一下");
+            Item request=ForSession(id).Single();
+            Expect(request.title=="优化搜索速度"&&request.original=="那你优化一下","diagnosis to task");
+            if(mode)Expect(context[id].Contains("搜索速度")&&context[id].Contains("那你优化一下"),"locally resolved turn kept for review");
+            answer("已优化搜索速度。");
+            Expect(request.done&&request.proof.Contains("优化搜索速度"),"context receipt");
+            answer("标题太小。");ask(id,"那你优化一下");
+            Expect(ForSession(id).Last().title=="优化标题","same wording, new subject");
+            ask(id,"整理的时候不看你的回复吗？");
+            Expect(ForSession(id).Count()==2,"consultation is not a request");
+            AddAuto(id,"单条导出","单条导出");
+            if(mode)mockResults.Enqueue(json.Serialize(new{changes=new[]{new{action="add",title="修复批量导出需手动确认",quote="修复批量导出需手动确认"}}}));
+            ask(id,"修复批量导出需手动确认");
+            var defect=ForSession(id).Last();
+            ask(id,"批量倒是可以");
+            Expect(defect.title=="修复单条导出需手动确认"&&defect.original.Contains("批量倒是可以")&&!defect.done,"scope clarified");
+            answer("单条导出现在可以直接保存，不用手动确认。");
+            Expect(defect.done&&defect.proof.Contains("不用手动确认"),"manual step removed");
+            returned.Remove(id);watching.Add(id);
+            var issue=ForSession(id).Single(i=>i.title=="优化标题");
+            string sent="";
+            replies["correction-check"]=v=>sent=v;
+            answerForCheck(id,"已完成：优化标题。更正，我把标题改错了。","correction-check");
+            Expect(!issue.done&&sent.Contains("标题")&&sent.Contains("纠正")&&!sent.Contains("单条导出")&&returned.Contains(id),"mistake overrules stale receipt and model allow");
+            Expect(Review(id,"我把标题改错了。",false)=="{}","correction once");
+            returned.Remove(id);watching.Add(id);
+            answer("我把标题改错了，现在已修正并验证通过。");
+            Expect(issue.done&&!returned.Contains(id),"fixed before stop");
+            ask(id,"…………");
+            sent="";replies["promise-check"]=v=>sent=v;
+            answerForCheck(id,"我会继续检查导出路径。","promise-check");
+            var pledge=ForSession(id).Single(i=>i.title=="检查导出路径");
+            Expect(sent.Contains("检查导出路径")&&!sent.Contains("单条导出")&&!pledge.done,"promise alone starts targeted review");
+            answer("我会继续检查导出路径。");
+            Expect(ForSession(id).Count(i=>i.title=="检查导出路径")==1,"no duplicate commitment");
+            AddAuto(id,"写 handoff 文档","写 handoff 文档");
+            answer("交接文档也写好了。还没发布。");
+            Expect(ForSession(id).Single(i=>i.title=="写 handoff 文档").done,"bilingual handoff evidence");
+            answer("此前使用的是 4256 正式版。尚未找到 4256 安装包。");
+            ask(id,"…………");answer("4256 我会继续想办法找。");
+            Expect(ForSession(id).Any(i=>i.title=="查找4256 正式版安装包"&&i.writer=="助手承诺"),"object from previous reply");
+            Expect(mockResults.Count==0,"model fixture consumption");
+            inspections.Remove(id);turnTask.Remove(id);
+            items.RemoveAll(a=>a.session==id);sessions.Remove(id);sessions.Remove(other);
+            context.Remove(id);returned.Remove(id);watching.Remove(id);reviewNotes.Remove(id);
+            recentFault.Remove(id);lastTopic.Remove(id);nextProposal.Remove(id);
+        }
+        smart=prior;Refresh();
+    }
     void CheckDetails(){
+        CheckContext();
         bool prior=smart;smart=false;
         string id="card-check";
         AddAuto(id,"记录时间","记录时间");

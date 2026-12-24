@@ -86,7 +86,9 @@ partial class Tiny {
         foreach(var r in CoreRows(output)){
             var item=open.FirstOrDefault(t=>t.key==Field(r,"id"));
             var title=Field(r,"title");
-            if(item==null){AddAuto(sid,title,title);continue;}
+            if(item==null){
+                AddAuto(sid,title,title,"本机规则",text.Length<=240&&!text.Contains("\n")?text:title);continue;
+            }
             if(item.manual||item.hold)continue;
             if(Field(r,"status")=="cancelled")item.cancelled=true;
             else if(item.title!=title){item.title=title;item.original=text;item.sign=Flat(text);}
@@ -94,7 +96,31 @@ partial class Tiny {
         return true;
     }
     // Only MoonBit can accept a receipt. Never write a provisional checkmark.
-    void ApplyResults(string sid,string text,System.Collections.IEnumerable advice){
+    // The snapshot only lives until the next turn, including a delayed Stop.
+    readonly Dictionary<string,Tuple<string,object,bool>> inspections=new Dictionary<string,Tuple<string,object,bool>>();
+    readonly Dictionary<string,string> turnTask=new Dictionary<string,string>();
+    void Aim(string sid,IEnumerable<Item> items){
+        turnTask.Remove(sid);
+        var ids=items.Where(t=>!t.hold&&!t.done&&!t.cancelled&&!t.removed).Select(t=>t.key).Distinct().Take(2).ToArray();
+        if(ids.Length==1&&turnTask.Count<128)turnTask[sid]=ids[0];
+    }
+    readonly HashSet<string> stoppedChats=new HashSet<string>();
+    bool NeedCorrection(string sid,string text){
+        Tuple<string,object,bool> cached;
+        return inspections.TryGetValue(sid,out cached)&&cached.Item1==text&&cached.Item3;
+    }
+    void ApplyResults(string sid,string text,System.Collections.IEnumerable advice,object mistakes=null){
+        inspections.Remove(sid);
+        string subject;turnObject.TryGetValue(sid,out subject);
+        if(!stoppedChats.Contains(sid)&&!(smart?CustomGuide:Edited(0))){
+            var plans=RunCore(new{role="commitments",text,subject,rows=items.Where(i=>i.session==sid).Select(i=>new{
+                id=i.key,i.title,held=i.hold,status=i.removed||i.cancelled?"cancelled":i.done?"done":"open"}).ToArray()});
+            foreach(var plan in NodeList(plans,"plans")){
+                if(Field(plan,"id")!="")continue;
+                string title=Field(plan,"title");
+                AddAuto(sid,title,title,"助手承诺",Field(plan,"quote"));
+            }
+        }
         var open=ForSession(sid).Where(i=>!i.cancelled&&!i.hold&&!i.done).ToDictionary(i=>i.key);
         if(open.Count==0)return;
         var changes=advice??new object[0];
@@ -104,8 +130,12 @@ partial class Tiny {
         bool usingModel=advice!=null;
         bool custom=usingModel?CustomGuide:Edited(2);
         var keywords=custom&&!usingModel?Phrases(ruleWords[2]).ToArray():new string[0];
-        var state=RunCore(new{role="assistant",text,rows=open.Values.Select(CoreRow).ToArray(),
-            desktop=true,hints,custom,completionWords=keywords,notify=false});
+        string recentId;turnTask.TryGetValue(sid,out recentId);
+        var state=RunCore(new{role="assistant",text,subject,rows=open.Values.Select(CoreRow).ToArray(),
+            desktop=true,hints,custom,completionWords=keywords,notify=false,mistakes,recentId,stopped=stoppedChats.Contains(sid),customReview=smart?CustomGuide:Edited(0)});
+        if(On(state,"armed")&&!stoppedChats.Contains(sid))watching.Add(sid);
+        if(inspections.Count<128&&(On(state,"needsCorrection")||On((Dictionary<string,object>)state["assessment"],"seen")))
+            inspections[sid]=Tuple.Create(text,state["assessment"],On(state,"needsCorrection"));
         foreach(var r in CoreRows(state)){
             Item hit;
             if(!open.TryGetValue(Field(r,"id"),out hit)||Field(r,"status")!="done"||Field(r,"proof")=="")continue;
@@ -113,12 +143,16 @@ partial class Tiny {
         }
     }
     string Review(string sid,string text,bool repeated){
-        var state=RunCore(new{role="review",text,armed=watching.Contains(sid),sent=returned.Contains(sid),
+        Tuple<string,object,bool> cached;
+        var assessment=inspections.TryGetValue(sid,out cached)&&cached.Item1==text?cached.Item2:null;
+        string recentId;turnTask.TryGetValue(sid,out recentId);
+        string subject;turnObject.TryGetValue(sid,out subject);
+        var state=RunCore(new{role="review",text,subject,assessment,recentId,stopped=stoppedChats.Contains(sid),customReview=smart?CustomGuide:Edited(0),armed=watching.Contains(sid),sent=returned.Contains(sid),
             continued=repeated,paused=paused.Contains(sid)||hiddenGroups.Contains(sid)||sid=="",
             rows=ForSession(sid).Where(i=>!i.done&&!i.cancelled).Select(CoreRow).ToArray()});
         switch(Field(state,"decision")){
             case "block":
-                returned.Add(sid);ReviewNotice(sid,"已提醒 AI 核对");
+                returned.Add(sid);ReviewNotice(sid,On(state,"needsCorrection")?"已提醒 AI 继续跟进":"已提醒 AI 核对");
                 return json.Serialize(new{decision="block",reason=Field(state,"reason")});
             case "wait":ReviewNotice(sid,"待确认 · 保留待办");break;
             case "once":ReviewNotice(sid,"已提醒一次 · 仍有待办");break;
@@ -148,8 +182,9 @@ partial class Tiny {
     Dictionary<string,object> PanelPlan(){
         return RunCore(new{role="panel",current=recentSession,smart,writing,editing=editing==null?"":editing.key,
             headings=!test||showSources,connect=!test&&!isolated&&!trial&&!demo,undo=undo!=null,
+            paused=paused.ToArray(),hidden=hiddenGroups.ToArray(),waiting=awaitNew.ToArray(),
             pins=pins.ToArray(),folded=foldedGroups.ToArray(),doneOpen=openDone.ToArray(),
-            items=items.Where(a=>!a.removed).Select(a=>new{id=a.key,sid=a.session,a.done,a.cancelled,a.title,
+            items=items.Where(a=>!a.removed).Select(a=>new{id=a.key,sid=a.session,a.done,a.cancelled,a.title,a.follow,held=a.hold,
                 writer=a.writer,recorded=expanded.Contains(a)?a.LocalTime():"",origin=expanded.Contains(a)?Origin(a.session):"",
                 expanded=expanded.Contains(a),original=expanded.Contains(a)?a.original:"",
                 proof=expanded.Contains(a)?a.proof:""}).ToArray()});
