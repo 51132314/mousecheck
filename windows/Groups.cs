@@ -383,7 +383,7 @@ partial class Tiny {
         answerTest=false;ChangeGroup(q,"delete");Expect(ForSession(q).Any(),"cancel group deletion");
         answerTest=true;ChangeGroup(q,"delete");FocusChat(q);
         Expect(!shownGroups.Contains(q)&&paused.Contains(q)&&!ForSession(q).Any(),"hidden paused");
-        answerTest=false;Expect(MenuFor(q).Items.Count==1,"no duplicate delete");ShowManager();Expect(actions.ContainsKey(q),"paused searchable");Press(actions[q]);manager.Close();
+        answerTest=false;Expect(!MenuFor(q).Items.Cast<MenuItem>().Any(i=>(string)i.Header=="删除"),"no duplicate delete");ShowManager();Expect(actions.ContainsKey(q),"paused searchable");Press(actions[q]);manager.Close();
         Expect(!paused.Contains(q)&&!hiddenGroups.Contains(q)&&recentSession=="other-active"&&pins.SequenceEqual(savedPins),"manager resume keeps focus");
         answerTest=true;pending.Enqueue(json.Serialize(new{session_id=q,hook_event_name="UserPromptSubmit",prompt="添加提醒"}));Drain();
         Expect(ForSession(q).Single().title=="添加提醒","resume future only");
