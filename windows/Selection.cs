@@ -24,10 +24,10 @@ partial class Tiny {
         public bool allowed;
     }
     readonly Dictionary<string,string> captions=new Dictionary<string,string>();
-    static string CleanCaption(string value){
+    static string CleanCaption(string value,bool mask=true){
         if(String.IsNullOrWhiteSpace(value)||value.Length>150||value.Any(Char.IsControl))return "";
         var t=Regex.Replace(value.Trim(),@"\s+"," ");
-        if(t.Length<2||Scrub(t)!=t||Regex.IsMatch(t,@"^(?:New (?:Chat|Session|Conversation)|新对话|新会话|新聊天|Chat|Agent|Gemini|OpenCode|Copilot|Cursor|Windsurf|Antigravity|Terminal|PowerShell|对话|聊天)$",RegexOptions.IgnoreCase))return "";
+        if(t.Length<2||(mask&&Scrub(t)!=t)||Regex.IsMatch(t,@"^(?:New (?:Chat|Session|Conversation)|新对话|新会话|新聊天|Chat|Agent|Gemini|OpenCode|Copilot|Cursor|Windsurf|Antigravity|Terminal|PowerShell|对话|聊天)$",RegexOptions.IgnoreCase))return "";
         return t;
     }
     static string HostKey(string process){

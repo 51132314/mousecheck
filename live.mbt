@@ -479,6 +479,22 @@ fn advance(input : Json) -> Json {
   if str(input, "role") == "candidate" {
     return admit(input)
   }
+  match str(input, "role") {
+    "model-data" => return model_data(input)
+    "model-request" => return model_request(input)
+    "model-reply" => return model_reply(input)
+    "model-guide" =>
+      return {
+        "engine": "mousecheck/moonbit",
+        "guide": Json::string(default_guide),
+      }
+    "scrub" =>
+      return {
+        "engine": "mousecheck/moonbit",
+        "text": Json::string(scrub(str(input, "text"))),
+      }
+    _ => ()
+  }
   if str(input, "role") == "flat" {
     return {
       "engine": "mousecheck/moonbit",

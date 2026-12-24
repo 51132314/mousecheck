@@ -241,7 +241,6 @@ void RecoveryCheck(){
         pending.Enqueue(reply);Drain();Expect(ForSession(sid).Single().done,"answer recovered");
         scopes.Clear();items.RemoveAll(x=>x.session==sid);sessions.Remove(sid);recentSession="";
         Expect(IsRegistered(new[]{"local",new string('a',64)},"local")&&!IsRegistered(new[]{"local",new string('a',64)},"other"),"registered exe only");
-        Expect(WithGuide("{}","hello").Contains("hello"),"custom prompt");
         Expect(!existingInstall&&!smart,"isolated from user profile");
         Expect(!Duplicate("other","a",true,"A","hook")&&!Duplicate("other","b",true,"B","hook")
             &&Duplicate("other","a",true,"A","follow"),"out of order duplicate");

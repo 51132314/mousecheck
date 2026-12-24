@@ -71,6 +71,8 @@ partial class Tiny {
         }
     }
 
+    internal static Dictionary<string,object> Engine(object request){return RunCore(request);}
+    internal static string EngineText(object request,string field){return Field(RunCore(request),field);}
     static IEnumerable<Dictionary<string,object>> CoreRows(Dictionary<string,object> state){
         return ((System.Collections.IEnumerable)state["rows"]).Cast<Dictionary<string,object>>();
     }

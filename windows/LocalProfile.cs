@@ -56,11 +56,6 @@ partial class Tiny {
             }
         }
     }
-    static string WithGuide(string request,string guide){
-        var js=new JavaScriptSerializer();
-        var data=js.Deserialize<System.Collections.Generic.Dictionary<string,object>>(request);
-        data["fullGuide"]=guide;return js.Serialize(data);
-    }
     static int ProviderHealth(){
         try{
             var health=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(ProviderRequest("{\"healthcheck\":true}"));

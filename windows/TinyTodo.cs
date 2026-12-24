@@ -529,7 +529,8 @@ partial class Tiny : Window {
             var subset=new Dictionary<string,string>{{"session_id",sid},{"hook_event_name",type},{field,value},{"continued",active?"1":""}};
             if(delivery!=""||(!google&&bridge==""&&!test)){subset["delivery"]=delivery==""?"hook":delivery;subset["turn_id"]=Field(obj,"turn_id");}
             if(bridge!=""||google){
-                string caption=CleanCaption(PickField(obj,"session_title","sessionTitle","conversationTitle","conversation_title","chatTitle","chat_title"));
+                // The relay stays engine-free; the window masks the caption when it arrives.
+                string caption=CleanCaption(PickField(obj,"session_title","sessionTitle","conversationTitle","conversation_title","chatTitle","chat_title"),false);
                 if(caption!="")subset["caption"]=caption;
                 if(Field(obj,"cursorStop")=="1")subset["cursorStop"]="1";
                 if(Field(obj,"generation_id")!="")subset["generation_id"]=Field(obj,"generation_id");
@@ -602,11 +603,14 @@ partial class Tiny : Window {
     static bool Forbidden(string s){
         return String.IsNullOrWhiteSpace(s)||s.StartsWith("<")||s.StartsWith("# AGENTS")||s.StartsWith("[任务结束审核]")||s.StartsWith(reminder)||s.Contains("<environment_context>")||s.Contains("<permissions instructions>");
     }
+    // Masking lives in the engine. Short texts such as window titles repeat every second, so remember them.
+    static readonly Dictionary<string,string> scrubbed=new Dictionary<string,string>();
     static string Scrub(string s){
         if(String.IsNullOrEmpty(s))return "";
-        s=Regex.Replace(s,@"(?i)(bearer\s+|(?:api[_-]?key|password|token|secret|密钥|密码)\s*[=:：]\s*[""']?)[^\s""',;}]+","$1[REDACTED]");
-        s=Regex.Replace(s,@"\b(?:sk-|ghp_|github_pat_|AIza)[a-zA-Z0-9_-]{12,}","[REDACTED]");
-        return Regex.Replace(s,@"-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)","[REDACTED]");
+        lock(scrubbed){string hit;if(scrubbed.TryGetValue(s,out hit))return hit;}
+        var clean=Field(RunCore(new{role="scrub",text=s}),"text");
+        lock(scrubbed){if(scrubbed.Count>=512)scrubbed.Clear();if(s.Length<=300)scrubbed[s]=clean;}
+        return clean;
     }
     static string Flat(string s){return Field(RunCore(new{role="flat",text=s??""}),"key");}
     IEnumerable<Item> ForSession(string sid){
@@ -776,9 +780,10 @@ partial class Tiny : Window {
         string prev;context.TryGetValue(sid,out prev);
         var tasks=ForSession(sid).Where(a=>!a.done&&!a.cancelled&&!a.manual).Select(a=>new{id=a.key,title=a.title,locked=a.manual,follow=a.follow}).Take(100).ToArray();
         string focus;turnTask.TryGetValue(sid,out focus);
-        var data=json.Serialize(new{currentTask=user?"":focus,tasks=tasks.Select(a=>new{id=a.id,title=Scrub(a.title),locked=a.locked,follow=a.follow,check=(!user&&!CustomGuide&&a==tasks[0]?"关闭跟进的项仍核对完成，不据此催办。逐项核对对象、动作与结果，允许同义改写。每个已完成项单独引用原话，部分完成、等待确认或计划保留。对照最近要求、改口、本轮任务和当前答复，检查是否承认做错、做反、漏做、只解释或承诺却没落实。即使开头说完成也看后文是否撤回。仍能补做的具体错项用 continue，另在顶层 mistakes 数组逐项给出 id 和 quote（当前助手回复中连续的原句），不要写入 done。没指明对象时参考 currentTask 和上文，无法确定不要猜。已纠正、仅举例、暂停、受阻或需要授权时不催。":"")}).ToArray(),previous=Scrub(prev),role=user?"user":"assistant",current=Scrub(text)});
         var selected=profile;var preference=UserGuide();
-        if(existingInstall&&selected==null)return await System.Threading.Tasks.Task.Run(()=>ProviderRequest(WithGuide(data,preference)));
+        var request=RunCore(new{role="model-data",user,custom=CustomGuide,currentTask=focus??"",tasks,previous=prev??"",current=text,guide=preference});
+        string data=Field(request,"data");
+        if(existingInstall&&selected==null){string viaProvider=Field(request,"provider");return await System.Threading.Tasks.Task.Run(()=>ProviderRequest(viaProvider));}
         return await System.Threading.Tasks.Task.Run(()=>ModelApi.Send(selected,data,null,preference));
     }
     void Changes(string sid,bool user,string text,string answer,string writer="智能模型"){
@@ -807,7 +812,7 @@ partial class Tiny : Window {
                 if(Field(e,"antigravity")!=""&&!AcceptGoogle(e))continue;
                 if(Field(e,"antigravity")!="")platforms[sid]="Antigravity";
                 if(paused.Contains(sid)||(!user&&awaitNew.Contains(sid)))continue;
-                if(Field(e,"caption")!="")captions[sid]=Field(e,"caption");
+                var shownCaption=CleanCaption(Field(e,"caption"));if(shownCaption!="")captions[sid]=shownCaption;
                 if(type=="SessionStart"&&sid!=""){FocusChat(sid);continue;}
                 if(sid.StartsWith("link/cursor/")){
                     string generation=Field(e,"generation_id"),previous;
@@ -1454,7 +1459,9 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
     }
 
 
-    static readonly string[] defaults={@"增加、添加、加、改、删除、删、做、检查、测试、确认、帮、调、修、优化、缩短、扩大、保留、记录、设置、导出、导入、保存、整理、查、找、写、设计、开发、生成、更新、显示、支持、让、去、把、给、用、换、补、打开、关闭、实现、列出、比较、对比、准备、核对、排查、验证、解决、完成、收起、展开、重写、创建、取消、允许、禁止、清理、隐藏、切换、上传、发送、发布、build、add、fix、test、check、write、请、希望、我希望、麻烦、我想要、能不能、点击、点开、双击、自动、默认、右键、暂停后、继续无需、可折叠、自己监工", "仅供参考、只作参考、不要列入待办、别记这条、随口一说", "已完成、完成了、已经、已、改好了、通过、[x]、done", ModelApi.Guide};
+    static string[] defaultRules;
+    // Built on first use: the default smart prompt comes from the engine, which hook relays never start.
+    static string[] defaults{get{return defaultRules??(defaultRules=new[]{@"增加、添加、加、改、删除、删、做、检查、测试、确认、帮、调、修、优化、缩短、扩大、保留、记录、设置、导出、导入、保存、整理、查、找、写、设计、开发、生成、更新、显示、支持、让、去、把、给、用、换、补、打开、关闭、实现、列出、比较、对比、准备、核对、排查、验证、解决、完成、收起、展开、重写、创建、取消、允许、禁止、清理、隐藏、切换、上传、发送、发布、build、add、fix、test、check、write、请、希望、我希望、麻烦、我想要、能不能、点击、点开、双击、自动、默认、右键、暂停后、继续无需、可折叠、自己监工", "仅供参考、只作参考、不要列入待办、别记这条、随口一说", "已完成、完成了、已经、已、改好了、通过、[x]、done", ModelApi.Guide});}}
     string[] ruleWords=(string[])defaults.Clone();
     bool CustomGuide{get{return ruleWords[3]!=defaults[3];}}
     bool Edited(int i){return ruleWords[i]!=defaults[i];}
