@@ -337,11 +337,11 @@ test "options from one reply are recorded when the next message picks them" {
 
 ///|
 test "a short yes to a concrete question records what was asked" {
-  inspect(asked_action("改好了。\n\n要我把导出改成 CSV 吗？"), content="把导出改成 CSV")
-  inspect(asked_action("要不要加一个深色模式？"), content="加一个深色模式")
-  inspect(asked_action("要我照这个改法做吗？"), content="")
-  inspect(asked_action("要我继续吗？"), content="")
-  inspect(asked_action("要我把导出改成 CSV 吗？\n\n另外，标题我也看过了。"), content="")
+  inspect(asked_actions("改好了。\n\n要我把导出改成 CSV 吗？").join("\n"), content="把导出改成 CSV")
+  inspect(asked_actions("要不要加一个深色模式？").join("\n"), content="加一个深色模式")
+  inspect(asked_actions("要我照这个改法做吗？").join("\n"), content="")
+  inspect(asked_actions("要我继续吗？").join("\n"), content="")
+  inspect(asked_actions("要我把导出改成 CSV 吗？\n\n另外，标题我也看过了。").join("\n"), content="")
   let c = chat()
   ignore(say(c, false, "页面改好了。要我顺便把导出改成 CSV 吗？"))
   ignore(say(c, true, "按你说的做"))

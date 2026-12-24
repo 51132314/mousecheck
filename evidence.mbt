@@ -3,7 +3,7 @@
 /// “waiting for confirmation” can invalidate the preceding affirmative clause.
 fn pending_line(s : String) -> Bool {
   rx(
-    s, "尚未|还未|还没|没能|没有|没做|没改|没完成|待确认|待你确认|等你|等待|待批准|待授权|待验证|待测试|尚需|还需|未(?:能|做|好|完|改|验证|通过|生效|启用|实现|安装|测试|解决|更新|上线|修复|发布)|暂不|未交付|仅完成|只完成|部分完成|完成了部分|只做|只改|进行中|准备|打算|将会|我会|我将|计划|预计|失败|回滚|撤销|无法|不代表|不算|假如|如果|示例|举例|比如|同意|批准|授权|建议|声称|误以为|不是|并非|不支持|还在|暂时|可能|尚不|没通过|不生效|不成功|待处理|没有通过|下一步|部分成果|[?？]",
+    s, "尚未|还未|还没|没能|没有|没做|没改|没完成|待确认|待你确认|等你|等待|待批准|待授权|待验证|待测试|尚需|还需|未(?:能|做|好|完|改|验证|通过|生效|启用|实现|安装|测试|解决|更新|上线|修复|发布)|暂不|未交付|仅完成|只完成|部分完成|完成了部分|只做|只改|进行中|准备|打算|将会|我会|我将|计划|预计|失败|回滚|撤销|无法|不代表|不算|假如|如果|示例|举例|比如|同意|批准|授权|建议|声称|误以为|不是|并非|不支持|还在|暂时|可能|尚不|没通过|不生效|不成功|待处理|没有通过|下一步|部分成果|[?？]|吗(?=[\\s。！!～~，,]|$)",
   )
 }
 
@@ -229,18 +229,127 @@ fn grouped_results(rows : Array[Row], text : String) -> Unit {
 }
 
 ///|
+/// 「修好了，导出按钮的问题解决了」: after a bare 「修好了，」 the clause that
+/// names the task decides, when it makes its own claim.
+fn named_clause(s : String) -> String {
+  let lead = captures(
+    s, "^(?:都|全部)?(?:修好了|做好了|改好了|搞定了|弄好了|好了|完成了)[，,]\\s*(.+)$",
+  )
+  if lead.length() > 1 && rx(lead[1], "已|了|通过") {
+    lead[1]
+  } else {
+    s
+  }
+}
+
+///|
 /// Everyday ways of saying a task is finished, read as the forms the rules
 /// below know: 「做完了」「弄好了」「搞定了」 as 「做好了」, 「改完了」 as
 /// 「改好了」, 「加完了」 as 「加好了」, and a 「也」 between the subject and
-/// the verb dropped (「标题也改成蓝色了」). Negations and questions keep the
-/// words that rule them out (没, 吗).
+/// the verb dropped (「标题也改成蓝色了」). 「啦」 reads as 「了」, 「全部做好了」
+/// and 「已做好」 as 「做好了」, and 「我把 X 做好了」 as 「X 做好了」. Negations
+/// and questions keep the words that rule them out (没, 吗).
 fn done_words(s : String) -> String {
   let s = sub(s, "(?<=[\\p{Script=Han}A-Za-z0-9])也(?!许)", "")
+  let s = sub(
+    s, "(做好|做完|改好|加好|弄好|弄完|搞定|写好|写完|修好|改完|加完|处理好|处理完|换好|删好|装好|调好)啦", "$1了",
+  )
+  let s = sub(
+    s, "(^|[，,。；;：:\\s])(?:我们|我)?(已经|已|都)?把(.{1,30}?)(做|改|加|弄|搞|写|修|处理|换|删|补|调|移|放|装|统一|去掉|添加|增加)",
+    "$1$3$2$4",
+  )
+  let s = sub(s, "(?:已经|已)做好(?!了)", "做好了")
+  let s = sub(s, "(?:全部|都)(?=做好了)", "")
+  let s = named_clause(s)
+  // 「标题改成蓝色了」 reports a change made, unless the sentence plans it.
+  let s = if rx(s, "要|会|将|准备|打算|想|应该|可以|得|没|未") {
+    s
+  } else {
+    sub(
+      s, "(?<!已|已经)(改成|换成|改为|换为|变成)([^，,。；;！!？?]{1,24})了(?=$|[，,。；;！!\\s])",
+      "已$1$2",
+    )
+  }
   let s = sub(
     s, "(?:全部|都)?(?:做完|弄完|弄好|搞定|写完|写好|处理完)了", "做好了",
   )
   let s = sub(s, "(?:全部|都)?改完了", "改好了")
   sub(s, "(?:全部|都)?加完了", "加好了")
+}
+
+///|
+/// An investigation (排查、查明…原因) is finished when the reply states the
+/// cause: 「找到原因了：……」, 「原因是……」, or 「找到原因了。」 followed by the
+/// explanation. A bare 「找到原因了」, a guess (可能、也许) or a plan does not
+/// count, and a repair task is never finished this way. Returns the proof.
+fn cause_stated(text : String) -> String {
+  let lines = text
+    .split("\n")
+    .map(fn(l) { l.trim().to_owned().replace_all(old="**", new="") })
+    .filter(fn(l) { l != "" })
+    .collect()
+  let sentences : Array[String] = []
+  for line in lines {
+    for piece in divide(line, "(?<=[。！!；;])") {
+      if piece.trim() != "" {
+        sentences.push(piece.trim().to_owned())
+      }
+    }
+  }
+  let unsure = "还没|没有找到|没找到|未找到|不清楚|不确定|可能|也许|大概|似乎|好像|应该是|估计|猜|疑似|怀疑|吗(?=[\\s。！!，,]|$)|[?？]"
+  for i, s in sentences {
+    if rx(s, unsure) {
+      continue
+    }
+    let m = captures(
+      s, "(?:找到|查明|查清|查到|定位到)(?:了)?(?:原因|根源|问题所在)了?[：:，,。]?\\s*(.*)$|(?:原因|根源)(?:找到|查明|查清)了[：:，,。]?\\s*(.*)$|(?:原因是|原因在于|是因为|问题出在|根源是|根源在于)(.+)$",
+    )
+    if m.length() == 0 {
+      continue
+    }
+    let rest = (m[1] + m[2] + m[3]).trim(chars=" 。！!").to_owned()
+    if han_count(rest) >= 6 {
+      return s
+    }
+    if i + 1 < sentences.length() {
+      let next = sentences[i + 1]
+      if han_count(next) >= 6 && !pending_line(next) && !rx(next, unsure) {
+        return s + " " + next
+      }
+    }
+  }
+  ""
+}
+
+///|
+fn han_count(s : String) -> Int {
+  s.to_array().filter(fn(c) { c >= '\u4e00' && c <= '\u9fa5' }).length()
+}
+
+///|
+fn investigation(title : String) -> Bool {
+  rx(title, "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)|原因|为什么|为啥") &&
+  !rx(title, "^(?:修复|修正|修好|修改|解决|修)")
+}
+
+///|
+/// The open investigation a stated cause belongs to: the one the reply names,
+/// or the only one open. None when that is unclear.
+fn diagnosed(rows : Array[Row], proof : String) -> Row? {
+  let probes = rows.filter(fn(r) {
+    r.task.state == "待办" && !r.held && !r.manual && investigation(r.task.title)
+  })
+  let named = probes.filter(fn(r) {
+    let what = flat_key(sub(r.task.title, "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)", ""))
+    what.length() >= 2 && flat_key(proof).contains(what)
+  })
+  if named.length() == 1 {
+    Some(named[0])
+  } else if probes.length() == 1 {
+    Some(probes[0])
+  } else {
+    None
+  }
 }
 
 ///|
@@ -342,6 +451,18 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
             )
           }),
         )
+      }
+    }
+  }
+  if !custom {
+    let proof = cause_stated(usable)
+    if proof != "" {
+      match diagnosed(rows, proof) {
+        Some(r) => {
+          r.task.state = "完成"
+          r.task.proof = proof
+        }
+        None => ()
       }
     }
   }

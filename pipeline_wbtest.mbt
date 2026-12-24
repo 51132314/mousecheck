@@ -163,3 +163,71 @@ test "documents: reference material is not recorded, document requests are" {
     inspect(asked.length(), content="0")
   }
 }
+
+///|
+fn desk_titles(d : Desk) -> String {
+  d.items.map(fn(i) { str(i, "title") + ":" + (if flag(i, "done") { "done" } else { "open" }) }).join(" | ")
+}
+
+///|
+test "修一下 after a stated cause records the repair, which 修好了 then closes" {
+  let cause = "找到原因了：打勾规则不认「做完了」这个说法，所以没勾上。"
+  for reply in ["修一下", "修吧", "那你修吧", "改一下"] {
+    let d = desk()
+    ignore(desk_send(d, true, "你已经报告做完了 但是没打勾"))
+    ignore(desk_send(d, false, cause))
+    ignore(desk_send(d, true, reply))
+    inspect(desk_titles(d), content="排查待办未自动勾选:done | 修复待办未自动勾选:open")
+  }
+  let d = desk()
+  ignore(desk_send(d, true, "排查一下为什么没打勾"))
+  ignore(desk_send(d, false, cause))
+  ignore(desk_send(d, true, "修一下"))
+  ignore(desk_send(d, false, "修好了，待办未自动勾选的问题解决了。"))
+  inspect(desk_titles(d), content="排查待办未自动勾选:done | 修复待办未自动勾选:done")
+  // Nothing was explained, so there is nothing to repair yet.
+  let bare = desk()
+  ignore(desk_send(bare, true, "排查一下为什么没打勾"))
+  ignore(desk_send(bare, false, "找到原因了。"))
+  ignore(desk_send(bare, true, "修一下"))
+  inspect(desk_titles(bare), content="排查待办未自动勾选:open")
+}
+
+///|
+test "normal mode skips questions about what counts and messages without Chinese" {
+  let d = desk()
+  for text in [
+    "排查类的话 回“找到原因了”也算解决吧", "算吗 好像也不太算", "这样算完成吗", "算不算解决",
+    "Add a search box", "1. Add a search box 2. Fix the export button",
+  ] {
+    ignore(desk_send(d, true, text))
+  }
+  inspect(d.items.length(), content="0")
+  ignore(desk_send(d, true, "加一个 search box"))
+  ignore(desk_send(d, true, "把预算表改成两列"))
+  inspect(desk_titles(d), content="加一个 search box:open | 把预算表改成两列:open")
+}
+
+///|
+test "a short yes records every concrete closing question, or the recommendation" {
+  let agree = fn(reply : String, yes : String) {
+    let d = desk()
+    ignore(desk_send(d, false, reply))
+    ignore(desk_send(d, true, yes))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  let advised = "两件都能做。\n\n我建议先做「统一顺序」：它既能拉开比例，又能让网页演示和小窗表现一样。要我开始吗？"
+  inspect(agree(advised, "可以"), content="做统一顺序")
+  inspect(agree(advised, "按你说的做"), content="做统一顺序")
+  inspect(
+    agree("页面改好了。\n要我把导出改成 CSV 吗？要不要顺便加一个搜索框？", "可以"),
+    content="把导出改成 CSV | 顺便加一个搜索框",
+  )
+  inspect(agree("看了一圈，我觉得 **先修导出按钮** 最划算。要我动手吗？", "好"), content="修导出按钮")
+  for reply in [
+    "**修法**：把规则补上。要我开始吗？", "1. 加搜索框\n2. 改标题颜色\n要我做哪个？", "我不建议现在重写导出。要我开始吗？",
+    "我建议先做「统一顺序」。你那边能打开吗？", "都查完了。要我动手吗？",
+  ] {
+    inspect(agree(reply, "可以"), content="")
+  }
+}

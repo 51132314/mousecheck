@@ -271,17 +271,22 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     let found = listed_options(text)
     if found.length() >= 2 {
       remember(mem, "options", found.join("\n"), now)
-    } else if asked_action(text) != "" {
-      remember(mem, "asked", asked_action(text), now)
+    }
+    let agreed = asked_actions(text)
+    if agreed.length() > 0 {
+      remember(mem, "asked", agreed.join("\n"), now)
     }
   } else if asked != "" && short_yes(text) {
-    // A short yes to a concrete question records what was asked.
-    simulate_add(list, asked, asked)
+    // A short yes records what was asked, or what the reply recommended.
+    let titles = asked.split("\n").map(fn(t) { t.to_owned() }).collect()
+    for title in titles {
+      simulate_add(list, title, title)
+    }
     return {
       "handled": false,
       "subject": "",
-      "ops": [add_op(asked, asked, text)],
-      "aimTitles": [Json::string(asked)],
+      "ops": Json::array(titles.map(fn(t) { add_op(t, t, text) })),
+      "aimTitles": Json::array(titles.map(Json::string)),
       "watching": "add",
       "returned": true,
       "save": true,
@@ -341,6 +346,13 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   let pending = str(intent, "offer")
   if pending != "" {
     remember(mem, "proposal", pending, if pending == offered { offered_at } else { now })
+  }
+  if !user && pending == "" {
+    // A stated cause makes the repair the thing a bare 「修一下」 refers to.
+    let repair = repair_after_cause(text, list)
+    if repair != "" {
+      remember(mem, "proposal", repair, now)
+    }
   }
   let base : Map[String, Json] = { "subject": Json::string(subject) }
   if !user {
@@ -408,6 +420,40 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     }
   }
   Json::object(base)
+}
+
+///|
+/// After the assistant states the cause of an open investigation, the repair
+/// it leads to: 「排查待办未自动勾选」 gives 「修复待办未自动勾选」.
+fn repair_after_cause(text : String, list : Array[Item]) -> String {
+  let proof = cause_stated(text)
+  if proof == "" {
+    return ""
+  }
+  let probes = list.filter(fn(t) {
+    is_open(t) && !t.manual && !t.held && investigation(t.title)
+  })
+  let what = fn(t : Item) {
+    let w = sub(t.title, "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)", "")
+    sub(sub(w, "^(?:一下)?(?:为什么|为啥)", ""), "(?:的)?原因$", "").trim().to_owned()
+  }
+  let named = probes.filter(fn(t) {
+    let w = flat_key(what(t))
+    w.length() >= 2 && flat_key(proof).contains(w)
+  })
+  let picked = if named.length() == 1 {
+    named[0]
+  } else if probes.length() == 1 {
+    probes[0]
+  } else {
+    return ""
+  }
+  let w = what(picked)
+  if w.length() < 2 {
+    ""
+  } else {
+    "修复" + w
+  }
 }
 
 ///|
@@ -593,14 +639,8 @@ fn kept_watch(input : Json) -> Json {
 }
 
 ///|
-/// The action an assistant reply asks permission for in its last question,
-/// such as 「要我把导出改成 CSV 吗？」. Vague questions give nothing.
-fn asked_action(text : String) -> String {
-  let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).collect().filter(fn(l) { l != "" })
-  if lines.is_empty() {
-    return ""
-  }
-  let last = lines[lines.length() - 1]
+/// The action one question asks permission for, or "" when it is vague.
+fn permission_action(last : String) -> String {
   let m = captures(
     last, "(?:要我|要不要我?|需要我|要不我)(.{2,80}?)(?:吗|么)?[？?]\\s*$",
   )
@@ -612,10 +652,149 @@ fn asked_action(text : String) -> String {
     .to_owned()
   if title.length() < 2 ||
     title.length() > 60 ||
-    rx(title, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|这么(?:做|办|改)$|^(?:继续|做|改|开始)(?:吗|吧)?$") {
+    rx(title, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|这么(?:做|办|改)$|^(?:继续|做|改|开始|动手|开工|开干|干|进行|执行|处理|修|弄|搞|接着做|开始做|动手做)(?:吗|吧)?$|哪|什么|怎么|多少|几个") {
     return ""
   }
   title
+}
+
+///|
+/// The questions a reply ends with, last sentence first back to the first
+/// sentence that is not a question.
+fn closing_questions(text : String) -> Array[String] {
+  let sentences : Array[String] = []
+  for line in text.split("\n") {
+    for piece in divide(line.trim().to_owned(), "(?<=[。！!？?；;])") {
+      let p = piece.trim().to_owned()
+      if p != "" {
+        sentences.push(p)
+      }
+    }
+  }
+  let out : Array[String] = []
+  for i = sentences.length() - 1; i >= 0; i = i - 1 {
+    if !rx(sentences[i], "[？?]$") {
+      break
+    }
+    out.insert(0, sentences[i])
+  }
+  out
+}
+
+///|
+/// What a short yes agrees to. Each concrete question at the end of the reply
+/// counts (「要我把导出改成 CSV 吗？要不要顺便加搜索框？」). When the question is
+/// vague (「要我开始吗？」), the thing the reply recommends stands in:
+/// 「我建议先做「统一顺序」」, or a bold or quoted item just before the question.
+/// Nothing else is guessed.
+fn asked_actions(text : String) -> Array[String] {
+  let questions = closing_questions(text)
+  if questions.is_empty() {
+    return []
+  }
+  let concrete : Array[String] = []
+  for q in questions {
+    let a = permission_action(q)
+    if a != "" && !concrete.contains(a) {
+      concrete.push(a)
+    }
+  }
+  if concrete.length() > 0 {
+    return concrete
+  }
+  let last = questions[questions.length() - 1]
+  if !rx(
+      last, "要我|要不要|需要我|要不|(?:开始|动手)(?:吗|么)|^(?:这样|那|那就)?(?:可以|行|好|同意)(?:吗|么)|怎么样|如何|行不行|好不好|可不可以",
+    ) {
+    return []
+  }
+  let advised = recommended(text)
+  if advised != "" {
+    return [advised]
+  }
+  let marked = marked_before(text, questions[0])
+  if marked != "" {
+    [marked]
+  } else {
+    []
+  }
+}
+
+///|
+fn agreed_title(raw : String, quoted : Bool) -> String {
+  let t = sub(raw, "\\*\\*|[「」『』“”\"]", "")
+    .trim(chars=" ，,。.!！吧")
+    .to_owned()
+  let t = sub(t, "^(?:先|优先|还是|就)", "")
+  if t.length() < 2 ||
+    t.length() > 40 ||
+    rx(t, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|^(?:继续|做|改|开始)$|哪|什么|怎么") {
+    return ""
+  }
+  if !quoted &&
+    !rx(t, "^(?:做|把|改|加|修|换|删|写|用|开始|接着|搬|统一|补|去掉|添加|增加|实现|支持|处理|调整|优化|拆|合并|上传|发布|推送|迁移|重写|整理|检查|测试|更新)") {
+    return ""
+  }
+  t
+}
+
+///|
+/// The last thing the reply recommends: 「我建议先做「统一顺序」：……」 gives
+/// 「做统一顺序」. Not 「我不建议……」.
+fn recommended(text : String) -> String {
+  let found = captures_all_sentences(text)
+  for i = found.length() - 1; i >= 0; i = i - 1 {
+    let m = captures(
+      found[i], "(?<!不)(?:建议|推荐)(?:你|我们)?(?:先|优先|还是|就)?([^：:，,；;（(—。！!？?]{2,60})",
+    )
+    if m.length() > 1 {
+      let t = agreed_title(m[1], rx(m[1], "[「『“\"]|\\*\\*"))
+      if t != "" {
+        return t
+      }
+    }
+  }
+  ""
+}
+
+///|
+fn captures_all_sentences(text : String) -> Array[String] {
+  let out : Array[String] = []
+  for line in text.split("\n") {
+    for piece in divide(line.trim().to_owned().replace_all(old="**", new="\u0001"), "(?<=[。！!？?；;])") {
+      let p = piece.trim().replace_all(old="\u0001", new="**").to_owned()
+      if p != "" {
+        out.push(p)
+      }
+    }
+  }
+  out
+}
+
+///|
+/// A bold or quoted item in the sentence just before the closing question,
+/// such as 「我觉得 **先修导出** 最划算。要我开始吗？」. Headings (「**修法**：」) do not count.
+fn marked_before(text : String, first_question : String) -> String {
+  let all = captures_all_sentences(text)
+  let mut at = -1
+  for i, s in all {
+    if s == first_question {
+      at = i
+    }
+  }
+  if at <= 0 {
+    return ""
+  }
+  let before = all[at - 1]
+  let m = captures(before, "(?:\\*\\*([^*]{2,40})\\*\\*|「([^」]{2,40})」)(?![：:])[^「*]*$")
+  if m.length() < 3 {
+    return ""
+  }
+  let item = m[1] + m[2]
+  if rx(item, "(?:建议|方案|原因|结论|情况|问题|修法|效果|测试|说明)$") {
+    return ""
+  }
+  agreed_title(item, true)
 }
 
 ///|

@@ -202,6 +202,14 @@ fn local_user(flow : Flow) -> Unit {
     return
   }
   let smart = flag(input, "smart")
+  // The local rules read Chinese only: a message without any Chinese is not
+  // recorded, so an English chat is not followed with reminders it cannot close.
+  if !smart && !rx(text, "\\p{Script=Han}") {
+    return
+  }
+  if asks_whether_it_counts(text) {
+    return
+  }
   let edited = flag(input, "edited")
   if !(
       (smart && flag(input, "customGuide")) ||
@@ -232,6 +240,18 @@ fn local_user(flow : Flow) -> Unit {
   for op in array_field(ops, "ops") {
     apply_op(flow, op)
   }
+}
+
+///|
+/// Asking whether something counts (「这样也算完成吧」「算不算解决」「这算吗」)
+/// discusses a rule; it is not work to do.
+fn asks_whether_it_counts(text : String) -> Bool {
+  let t = text.trim().to_owned()
+  let counts = "(?<![计预打运核清推估换结盘])算(?![法了术账])"
+  rx(t, counts + "不" + counts) ||
+  rx(t, "(?:也|还|就|应该|可以)" + counts + "(?:是)?[^，。,]{0,24}吧[？?。！!～~\\s]*$") ||
+  rx(t, counts + "(?:是)?[^，。,]{0,24}(?:吗|么|呢)[？?。！!～~\\s]*$") ||
+  rx(t, "^" + counts + "(?:吗|么)")
 }
 
 ///|

@@ -137,3 +137,62 @@ test "也 between the subject and the verb does not hide the second task" {
   inspect(status_after("修改说明", "说明也改完了。"), content="done")
   inspect(status_after("标题改成蓝色", "标题也没改。"), content="open")
 }
+
+///|
+test "more ways of saying done: 啦, 全部做好了, 已做好, and 我把 X 做好了" {
+  for reply in [
+    "统一顺序做好啦。", "统一顺序已做好。", "统一顺序全部做好了。", "统一顺序都做好了。",
+    "我把统一顺序做好了。", "我把统一顺序做完了。",
+  ] {
+    inspect(status_after("做统一顺序", reply), content="done")
+  }
+  for reply in ["我把标题改成蓝色了。", "标题改成蓝色了。", "已经把标题改成蓝色了。"] {
+    inspect(status_after("标题改成蓝色", reply), content="done")
+  }
+  for reply in ["统一顺序做好。", "我会把统一顺序做好。", "统一顺序做好了吗"] {
+    inspect(status_after("做统一顺序", reply), content="open")
+  }
+  for reply in ["我们要把标题改成蓝色了。", "标题改成红色了。", "标题还没改成蓝色。"] {
+    inspect(status_after("标题改成蓝色", reply), content="open")
+  }
+  inspect(status_after("添加搜索框", "搜索框加好了吗"), content="open")
+}
+
+///|
+test "a stated cause finishes an investigation, never a repair" {
+  let found = [
+    "找到原因了：打勾规则不认「做完了」这个说法。", "找到原因了。程序记下了这一条，但它不认「做完了」这个说法。",
+    "没打勾是因为打勾规则不认这个说法。",
+  ]
+  for reply in found {
+    inspect(status_after("排查待办未自动勾选", reply), content="done")
+    inspect(status_after("修复没打勾的问题", reply), content="open")
+  }
+  for reply in ["找到原因了。", "找到原因了。我马上修。", "原因可能是打勾规则不认「做完了」。", "还没找到原因。"] {
+    inspect(status_after("排查待办未自动勾选", reply), content="open")
+  }
+  // Two open investigations and a reply naming neither: no guess.
+  let r = advance({
+    "role": "assistant",
+    "text": "找到原因了：配置文件写错了一行。",
+    "rows": [
+      { "id": "a", "title": "排查待办未自动勾选", "follow": true },
+      { "id": "b", "title": "排查导出失败", "follow": true },
+    ],
+    "desktop": true,
+  })
+  inspect(
+    array_field(r, "rows").map(fn(x) { str(x, "status") }).join(","),
+    content="open,open",
+  )
+}
+
+///|
+test "after a bare 修好了 the clause naming the task decides" {
+  inspect(
+    status_after("修复待办未自动勾选", "修好了，待办未自动勾选的问题解决了。"),
+    content="done",
+  )
+  inspect(status_after("修复待办未自动勾选", "修好了。"), content="open")
+  inspect(status_after("修复待办未自动勾选", "修好了，你再试试。"), content="open")
+}

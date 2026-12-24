@@ -402,7 +402,8 @@ fn evaluate(rows : Array[Row], reply : String) -> Unit {
       fenced = !fenced
       continue
     }
-    if fenced || (!valid_result(line) && !explicit_receipt(rows, line)) {
+    if fenced ||
+      (!valid_result(line) && !explicit_receipt(rows, named_clause(line))) {
       continue
     }
     lines.push(
@@ -412,9 +413,10 @@ fn evaluate(rows : Array[Row], reply : String) -> Unit {
     )
   }
   for line in lines {
-    if explicit_receipt(rows, line) {
+    let key = named_clause(line)
+    if explicit_receipt(rows, key) {
       for t in tasks {
-        if t.state == "待办" && receipt_names(t.title, line) {
+        if t.state == "待办" && receipt_names(t.title, key) {
           t.state = "完成"
           t.proof = line
         }
