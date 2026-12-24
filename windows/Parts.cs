@@ -10,7 +10,6 @@ partial class Tiny {
     static string Brief(string text){return Field(InspectText(text),"brief");}
     static string MissingRequest(string text){return Field(InspectText(text),"miss");}
     static string FeatureTitle(string text){return Field(InspectText(text),"feature");}
-    static bool Stopping(string text){return On(InspectText(text),"stop");}
     static List<string> DocumentTasks(string text){
         var plan=InspectText(text);
         return On(plan,"document")?StringList(plan,"doc").ToList():null;

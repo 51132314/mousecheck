@@ -85,7 +85,8 @@ test "status updates are not instructions, but explicit save requests are" {
       "打开了",
     ] {
     let r = advance({ "role": "user", "text": Json::string(s), "armed": true })
-    assert_true(decode_rows(r).is_empty() && !flag(r, "armed"))
+    // A status report adds nothing, and it does not clear earlier follow-up.
+    assert_true(decode_rows(r).is_empty() && flag(r, "armed"))
   }
   let keep = advance({ "role": "user", "text": "保存报告" })
   inspect(decode_rows(keep).length(), content="1")

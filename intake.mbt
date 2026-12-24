@@ -24,12 +24,31 @@ fn inspect_text(input : Json) -> Json {
     "doc": Json::Json(doc.unwrap_or([])),
     "local": Json::boolean(direct),
     "specific": Json::boolean(numbered || list != "" || miss != ""),
-    "stop": Json::boolean(
-      rx(
-        t.trim().to_owned(),
-        "^(?:好[了吧]?|嗯)?[，, ]*(?:先停(?:一下|下|止)?|停止|停一下|停下|停|到此为止|先这样|先别做|别继续|先不做|算了|不用管了|不用做了|暂停|取消全部|全部取消|都不用做了|stop)(?:了|吧)?[，,。！! ]*(?:$|先|我)",
-      ),
-    ),
+    "stop": Json::boolean(stop_kind(t) == "stop" || stop_kind(t) == "cancel"),
+    "cancelAll": Json::boolean(stop_kind(t) == "cancel"),
+    "dismiss": Json::boolean(stop_kind(t) == "dismiss"),
+  }
+}
+
+///|
+/// One place decides how a user message ends follow-up. A bare "不用管了" or
+/// "算了" only drops the task just discussed and leaves the rest followed.
+/// Explicit stop words pause the chat; "全部取消" also cancels open tasks.
+fn stop_kind(text : String) -> String {
+  let t = text.trim().to_owned()
+  if rx(
+      t, "^(?:好[了吧啦]?|嗯|哦)?[，, ]*(?:那|这个|那个)?就?(?:算了|不用管了)(?:吧|啦)?[，,。！!~～ ]*$",
+    ) {
+    "dismiss"
+  } else if rx(t, "^(?:全部取消|取消全部|都不用做了)[。！! ]*$") {
+    "cancel"
+  } else if rx(
+      t, "^(?:好[了吧]?|嗯)?[，, ]*(?:先暂停|先停(?:一下|下|止)?|停止|停一下|停下|停|到此为止|先这样|先别做|别做了|别继续|先不做|算了|不用管了|不用做了|暂停|取消全部|全部取消|都不用做了|stop)(?:了|吧)?[，,。！! ]*(?:$|先|我)",
+    ) ||
+    t.trim(chars="。！! ").to_owned().to_lower() == "stop" {
+    "stop"
+  } else {
+    ""
   }
 }
 

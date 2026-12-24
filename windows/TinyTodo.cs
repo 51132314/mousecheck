@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -608,23 +608,23 @@ partial class Tiny : Window {
         s=Regex.Replace(s,@"\b(?:sk-|ghp_|github_pat_|AIza)[a-zA-Z0-9_-]{12,}","[REDACTED]");
         return Regex.Replace(s,@"-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)","[REDACTED]");
     }
-    static string Flat(string s){return Regex.Replace(s,@"[\p{P}\s]","").ToLowerInvariant();}
+    static string Flat(string s){return Field(RunCore(new{role="flat",text=s??""}),"key");}
     IEnumerable<Item> ForSession(string sid){
         return items.Where(i=>i.session==sid&&!i.removed);
     }
     void AddAuto(string sid,string title,string raw,string writer="本机规则",string original=null){
         if(String.IsNullOrWhiteSpace(title)||String.IsNullOrWhiteSpace(raw)||IsBareAction(title))return;
-          var admitted=RunCore(new{role="candidate",title,key=Flat(title),source=Flat(raw),
-              existing=items.Where(a=>a.session==sid).Select(a=>new{id=a.key,key=Flat(a.title),
-                  source=Flat(a.original),signature=a.sign,removed=a.removed,held=a.hold,
+          var admitted=RunCore(new{role="candidate",title,raw,
+              existing=items.Where(a=>a.session==sid).Select(a=>new{id=a.key,a.title,
+                  original=a.original??"",signature=a.sign,removed=a.removed,held=a.hold,
                   manual=a.manual,closed=a.cancelled||a.done}).ToArray()});
           title=Field(admitted,"title");
           if(Field(admitted,"action")=="reopen"){
               var old=items.Single(a=>a.session==sid&&a.key==Field(admitted,"id"));
-              old.done=false;old.cancelled=false;old.proof="";old.title=title;old.original=original??raw;old.sign=Flat(raw);return;
+              old.done=false;old.cancelled=false;old.proof="";old.title=title;old.original=original??raw;old.sign=Field(admitted,"sign");return;
           }
           if(Field(admitted,"action")!="insert")return;
-        var created=new Item(Guid.NewGuid().ToString("N"),title.Trim(),original??raw){session=sid,sign=Flat(raw)};created.Stamp(writer);items.Add(created);
+        var created=new Item(Guid.NewGuid().ToString("N"),title.Trim(),original??raw){session=sid,sign=Field(admitted,"sign")};created.Stamp(writer);items.Add(created);
     }
     readonly Dictionary<string,string> reviewNotes=new Dictionary<string,string>();
     void ReviewNotice(string sid,string message){
@@ -858,9 +858,12 @@ partial class Tiny : Window {
                     BeginNudgeTurn(sid,Field(e,"turn_id"),via);
                     recoveredVerdicts.Remove(sid);reviewNotes.Remove(sid);FocusChat(sid);
                 }
+                string justDiscussed="";
+                var ending=user?InspectText(text):null;
                 if(user){
+                    turnTask.TryGetValue(sid,out justDiscussed);
                     inspections.Remove(sid);turnTask.Remove(sid);
-                    if(Stopping(text))stoppedChats.Add(sid);
+                    if(On(ending,"stop"))stoppedChats.Add(sid);
                     else if(!Regex.IsMatch(text,@"^[\s.。…！!？?]+$"))stoppedChats.Remove(sid);
                 }
                 if(user&&FeatureMessage(sid,text)){
@@ -893,9 +896,18 @@ partial class Tiny : Window {
                 if(!user&&via=="hook")RestoreReview(sid,Field(e,"turn_id"));
                 if(user){
                     returned.Remove(sid);
-                    if(Stopping(text)){
+                    if(On(ending,"dismiss")){
+                        var gone=StringList(RunCore(new{role="dismiss",recentId=justDiscussed??"",
+                            rows=ForSession(sid).Where(i=>!i.done&&!i.cancelled).Select(CoreRow).ToArray()}),"cancel");
+                        var dropped=ForSession(sid).Where(i=>gone.Contains(i.key)).ToList();
+                        foreach(var i in dropped){i.cancelled=true;i.proof=text;}
+                        if(dropped.Count>0){Save();Refresh();Note("已取消「"+dropped[0].title+"」· 其余照常跟进");}
+                        else Note("没认出是哪一项 · 待办都保留");
+                        continue;
+                    }
+                    if(On(ending,"stop")){
                         watching.Remove(sid);
-                        if(Regex.IsMatch(text,@"^(?:全部取消|取消全部|都不用做了)[。！! ]*$")){
+                        if(On(ending,"cancelAll")){
                             foreach(var i in ForSession(sid).Where(a=>!a.done&&!a.manual))i.cancelled=true;
                             Save();Refresh();
                         }
@@ -1605,9 +1617,9 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
             Save();Refresh();return true;
         }
         if(kind=="filler"||kind=="status"||kind=="question"){
+            // Asking, reporting status or chatting keeps earlier unfinished tasks followed.
             if(kind=="filler"&&pendingTitle!="")fillerTurns.Add(sid);
-            if(kind=="filler")returned.Remove(sid);
-            watching.Remove(sid);return true;
+            returned.Remove(sid);return true;
         }
         if(kind=="defects"&&On(InspectText(text),"specific"))return false;
         if(kind!="resume"&&kind!="defects"&&!IsBareAction(text))return false;
@@ -1643,7 +1655,7 @@ foreach(string key in new[]{"cursor","opencode","copilot"}){
             ShortTurn(id,true,"你倒是做啊？");
             Expect(ForSession(id).Single().title=="把工具栏迁移到新版"&&watching.Contains(id),"context retained");
             Expect(Review(id,"对不起，我错了。",false).Contains("block"),"short imperative is armed");
-            ShortTurn(id,true,"保存了");Expect(ForSession(id).Count()==1&&!watching.Contains(id),"status is not a task");
+            ShortTurn(id,true,"保存了");Expect(ForSession(id).Count()==1&&watching.Contains(id),"status is not a task and keeps follow-up");
             ShortTurn(id,true,"刚才又没记也没催");ShortTurn(id,true,"一项都不勾，也把保存了误记为待办");
             Expect(ForSession(id).Count()==5&&watching.Contains(id),"separate complaints");
             items.RemoveAll(t=>t.session==id);watching.Remove(id);returned.Remove(id);reviewNotes.Remove(id);smart=old;

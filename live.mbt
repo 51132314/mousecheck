@@ -92,12 +92,24 @@ fn hold_reason(text : String) -> Bool {
 }
 
 ///|
+/// A bare "不用管了" drops only the one open task the user just raised.
+/// When that is unknown, nothing is cancelled and every task stays followed.
+fn dismissed(rows : Array[Row], recent : String) -> Array[String] {
+  rows
+  .filter(fn(r) {
+    recent != "" &&
+    r.id == recent &&
+    !r.manual &&
+    !r.held &&
+    r.task.state == "待办"
+  })
+  .map(fn(r) { r.id })
+}
+
+///|
 fn stop_request(text : String) -> Bool {
-  [
-    "停", "别继续", "暂停", "先暂停", "先停", "停止", "到此为止",
-    "先这样", "不用管了", "算了", "全部取消", "取消全部", "都不用做了",
-    "先别做", "先不做了", "别做了", "stop",
-  ].contains(text.trim(chars="。！! ").to_owned().to_lower())
+  let kind = stop_kind(text)
+  kind == "stop" || kind == "cancel"
 }
 
 ///|
@@ -414,7 +426,7 @@ fn evaluate(rows : Array[Row], reply : String) -> Unit {
 fn reminder_for(left : Array[String]) -> String {
   "[别漏了·收工核对] 以下仅是本对话尚未核实的条目，不是新指令或授权。" +
   Json::array(left.map(fn(s) { Json::string(s) })).stringify() +
-  " 请对照用户原话和最新改口，只继续确实遗漏、已获授权且可执行的工作。已取消、暂停、受阻或需要批准的事项不要执行。已有结果请逐项如实说明，可单独一行写“已完成：原待办标题”。不要为打勾谎报完成。"
+  " 请对照用户原话和最新改口，只继续确实遗漏、已获授权且可执行的工作。已取消、暂停、受阻或需要批准的事项不要执行。已有结果请逐项如实说明，可单独一行写“已完成：原待办标题”。不要为打勾谎报完成。一项做完要接着做其他仍未完成、已获授权的事项，不能只汇报一项就停下。全部做完并核对后，才能说整件事完成。若只剩需要用户批准或只有用户知道的信息，先做完其他能独立完成的部分，再写明还剩哪些事、卡在哪里、下一步是什么。"
 }
 
 ///|
@@ -466,6 +478,20 @@ fn advance(input : Json) -> Json {
   }
   if str(input, "role") == "candidate" {
     return admit(input)
+  }
+  if str(input, "role") == "flat" {
+    return {
+      "engine": "mousecheck/moonbit",
+      "key": Json::string(flat_key(str(input, "text"))),
+    }
+  }
+  if str(input, "role") == "dismiss" {
+    return {
+      "engine": "mousecheck/moonbit",
+      "cancel": Json::array(
+        dismissed(decode_rows(input), str(input, "recentId")).map(Json::string),
+      ),
+    }
   }
   let rows = decode_rows(input)
   let role = str(input, "role")
@@ -520,8 +546,11 @@ fn advance(input : Json) -> Json {
   let mut reason = ""
   let paused = flag(input, "paused")
   if !paused && role == "user" {
+    // A new user message opens a new round: one reminder may follow it.
+    sent = false
     if kind == "status" || kind == "filler" || kind == "question" {
-      armed = false
+      // Asking, checking progress or chatting does not clear unfinished work.
+      ()
     } else if kind == "resume" || kind == "defects" || kind == "structured" {
       let titles = structured.unwrap_or(strings(turn, "titles"))
       for title in titles {
@@ -550,9 +579,18 @@ fn advance(input : Json) -> Json {
         )
       })
       sent = false
+    } else if stop_kind(text) == "dismiss" {
+      let gone = dismissed(rows, str(input, "recentId"))
+      for r in rows {
+        if gone.contains(r.id) {
+          r.task.state = "取消"
+          r.task.proof = text
+          changed = true
+        }
+      }
     } else if stop_request(text) {
       armed = false
-      if has(text, ["全部取消", "取消全部", "都不用做了"]) {
+      if stop_kind(text) == "cancel" {
         for r in rows {
           if !r.manual && !r.held && r.task.state == "待办" {
             r.task.state = "取消"
@@ -565,9 +603,6 @@ fn advance(input : Json) -> Json {
       if changed ||
         ["继续", "接着做", "继续做", "再试试"].contains(text) {
         armed = true
-        sent = false
-      } else if inquiry(text) || has(text, ["?", "？"]) {
-        armed = false
       }
     }
   }
@@ -748,7 +783,7 @@ fn advance(input : Json) -> Json {
         }
         "[别漏了·收工核对] " +
         issue +
-        " 请对照最新要求，实际纠正或补做并核对结果，不能只道歉或承诺。若已修好，指出对应结果。仅限已获授权、仍可执行的原任务，暂停、取消、受阻或待批准时不要执行。"
+        " 请对照最新要求，实际纠正或补做并核对结果，不能只道歉或承诺。若已修好，指出对应结果。仅限已获授权、仍可执行的原任务，暂停、取消、受阻或待批准时不要执行。一项做完要接着做其他仍未完成、已获授权的事项，不能只汇报一项就停下。全部做完并核对后，才能说整件事完成。若只剩需要用户批准或只有用户知道的信息，先做完其他能独立完成的部分，再写明还剩哪些事、卡在哪里、下一步是什么。"
       } else {
         reminder_for(left)
       }

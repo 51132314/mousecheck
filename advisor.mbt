@@ -71,11 +71,8 @@ fn follow_policy(input : Json) -> Json {
         text, "^(?:继续|接着做|接着来|继续做|再试试|做下去)[吧呀啊。！! ]*$",
       ) {
       armed = true
-    } else if rx(
-        text, "^(?:为什么|怎么|什么|哪里|有多少|你好|谢谢|只是问|我只是问)|[?？]$",
-      ) {
-      armed = false
     }
+    // Questions, greetings and thanks keep earlier unfinished tasks followed.
   } else if armed &&
     !flag(input, "custom") &&
     review == "allow" &&

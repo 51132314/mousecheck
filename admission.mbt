@@ -3,8 +3,10 @@
 /// from an optional model. It cannot directly resurrect a deleted or locked row.
 fn admit(input : Json) -> Json {
   let title = str(input, "title").trim().to_owned()
-  let key = str(input, "key")
-  let source = str(input, "source")
+  // Keys are made here, so C# and MoonBit never disagree on what counts as
+  // the same task. Precomputed keys are still accepted.
+  let key = or_flat(str(input, "key"), title)
+  let source = or_flat(str(input, "source"), str(input, "raw"))
   let mut action = "insert"
   let mut id = ""
   if title == "" ||
@@ -14,8 +16,8 @@ fn admit(input : Json) -> Json {
     action = "ignore"
   } else {
     for old in array_field(input, "existing") {
-      if key != str(old, "key") &&
-        source != str(old, "source") &&
+      if key != or_flat(str(old, "key"), str(old, "title")) &&
+        source != or_flat(str(old, "source"), str(old, "original")) &&
         source != str(old, "signature") {
         continue
       }
@@ -36,5 +38,15 @@ fn admit(input : Json) -> Json {
     "action": Json::string(action),
     "id": Json::string(id),
     "title": Json::string(title),
+    "sign": Json::string(source),
+  }
+}
+
+///|
+fn or_flat(key : String, text : String) -> String {
+  if key != "" {
+    key
+  } else {
+    flat_key(text)
   }
 }
