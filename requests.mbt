@@ -382,6 +382,15 @@ fn plain_request(v : String, tray : Bool) -> String {
   if probe != "" {
     return probe
   }
+  // 「别漏了提示出来的时候加个小小的提示音」: a time first, the request after
+  // it. The title keeps the whole sentence.
+  let when = captures(v, "^(.{2,24}?)(?:的时候|时|以后|之后)[，,]?\\s*(.{2,})$")
+  if when.length() > 2 &&
+    !rx(when[1], "^(?:如果|假如|要是|比如|等你|等我|你|我)") &&
+    plain_request(when[2], tray) != "" &&
+    !rx(v, "[？?]|吗$") {
+    return brief(v)
+  }
   // 「查一下手机上登录按钮为什么被挡住」 asks for an investigation; the 为什么
   // inside it does not make it a question to the assistant.
   if rx(
@@ -447,7 +456,7 @@ fn plain_request(v : String, tray : Bool) -> String {
   if name.length() < 2 || insist(name) {
     return ""
   }
-  if rx(
+  let kept = if rx(
       name, "^(?:点击|点开|双击|自动|默认|允许|可折叠|自己监工)|^.{1,30}(?:可以|需要|要能|尽量|必须)(?:自动|折叠|展开|简洁|简短|显示|支持|同步|保存|缩短|精简|隐藏|记录|整理|检查)",
     ) ||
     rx(
@@ -460,6 +469,8 @@ fn plain_request(v : String, tray : Bool) -> String {
   } else {
     ""
   }
+  // 「加点小配乐」「加个小小的提示音」: the measure word goes from the title.
+  sub(kept, "^(加|添|补)(?:点|个)(?=\\p{Script=Han})", "$1")
 }
 
 ///|

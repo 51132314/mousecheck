@@ -342,12 +342,20 @@ fn prohibition(piece : String) -> (String, String, String)? {
 /// 「现在太小了」 names no thing and gives nothing.
 fn complaint_task(piece : String) -> (String, String)? {
   let m = captures(
-    piece.trim().to_owned(), "^(.{1,16}?)(?:也|还|都)?(?:太|有点|有些)(多|小|大|长)了?(?:吧|啊|呀|哦|啦)?[。！!～~]*$",
+    piece.trim().to_owned(), "^(.{1,16}?)(?:也|还|都)?(?:太|有点|有些|好|很|真)(多|小|大|长|呆|丑|土|难看)了?(?:吧|啊|呀|哦|啦)?[。！!～~]*$",
   )
+  // 「标题的字体不好看」「按钮丑丑的」 complain about looks too.
+  let m = if m.length() >= 3 {
+    m
+  } else {
+    captures(
+      piece.trim().to_owned(), "^(.{1,16}?)(?:也|还|都)?(?:是)?(不好看|丑丑的|土土的|呆呆的)(?:了)?(?:吧|啊|呀|哦|啦)?[。！!～~]*$",
+    )
+  }
   if m.length() < 3 {
     return None
   }
-  let x = sub(m[1], "(?:的|也|还|都)+$", "").trim().to_owned()
+  let x = sub(m[1], "(?:的|也|还|都|是)+$", "").trim().to_owned()
   if x == "" ||
     rx(
       x, "^(?:现在|这样|那样|感觉|好像|有点|还是|它|这个|那个|这|那|目前|今天|整体来说|总之|其实|就是)$|[我你]",
@@ -358,7 +366,8 @@ fn complaint_task(piece : String) -> (String, String)? {
     "多" => "精简" + x
     "小" => "把" + x + "放大"
     "大" => "把" + x + "缩小"
-    _ => "缩短" + x
+    "长" => "缩短" + x
+    _ => "美化" + x
   }
   Some((title, x))
 }
@@ -548,7 +557,8 @@ fn reframe(flow : Flow, text : String) -> String {
     rest.push(p)
   }
   if changed {
-    rest.join("，")
+    // 「还有」「另外」 left alone between two requests join them, nothing more.
+    rest.filter(fn(p) { !rx(p, "^(?:还有|另外|顺便|然后|以及|而且|再就是)$") }).join("，")
   } else {
     text
   }

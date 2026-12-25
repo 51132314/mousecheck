@@ -247,7 +247,7 @@ test "questions to the assistant and approvals are not recorded, requests still 
   ignore(desk_send(d, true, "让单元测试全部通过"))
   inspect(
     d.items.map(fn(i) { str(i, "title") }).join(" | "),
-    content="加个搜索框 | 修复登录页 | 让单元测试全部通过",
+    content="加搜索框 | 修复登录页 | 让单元测试全部通过",
   )
 }
 
@@ -309,16 +309,16 @@ test "a hands-off rule takes back the conflicting open task only" {
   }
   inspect(
     state(["把标题改成蓝色，再加个搜索框", "标题别再改了"]),
-    content="把标题改成蓝色:cancelled | 加个搜索框:open",
+    content="把标题改成蓝色:cancelled | 加搜索框:open",
   )
   inspect(state(["把标题改成蓝色", "别再改了"]), content="把标题改成蓝色:cancelled")
   inspect(
     state(["把标题改成蓝色", "加个搜索框", "别再改了"]),
-    content="把标题改成蓝色:open | 加个搜索框:open",
+    content="把标题改成蓝色:open | 加搜索框:open",
   )
   inspect(
     state(["把标题改成蓝色，再加个搜索框", "不要再加搜索框了"]),
-    content="把标题改成蓝色:open | 加个搜索框:cancelled",
+    content="把标题改成蓝色:open | 加搜索框:cancelled",
   )
 }
 
@@ -773,4 +773,35 @@ test "how the work was done, after saying it is done, is no promise" {
   ignore(desk_send(d, true, "做视频"))
   ignore(desk_send(d, false, "演示视频做好了：\n\n画面不是我手写的。我先用程序离线把三个场景跑一遍，把每一步记了什么导出来，再按导出的结果画小窗。"))
   inspect(desk_titles(d), content="做视频:done")
+}
+
+///|
+test "complaints about looks, a joining 还有, a time first, and measure words in titles" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  inspect(record("加点小配乐吧 还有 标题和字幕的字体太呆了"), content="美化标题和字幕的字体 | 加小配乐")
+  inspect(record("按钮丑丑的"), content="美化按钮")
+  inspect(record("这个弹窗不好看"), content="美化这个弹窗")
+  inspect(record("别漏了提示出来的时候加个小小的提示音"), content="别漏了提示出来的时候加个小小的提示音")
+  inspect(record("测试通过以后发布"), content="测试通过以后发布")
+  inspect(record("如果有时间的时候加个按钮"), content="")
+  inspect(record("加个按钮"), content="加按钮")
+  inspect(record("给首页加一个搜索框"), content="给首页加一个搜索框")
+}
+
+///|
+test "the window's feedback check: natural requests and natural evidence" {
+  // TinyTodo.cs, "feedback-check": four requests, then two closed.
+  let d = desk()
+  ignore(desk_send(d, true, "自动记录的修复通过了测试。这个改了吗"))
+  inspect(d.items.length(), content="0")
+  for text in ["管理也换成圆角的弹窗", "右键标题的弹窗也是丑丑的", "已删除的对话在管理里面还能点删除 但是点了也没用", "暂停再恢复会自动认为恢复的那个窗口是当前窗口"] {
+    ignore(desk_send(d, true, text))
+  }
+  inspect(d.items.length(), content="4")
+  ignore(desk_send(d, false, "管理窗口已经改成圆角。标题右键菜单已换成鼠尾草绿。"))
+  inspect(d.items.filter(fn(i) { flag(i, "done") }).length(), content="2")
 }

@@ -430,3 +430,28 @@ test "X 做好了 finishes the one open task about what X is" {
   inspect(statuses(["做视频画面"], "演示视频还没做好。"), content="open")
   inspect(statuses(["把标题改成蓝色", "把导出改成 CSV"], "副标题弄好了。"), content="open,open")
 }
+
+///|
+test "A 和 B 都加好了 reports each; 美化 X and 加 X close by what changed" {
+  let statuses = fn(titles : Array[String], reply : String) {
+    let r = advance({
+      "role": "assistant",
+      "text": Json::string(reply),
+      "rows": Json::array(titles.mapi(fn(i, t) -> Json { { "id": Json::string("k" + i.to_string()), "title": Json::string(t), "follow": true } })),
+      "desktop": true,
+    })
+    array_field(r, "rows").map(fn(x) { str(x, "status") }).join(",")
+  }
+  inspect(statuses(["加打字音", "加小小的提示音"], "打字音和提示音都加好了，审片页已经更新。"), content="done,done")
+  inspect(statuses(["加打字音", "把导出改成 CSV"], "打字音和导出都还没做。"), content="open,open")
+  inspect(statuses(["美化标题和字幕的字体", "加小配乐"], "加了配乐：我自己合成的小曲。标题和字幕换成了得意黑。"), content="done,done")
+  inspect(statuses(["别漏了提示出来的时候加个小小的提示音"], "提示音也加好了。"), content="done")
+  // Two tasks ending the same way: neither. Not done: no.
+  inspect(statuses(["加红按钮", "加蓝按钮"], "加了按钮。"), content="open,open")
+  inspect(statuses(["美化按钮"], "按钮还没换。"), content="open")
+  // 和 inside one item of a 、 list stays there, and parts are read strictly.
+  inspect(
+    statuses(["把标题挤到只剩一个字了", "写交接"], "- 旧审核那几招、来源显示「未知」、右键改来源和标题、重开后继续跟进，都做好了；"),
+    content="open,open",
+  )
+}

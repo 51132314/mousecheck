@@ -452,8 +452,16 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
   if !custom {
     grouped_results(rows, usable)
   }
+  let pairs : Array[(String, String)] = []
   for raw in usable.split("\n") {
-    let s = raw.trim().to_owned().replace_all(old="**", new="")
+    let line = raw.trim().to_owned().replace_all(old="**", new="")
+    pairs.push((line, line))
+    for part in joint_parts(line) {
+      pairs.push((part, line))
+    }
+  }
+  for pair in pairs {
+    let (s, said) = pair
     if s == "" {
       continue
     }
@@ -475,7 +483,7 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
       continue
     }
     // Matching reads everyday wording; the proof keeps the AI's own words.
-    let proof = s
+    let proof = said
     let s = done_words(s)
     if mark_unique(rows, proof, fn(t) { stops_doing(t, s) }) {
       continue
@@ -521,9 +529,11 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     }
     if plain_report(s) {
       for clause in divide(s, "[，,：:；;。！!]") {
-        ignore(mark_unique(rows, proof, fn(t) { verb_finished(t, clause) }))
+        // A part cut from 「A、B 都做好了」 is read strictly.
+        ignore(mark_unique(rows, proof, fn(t) { verb_finished(t, clause, loose=s == said) }))
       }
       ignore(mark_unique(rows, proof, fn(t) { reference_done(t, s) }))
+      ignore(mark_unique(rows, proof, fn(t) { beautified(t, s) || added_like(t, s) }))
     }
     let parts = divide(s, "[，,]|并且|同时|以及|、|和")
     for part in parts {
@@ -782,7 +792,7 @@ fn repair_settled(title : String, line : String) -> Bool {
 /// of a task followed by 好了 / 完了 / 成功了, with the whole thing the task is
 /// about before it, finishes the task. Checks need their result, repairs the
 /// problem named and investigations their cause, so they keep their own rules.
-fn verb_finished(title : String, clause : String) -> Bool {
+fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool {
   if check_task(title) ||
     investigation(title) ||
     repair_parts(title) is Some(_) ||
@@ -812,7 +822,7 @@ fn verb_finished(title : String, clause : String) -> Bool {
     // 「搜索框做好了」「标题弄好了」「说明文档搞定了」: a general verb after the
     // whole thing the task is about.
     if verb == "做" && !task.contains("做") {
-      if task_things(title).contains(thing) || generic_head(thing, task) {
+      if task_things(title).contains(thing) || (loose && generic_head(thing, task)) {
         return true
       }
       continue
@@ -836,7 +846,7 @@ fn verb_finished(title : String, clause : String) -> Bool {
     // 「演示视频做好了」 for 「做视频画面」: a general verb after a thing whose
     // last two characters, what it is, appear in the task. Only one open
     // task may name it, which mark_unique checks.
-    if verb == "做" && generic_head(thing, task) {
+    if loose && verb == "做" && generic_head(thing, task) {
       return true
     }
   }
@@ -873,7 +883,7 @@ fn plain_report(line : String) -> Bool {
 /// P is "" when the task names no place.
 fn add_parts(title : String) -> (String, String)? {
   let m = captures(
-    sub(flat_key(title), "的", ""), "^(?:请|帮我|再|顺便|麻烦|也|还)*(?:(?:给|在|为)(.{1,12}?))?(?:加上|添加|增加|新增|加|补上)(?:一个|一些|个|上)?(.{2,20})$",
+    sub(flat_key(title), "的", ""), "^(?:.{1,24}?(?:时候|时|以后|之后))?(?:请|帮我|再|顺便|麻烦|也|还)*(?:(?:给|在|为)(.{1,12}?))?(?:加上|添加|增加|新增|加|补上)(?:一个|一些|一点|个|点|上)?(.{2,20})$",
   )
   if m.length() > 2 && m[2].length() >= 2 {
     Some((m[1], m[2]))
@@ -986,4 +996,71 @@ fn reference_done(title : String, line : String) -> Bool {
 fn reference_head(title : String, line : String) -> Bool {
   let head = captures(line, "^([^：:，,。]{1,30})[：:]")
   head.length() > 1 && plain_report(head[1]) && reference_done(title, head[1])
+}
+
+///|
+/// 「打字音和提示音都加好了」「A、B 和 C 都改好了」 report each thing:
+/// 「打字音加好了」「提示音加好了」.
+fn joint_parts(line : String) -> Array[String] {
+  let m = captures(
+    line, "^(?:[-*•]\\s*)?(.{2,60}?)(?:也)?(?:都|全|全都)((?:已经|已)?\\p{Script=Han}{0,3}(?:好了|完了|成功了|上了|过了).*)$",
+  )
+  if m.length() < 3 {
+    return []
+  }
+  // With 、 in the list, 和 stays inside an item (「右键改来源和标题」).
+  let separator = if m[1].contains("、") { "、" } else { "和|与|跟|以及" }
+  let items : Array[String] = []
+  for x in divide(m[1], separator) {
+    let item = x.trim(chars=" ，,").to_owned()
+    if item.length() >= 2 {
+      items.push(item)
+    }
+  }
+  if items.length() < 2 {
+    return []
+  }
+  items.map(fn(x) { x + m[2] })
+}
+
+///|
+/// 「美化标题和字幕的字体」 is done when a sentence says the thing changed:
+/// 「标题和字幕换成了得意黑」「字体改成了…」「按钮美化了」. The thing may be
+/// named without what about it was complained of (的字体、的颜色).
+fn beautified(title : String, line : String) -> Bool {
+  if !title.has_prefix("美化") {
+    return false
+  }
+  let thing = sub(title[2:].to_owned(), "的", "")
+  let names = [thing, sub(thing, "(?:字体|颜色|样式|配色|图标|外观)$", ""), sub(thing, "^.*?(?=(?:字体|颜色|样式|配色|图标|外观)$)", "")]
+  let flat = sub(flat_key(line), "的", "")
+  names.any(fn(x) {
+    x.length() >= 2 &&
+    rx(flat, regex_escape(x) + ".{0,4}?(?:已经|已)?(?:换成了|改成了|换成|改成|换了|改了|美化了|重新设计了|调整了)")
+  })
+}
+
+///|
+/// 「加小配乐」 is done by 「加了配乐」「配乐加好了」: what was added ends with
+/// the same two characters as what was asked for. mark_unique keeps it to
+/// the one task that fits.
+fn added_like(title : String, line : String) -> Bool {
+  let (_, wanted) = match add_parts(title) {
+    Some(parts) => parts
+    None => return false
+  }
+  let plain = sub(line, "的", "")
+  let got = match captures(plain, "(?:加了|加上了|配上了|添加了)(?:一个|一些|一点|个|点)?([\\p{Script=Han}A-Za-z]{2,12}?)(?=[^\\p{Script=Han}A-Za-z]|$)") {
+    [_, x] => x
+    _ =>
+      match captures(plain, "([\\p{Script=Han}A-Za-z]{2,12})(?:也|都)?(?:已经|已)?(?:加好了|加上了|配好了|配上了|加了)") {
+        [_, x] => x
+        _ => return false
+      }
+  }
+  let tail = fn(x : String) {
+    let c = x.to_array()
+    if c.length() < 2 { "" } else { String::from_array(c[c.length() - 2:].iter().collect()) }
+  }
+  tail(got) != "" && tail(got) == tail(wanted) && !rx(tail(got), "^(?:一下|一个|东西|部分)$")
 }
