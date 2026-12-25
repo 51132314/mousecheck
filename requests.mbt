@@ -316,6 +316,14 @@ fn plain_request(v : String, tray : Bool) -> String {
   if fault != "" {
     return fault
   }
+  // 「查一下手机上登录按钮为什么被挡住」 asks for an investigation; the 为什么
+  // inside it does not make it a question to the assistant.
+  if rx(
+      v, "^(?:请|麻烦|你|再|先)*(?:帮我|给我)?(?:查一下|查查|查一查|查下|排查一下|排查下|排查)[^？?]{0,40}?(?:为什么|为啥|怎么会|咋会)[^？?]{1,30}[？?]?$",
+    ) &&
+    !rx(v, "如果|假如|比如|举例|会不会|是否|吗[？?。！!]*$") {
+    return brief(sub(v, "[？?]$", ""))
+  }
   if rx(
       v, "(?:格式为|格式是|回复格式|按以下格式|各用一行|仅输出|只回复|输出示例)",
     ) ||

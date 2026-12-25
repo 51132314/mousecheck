@@ -290,6 +290,7 @@ fn local_user(flow : Flow) -> Unit {
 /// hands off (「别再改了」「标题别再改了」「以后别用英文回复」): it is a lasting
 /// rule, never finished, so it is not recorded. Returns (kind, title, object);
 /// for a restraint, the title is the action it holds back (改, 删, 加 …).
+/// 「别忘了检查……」 is a reminder to do something, not a 别.
 fn prohibition(piece : String) -> (String, String, String)? {
   let p = piece.trim(chars=" 。！!～~").to_owned()
   if p == "" ||
@@ -297,7 +298,7 @@ fn prohibition(piece : String) -> (String, String, String)? {
     return None
   }
   let m = captures(
-    p, "^(.*?)(?<![区特分告类级识辨鉴性差派个])(?<!要)(?:别|不要|不准|不许)(?!人|的|处|名|漏了|说|急|担心|怕|紧|客气|生气|难过)((?:再|都|也|又)*)(.+)$",
+    p, "^(.*?)(?<![区特分告类级识辨鉴性差派个])(?<!要)(?:别|不要|不准|不许)(?!人|的|处|名|漏了|说|急|担心|怕|紧|客气|生气|难过|忘)((?:再|都|也|又)*)(.+)$",
   )
   if m.length() < 4 {
     return None
@@ -387,6 +388,36 @@ fn with_topic(piece : String, topic : String, subject : String) -> String? {
 }
 
 ///|
+/// 「修一下」「帮我修一下」「解决一下吧」「能修一下吗」 with no object of its own.
+fn bare_repair(piece : String) -> Bool {
+  rx(
+    piece.trim(chars=" 。！!～~？?").to_owned(),
+    "^(?:那|你|请|麻烦|赶紧|快|能不能|能|可以|可不可以)*(?:帮我|给我)?(?:修一下|修修|修一修|修下|修复一下|修复下|修好|修掉|解决一下|解决下)(?:它|吧|呗|啊|呀|哈|吗)*$",
+  )
+}
+
+///|
+/// The problem a statement describes, ready to follow 「修复」:
+/// 「手机上登录按钮被挡住了」 → 「手机上登录按钮被挡住」. None for a request,
+/// a question or a piece too short to name a problem.
+fn repair_problem(piece : String) -> String? {
+  let p = sub(
+    sub(piece.trim(chars=" 。！!～~").to_owned(), "^(?:我发现|发现|你看|现在|这个|那个|然后|而且|还有|另外|又|还是)+", ""),
+    "(?:了|啦|啊|呀|哦|呢|吧)+$",
+    "",
+  )
+  if han_count(p) < 3 ||
+    asking(p) ||
+    rx(p, "[？?]|吗$") ||
+    rx(
+      p, "^(?:请|帮|把|将|给|加|改|删|做|写|修|补|换|调|查|检查|测试|添加|增加|去掉|实现|支持|让|再|顺便|记得)",
+    ) {
+    return None
+  }
+  Some(p)
+}
+
+///|
 /// Records complaints and topic-carrying requests from a user message and
 /// returns the rest of the message for the usual reading.
 fn reframe(flow : Flow, text : String) -> String {
@@ -415,6 +446,19 @@ fn reframe(flow : Flow, text : String) -> String {
         continue
       }
       None => ()
+    }
+    // 「手机上登录按钮被挡住了，修一下」: a bare 修一下 asks to repair the
+    // problem the piece before it describes, whatever words describe it.
+    if bare_repair(p) && rest.length() > 0 {
+      match repair_problem(rest[rest.length() - 1]) {
+        Some(problem) => {
+          let said = rest.pop().unwrap()
+          add_task(flow, "修复" + problem, said + "，" + p, "本机规则", original=flow.text)
+          changed = true
+          continue
+        }
+        None => ()
+      }
     }
     rest.push(p)
   }

@@ -79,6 +79,31 @@ fn find_edit(rows : Array[Row], phrase : String, partial : Bool) -> Row? {
 }
 
 ///|
+/// The message without the words that close the conversation at its end:
+/// 「然后今天先到这里吧」「先这样吧」「辛苦了」「晚安」. Words inside a request
+/// (「把按钮移到这里」) stay.
+fn without_closing(text : String) -> String {
+  let mut s = text.trim().to_owned()
+  for _ in 0..<3 {
+    let next = sub(
+        sub(
+          s, "(?:^|[，,；;。！!～~\\s]+)(?:然后|那|好|好了|那就|那我们|我们|咱们)?\\s*(?:今天|今晚|这次|咱们|我们)?(?:就|先)*(?:到这里|到这儿|到这|到此|先这样|就这样)(?:吧|了|啦|哈|哦)*[。！!～~\\s]*$",
+          "",
+        ),
+        "(?:^|[，,；;。！!～~\\s]+)(?:辛苦(?:你)?(?:了|啦)?|晚安|拜拜|明天见|谢谢(?:你)?(?:啦|了)?)[。！!～~\\s]*$",
+        "",
+      )
+      .trim()
+      .to_owned()
+    if next == s {
+      break
+    }
+    s = next
+  }
+  s
+}
+
+///|
 fn desktop_capture(input : Json) -> Json {
   let ops : Array[Json] = []
   let result : Json = {
@@ -124,7 +149,10 @@ fn desktop_capture(input : Json) -> Json {
     }
     return result
   }
-  if status_only(t) {
+  // 「然后今天先到这里吧」「辛苦了」 close the conversation; they are not work
+  // and are not glued onto the request before them.
+  let t = without_closing(t)
+  if t == "" || status_only(t) {
     return result
   }
   if paired_actions(t) is Some(names) {
@@ -171,10 +199,15 @@ fn desktop_capture(input : Json) -> Json {
   for
     part in divide(
       sub(
+        // 「写交接，记得做视频」: 记得 / 别忘了 after a space or a comma opens
+        // a new request.
+        sub(
+          t, "(?:[，,；;]\\s*|\\s+)(?:然后|还有|另外)?(?:记得|别忘了|别忘记|不要忘了)(?=[\\p{Script=Han}A-Za-z])",
+          "；",
+        ),
         // People often separate requests with a space; a space before a
         // typical request opening ends the previous one. A question is one
         // sentence and is never split at its spaces.
-        t,
         if asking(t) {
           "\\s+(?=添加|删除|修改|右键|双击|点击|改成|暂停后|继续无需|点击展开|点开查看|点击收起|默认折叠|再加一个|再添加|还要|同时支持|自动保存)"
         } else {

@@ -475,3 +475,51 @@ test "可以 followed by more records what was agreed, then reads the rest" {
     inspect(v.items.length(), content="0")
   }
 }
+
+///|
+test "a problem followed by a bare 修一下 records its repair; 查一下…为什么 records an investigation" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  inspect(record("手机上登录按钮被挡住了，修一下"), content="修复手机上登录按钮被挡住")
+  inspect(record("登录按钮挡住了，帮我修一下"), content="修复登录按钮挡住")
+  inspect(record("导出按钮点了没反应，能帮我修一下吗"), content="修复导出按钮点了没反应")
+  // The whole message stays as the original.
+  let d = desk()
+  ignore(desk_send(d, true, "手机上登录按钮被挡住了，修一下"))
+  inspect(str(d.items[0], "original"), content="手机上登录按钮被挡住了，修一下")
+  // A question or a piece too short names no problem to repair.
+  inspect(record("这个怎么回事？修一下"), content="")
+  inspect(record("你看看，修一下"), content="")
+  // 为什么 inside 查一下 asks for an investigation, not an answer.
+  inspect(record("查一下手机上登录按钮为什么被挡住"), content="查一下手机上登录按钮为什么被挡住")
+  inspect(record("查一下导出为什么老是失败"), content="查一下导出为什么老是失败")
+  inspect(record("为什么登录按钮被挡住了"), content="")
+  inspect(record("查一下为什么会这样吗？"), content="")
+  // Once the cause is found, 修一下 repairs the problem, without the 为什么.
+  let probe = desk()
+  ignore(desk_send(probe, true, "查一下手机上登录按钮为什么被挡住"))
+  ignore(desk_send(probe, false, "查明了，原因是按钮被底部导航栏盖住了。"))
+  ignore(desk_send(probe, true, "修一下"))
+  inspect(desk_titles(probe), content="查一下手机上登录按钮为什么被挡住:done | 修复手机上登录按钮被挡住:open")
+}
+
+///|
+test "记得 / 别忘了 start a new request and closing words are not recorded" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  inspect(record("写handoff 记得做视频 然后今天先到这里吧"), content="写handoff | 做视频")
+  inspect(record("写交接，记得做视频，然后今天先到这里吧"), content="写交接 | 做视频")
+  inspect(record("把标题改成蓝色，别忘了检查手机布局"), content="把标题改成蓝色 | 检查手机布局")
+  inspect(record("改一下标题，辛苦了"), content="改一下标题")
+  inspect(record("今天先到这里吧"), content="")
+  // 记得 meaning remember, and 到这里 inside a request, stay as they were.
+  inspect(record("我记得你说过要改标题"), content="")
+  inspect(record("你还记得在哪吗"), content="")
+  inspect(record("把按钮移到这里"), content="把按钮移到这里")
+}

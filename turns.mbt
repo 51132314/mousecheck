@@ -435,7 +435,8 @@ fn repair_after_cause(text : String, list : Array[Item]) -> String {
   })
   let what = fn(t : Item) {
     let w = sub(t.title, "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)", "")
-    sub(sub(w, "^(?:一下)?(?:为什么|为啥)", ""), "(?:的)?原因$", "").trim().to_owned()
+    // 「查一下按钮为什么被挡住」 → 「按钮被挡住」.
+    sub(sub(w, "^(?:一下)?|为什么|为啥|怎么会|咋会", ""), "(?:的)?原因$", "").trim().to_owned()
   }
   let named = probes.filter(fn(t) {
     let w = flat_key(what(t))
