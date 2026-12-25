@@ -352,3 +352,20 @@ test "S1 到 S4 都做好了 ticks the codes between" {
     ),
   )
 }
+
+///|
+test "each closing question is read on its own, and the place before 要不要 stays" {
+  let text = "**改法 U1**\n- 问话后面跟着补充时仍然算问话。\n\nU1 要按上面的改法修吗？README 里「普通模式认得的说法」那一节，要不要也补上这批新认得的说法？"
+  inspect(asked_actions(text).join(" | "), content=(
+    #|U1：问话后面跟着补充时仍然算问话 | README「普通模式认得的说法」一节补上这批新认得的说法
+
+  ))
+  let bare = "所以 U1 改成这样：\n- 问话后面跟着补充时仍然算问话。\n\nU1 要按上面的改法修吗？README 里那一节，要不要也补上这批说法？"
+  inspect(asked_actions(bare).join(" | "), content=(
+    #|按上面的改法修 U1 | README 里那一节补上这批说法
+
+  ))
+  inspect(asked_actions("我写好了草稿。好的，要不要我顺便加一个搜索框？").join(" | "), content=(
+    #|顺便加一个搜索框
+  ))
+}

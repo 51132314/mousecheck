@@ -829,6 +829,27 @@ fn permission_action(last : String) -> String {
   if m.length() < 2 {
     return ""
   }
+  // 「README 里那一节，要不要也补上这批说法？」: the place before the question
+  // says where; it stays in the title.
+  let place = captures(last, "^(.{2,40}?)[，,]\\s*(?:要我|要不要我?|需要我|要不我)")
+  let place = if place.length() > 1 {
+    let raw = sub(place[1], "\\*\\*", "").trim(chars=" ，,").to_owned()
+    // 「README 里「普通模式认得的说法」那一节」 reads 「README「普通模式认得的说法」
+    // 一节」; without a quoted name the words stay as they are.
+    let p = if raw.contains("「") {
+      sub(sub(raw, "\\s*(?:里|中|上)\\s*(?=「)", ""), "(?:那|这)(?=一?(?:节|段|部分|页|处))", "")
+    } else {
+      raw
+    }
+    if rx(p, "(?:里|中|上|下|一节|节|一段|部分|页|页面|文件|那里|这里|那边|这边)$") &&
+      !rx(p, "^(?:那|那么|好|好的|另外|还有|然后|如果|假如|这样|那样|按|照|就|对了|顺便|最后)|[我你？?]|的话$|(?:之后|以后)$") {
+      p
+    } else {
+      ""
+    }
+  } else {
+    ""
+  }
   // 「按上面的修法，把导出改成 CSV」: the reference before the comma is skipped,
   // so the action after it decides. Quote marks stay, so examples read apart.
   let title = sub(m[1], "[（(][^）)]*[）)]|\\*\\*", "")
@@ -843,6 +864,11 @@ fn permission_action(last : String) -> String {
       title, "^(?:(?:照|按|依照|按照)着?.{0,8}?(?:修法|方案|改法|做法|办法|思路|步骤|计划))?(?:都|全部|一起)?(?:做|改|修|加|弄|处理)\\s*(?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+$",
     ) {
     return ""
+  }
+  let title = if place != "" && !title.contains(place) {
+    place + sub(title, "^(?:也|再|顺便|一起)+", "")
+  } else {
+    title
   }
   if title.length() < 2 ||
     title.length() > 60 ||
@@ -925,9 +951,33 @@ fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Arra
   if questions.is_empty() {
     return conditional_offer(text)
   }
+  // Each question is read on its own: 「U1 要按上面的改法修吗？README 里那一
+  // 节，要不要也补上……？」 asks for U1 and for the README.
+  let scope_codes = closing_parts(text).1
+    .map(fn(s) { referred_keys(s).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }).join("、") })
+    .filter(fn(e) { e != "" })
+    .join("、")
   let concrete : Array[String] = []
-  for q in questions {
-    for a in split_actions(permission_action(q)) {
+  for i, q in questions {
+    let acts = split_actions(permission_action(q))
+    for a in acts {
+      if !concrete.contains(a) {
+        concrete.push(a)
+      }
+    }
+    if acts.length() > 0 || questions.length() < 2 {
+      continue
+    }
+    let r = referred_action(q)
+    if r == "" || !referred_keys(r).any(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }) {
+      continue
+    }
+    let widened = if i == questions.length() - 1 && scope_codes != "" { r + " " + scope_codes } else { r }
+    // A code the record never defined is kept in the question's own words
+    // (「按上面的改法修 U1」), as for a single question.
+    let each = each_referred(text, q, widened, labels~)
+    let found = if each.is_empty() { [r] } else { each }
+    for a in found {
       if !concrete.contains(a) {
         concrete.push(a)
       }
@@ -1011,10 +1061,21 @@ fn each_referred(text : String, question : String, refer : String, labels? : Map
     let out : Array[String] = []
     for code in codes {
       let mut label = ""
-      for l in lines {
+      for n, l in lines {
         let m = captures(
           l, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" + code + "(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
         )
+        // 「**改法 U1**」 alone: the next line that says something tells what it is.
+        let m = if m.length() > 2 && m[1].trim() == "" && m[2].trim() == "" {
+          let mut next = ""
+          for k = n + 1; k < lines.length() && next == ""; k = k + 1 {
+            next = sub(lines[k], "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
+          }
+          // As the definitions read it: up to the first comma.
+          FixedArray::from_array([m[0], "", sub(sub(next.replace_all(old="**", new=""), "[。；;].*$", ""), "[，,].*$", "")])
+        } else {
+          m
+        }
         if m.length() > 2 && !status_word(sub(m[1], "[（(][^）)]*[）)]", "").trim().to_owned()) {
           let named = captures(m[1], "[（(]([^）)]{2,24})[）)]")
           let named = if named.length() > 1 && status_word(named[1]) { FixedArray::make(0, "") } else { named }
