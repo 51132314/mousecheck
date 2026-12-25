@@ -323,11 +323,20 @@ fn split_results(rows : Array[Row], text : String) -> String {
       fenced = !fenced
       continue
     }
-    if fenced ||
-      s.has_prefix(">") ||
-      has(s, [
-        "比如", "举例", "示例", "用户说", "你说", "例如", "假如",
-        "如果", "假设",
+    if fenced || s.has_prefix(">") {
+      continue
+    }
+    // 「Q 做好了：「按你说的改」……」: the head reports on its own, before the
+    // explanation after the colon is screened for quotes and examples.
+    if rows.any(fn(r) {
+        r.task.state == "待办" && reference_head(r.task.title, done_words(s))
+      }) {
+      lines.push(s)
+      continue
+    }
+    if has(s, [
+        "比如", "举例", "示例", "用户说", "你说", "例如", "假如", "如果",
+        "假设",
       ]) {
       continue
     }

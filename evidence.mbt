@@ -450,7 +450,10 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     // are read before the general negation screen.
     ignore(
       mark_unique(rows, proof, fn(t) {
-        check_passed(t, s) || repair_settled(t, s) || result_described(t, s)
+        check_passed(t, s) ||
+        repair_settled(t, s) ||
+        result_described(t, s) ||
+        reference_head(t, s)
       }),
     )
     if s.length() > 220 ||
@@ -914,4 +917,13 @@ fn reference_done(title : String, line : String) -> Bool {
   named &&
   rx(line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好") &&
   !rx(line, "一半|部分|还差|还剩|只(?:做|改|修)")
+}
+
+///|
+/// 「Q 做好了：「按你说的改」现在也算同意。」: the head before the colon
+/// reports the referenced work done on its own, whatever the explanation
+/// after it says.
+fn reference_head(title : String, line : String) -> Bool {
+  let head = captures(line, "^([^：:，,。]{1,30})[：:]")
+  head.length() > 1 && plain_report(head[1]) && reference_done(title, head[1])
 }

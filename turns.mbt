@@ -785,7 +785,10 @@ fn referred_action(question : String) -> String {
     return ""
   }
   let object = sub(m[1], "要(?=和|跟|与)", "").trim(chars=" ，,").to_owned()
-  if object.length() < 2 || rx(object, "^(?:要我|需要我|要不要)") || referred_keys(object).is_empty() {
+  // A single-letter code (「Q 要做吗？」) names the work as well as a longer one.
+  if (object.length() < 2 && !rx(object, "^[A-Z][0-9]{0,2}$")) ||
+    rx(object, "^(?:要我|需要我|要不要)") ||
+    referred_keys(object).is_empty() {
     return ""
   }
   m[2] + m[3] + (if rx(object, "^[A-Za-z0-9]") { " " } else { "" }) + object
@@ -942,9 +945,11 @@ fn all_yes(text : String) -> Int {
 }
 
 ///|
+/// 「刚才的问题按你说的改」「那就按你说的来」「这个可以」: a lead naming what
+/// is agreed to (刚才的问题、这个、那就、都) does not change the yes.
 fn short_yes(text : String) -> Bool {
   rx(
-    text.trim().to_owned(), "^(?:可以|好|好的|行|嗯|嗯嗯|做吧|改吧|来吧|搞吧|ok|按你说的(?:做|来|办)?|照你说的(?:做|来|办)?|就这么(?:办|做)|就照这个来|没问题)[吧呀啊啦哈！!。~～ ]*$",
+    text.trim().to_owned(), "^(?:(?:刚才|刚刚)(?:的|那个|那些)?(?:问题|改法|几处|那个)?|这个|那个|这些|那些|那就|那|都|就)?[，, ]*(?:可以|好|好的|行|嗯|嗯嗯|做吧|改吧|来吧|搞吧|ok|(?:就)?(?:按|照)你说的(?:改|修|弄|做|来|办)?|就这么(?:办|做)|就照这个来|没问题)[吧呀啊啦哈！!。~～ ]*$",
   )
 }
 

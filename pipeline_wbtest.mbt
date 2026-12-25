@@ -633,6 +633,11 @@ test "a question naming the work by a reference records it in its own words, and
   }
   let titles = fn(d : Desk) { d.items.map(fn(i) { str(i, "title") }).join(" | ") }
   inspect(titles(agree("Y1 这两点要做吗？", "可以")), content="做 Y1 这两点")
+  inspect(titles(agree("Q 要按上面的改法做吗？", "可以")), content="按上面的改法做 Q")
+  let q = agree("Q 要按上面的改法做吗？", "可以")
+  ignore(desk_send(q, true, "顺便把导出改成 CSV"))
+  ignore(desk_send(q, false, "Q 做好了：「按你说的改」现在也算同意。导出还没改。"))
+  inspect(desk_titles(q), content="按上面的改法做 Q:done | 把导出改成 CSV:open")
   inspect(
     titles(agree("R、S1、S2、S3、S4 这五处，按上面的改法都做吗？", "都做")),
     content="按上面的改法做 R、S1、S2、S3、S4 这五处",
@@ -659,4 +664,24 @@ test "a question naming the work by a reference records it in its own words, and
   inspect(desk_titles(old), content="按上面的改法修这个老问题:open")
   ignore(desk_send(old, false, "老问题修好了。", again=true))
   inspect(desk_titles(old), content="按上面的改法修这个老问题:done")
+}
+
+///|
+test "按你说的改 and a lead before the yes agree like 可以" {
+  let agree = fn(yes : String) {
+    let d = desk()
+    ignore(desk_send(d, false, "要我把导出改成 CSV 吗？"))
+    ignore(desk_send(d, true, yes))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  for
+    yes in [
+      "刚才的问题按你说的改", "按你说的改", "照你说的修", "就按你说的来", "那就按你说的办", "这个可以",
+      "都按你说的做", "那好",
+    ] {
+    inspect(agree(yes), content="把导出改成 CSV")
+  }
+  // Not a yes: a different request, or a question.
+  inspect(agree("按你说的改成 Excel"), content="按你说的改成 Excel")
+  inspect(agree("这个可以吗"), content="")
 }
