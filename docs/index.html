@@ -20231,7 +20231,7 @@ function _M0FP285113231410mousecheck15request__pieces(v, tray) {
           const _p$4 = _tmp$4;
           if (_p$4 < _p$2) {
             const _p$5 = _p$3[_p$4];
-            if (_M0FP285113231410mousecheck14plain__request(_p$5, tray) === "" || _M0FP285113231410mousecheck2rx(_p$5, "(?:失败|报错|出错|错误|异常|不了|不显示|没反应|打不开|没用|有问题)了?$|有(?:相同|重复)|是一样")) {
+            if (_M0FP285113231410mousecheck14plain__request(_p$5, tray) === "" || (_M0FP285113231410mousecheck2rx(_p$5, "(?:失败|报错|出错|错误|异常|不了|不显示|没反应|打不开|没用|有问题)了?$|有(?:相同|重复)|是一样") || _M0FP285113231410mousecheck2rx(_p$5, "^(?:这|那)(?:一)?(?:条|句)|(?:没|没有)(?:进待办|记录|记上|记下来|记住|记)(?:啊|呀|了)?$|漏记"))) {
               _p = true;
               break _L$2;
             }

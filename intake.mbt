@@ -292,7 +292,9 @@ fn request_pieces(v : String, tray : Bool) -> Array[String] {
   if pieces.length() < 2 ||
     pieces.any(fn(p) {
       plain_request(p, tray) == "" ||
-      rx(p, "(?:失败|报错|出错|错误|异常|不了|不显示|没反应|打不开|没用|有问题)了?$|有(?:相同|重复)|是一样")
+      rx(p, "(?:失败|报错|出错|错误|异常|不了|不显示|没反应|打不开|没用|有问题)了?$|有(?:相同|重复)|是一样") ||
+      // 「……这条也没进待办」 points back at the piece before it.
+      rx(p, "^(?:这|那)(?:一)?(?:条|句)|(?:没|没有)(?:进待办|记录|记上|记下来|记住|记)(?:啊|呀|了)?$|漏记")
     }) {
     return []
   }
