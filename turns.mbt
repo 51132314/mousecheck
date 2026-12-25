@@ -269,6 +269,12 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   let (choosing, _) = recall(mem, "choosing", now)
   let (asked, _) = recall(mem, "asked", now)
   let (problems, _) = recall(mem, "problems", now)
+  let (problems_from, _) = recall(mem, "problems_from", now)
+  let (asked_from, _) = recall(mem, "asked_from", now)
+  // What the work was, as the assistant put it, kept with the person's yes.
+  let with_context = fn(from : String) {
+    if from == "" { text } else { "AI：" + from + "\n你：" + text }
+  }
   // 「都做」 picks every listed option only when the reply asks to choose
   // among them; after a list that only explains, it agrees to what was asked.
   let all_of_list = listed != "" && choosing == "1"
@@ -281,9 +287,11 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     // Problems the reply found are what a bare 「修」 next refers to; a new
     // reply without any clears them.
     remember(mem, "problems", found_problems(text).join("\n"), now)
+    remember(mem, "problems_from", proposal_context(text), now)
     let agreed = asked_actions(text)
     if agreed.length() > 0 {
       remember(mem, "asked", agreed.join("\n"), now)
+      remember(mem, "asked_from", proposal_context(text), now)
     }
   } else if asked != "" &&
     (
@@ -305,7 +313,7 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     return {
       "handled": false,
       "subject": "",
-      "ops": Json::array(titles.map(fn(t) { add_op(t, t, text) })),
+      "ops": Json::array(titles.map(fn(t) { add_op(t, t, with_context(asked_from)) })),
       "aimTitles": Json::array(titles.map(Json::string)),
       "watching": "add",
       "returned": true,
@@ -419,7 +427,8 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   let titles = strings(intent, "titles")
   let titles = if titles.is_empty() && bare && offered != "" { [offered] } else { titles }
   // 「刚才核对时发现一个问题：……」 then 「修」: each problem becomes a repair.
-  let titles = if titles.is_empty() && bare && problems != "" {
+  let from_problems = titles.is_empty() && bare && problems != ""
+  let titles = if from_problems {
     problems.split("\n").map(fn(t) { t.to_owned() }).collect()
   } else {
     titles
@@ -434,7 +443,9 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   })
   base["handled"] = true
   base["returned"] = true
-  base["ops"] = Json::array(titles.map(fn(t) { add_op(t, t, text) }))
+  base["ops"] = Json::array(
+    titles.map(fn(t) { add_op(t, t, if from_problems { with_context(problems_from) } else { text }) }),
+  )
   base["watching"] = if keep { "add" } else { "remove" }
   if titles.length() > 0 {
     base["aimTitles"] = Json::array(titles.map(Json::string))
@@ -740,7 +751,14 @@ fn asked_actions(text : String) -> Array[String] {
   // 「Y1 这两点要做吗？」「这个老问题要按上面的改法修吗？」 name the work only
   // by a reference; the question's own words, as work to do, still say what
   // was agreed, and the reply above it holds the details.
-  let refer = referred_action(last)
+  let refer = match referred_action(last) {
+    "" => ""
+    r => r
+  }
+  let each = if refer != "" { each_referred(text, last, refer) } else { [] }
+  if each.length() > 0 {
+    return each
+  }
   if !rx(
       last, "要我|要不要|需要我|要不|(?:开始|动手)(?:吗|么)|^(?:这样|那|那就)?(?:可以|行|好|同意)(?:吗|么)|怎么样|如何|行不行|好不好|可不可以",
     ) {
@@ -761,6 +779,114 @@ fn asked_actions(text : String) -> Array[String] {
 }
 
 ///|
+/// The part of a reply a proposal is in: from the last paragraph with a list
+/// or a heading to the end, at most 600 characters, for the record of what
+/// was agreed.
+fn proposal_context(text : String) -> String {
+  let paras = text.split("\n\n").map(fn(p) { p.trim().to_owned() }).filter(fn(p) { p != "" }).collect()
+  if paras.is_empty() {
+    return ""
+  }
+  let mut start = if paras.length() >= 2 { paras.length() - 2 } else { 0 }
+  for i, p in paras {
+    // Where the list or the bold heading is, not every line naming a plan.
+    if rx(p, "(?:^|\\n)\\s*(?:[-*•]\\s|\\d{1,2}[.、)）]|\\*\\*)") {
+      start = i
+    }
+  }
+  let ctx = paras[start:].to_owned().join("\n")
+  let chars = ctx.to_array()
+  if chars.length() > 600 {
+    "……" + String::from_array(chars[chars.length() - 600:].iter().collect())
+  } else {
+    ctx
+  }
+}
+
+///|
+/// A reference to listed work, one task each: 「这两处要修的话」 after a list of
+/// two records each item (「修「打字音和提示音都加好了」」); codes defined in
+/// the reply (「**K1（标题写清楚）**：……」) record 「K1：标题写清楚」. [] when
+/// the list or a definition is missing.
+fn each_referred(text : String, question : String, refer : String) -> Array[String] {
+  let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).collect()
+  let codes = referred_keys(refer).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") })
+  if codes.length() > 0 {
+    let out : Array[String] = []
+    for code in codes {
+      let mut label = ""
+      for l in lines {
+        let m = captures(
+          l, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" + code + "(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
+        )
+        if m.length() > 2 {
+          let named = captures(m[1], "[（(]([^）)]{2,24})[）)]")
+          label = if named.length() > 1 {
+            named[1]
+          } else {
+            sub(m[2].replace_all(old="**", new=""), "[。；;].*$", "")
+          }
+          break
+        }
+      }
+      let label = label.trim(chars=" ：:").to_owned()
+      if label.length() < 2 {
+        return []
+      }
+      let short = if label.length() > 30 { String::from_array(label.to_array()[:29].iter().collect()) + "…" } else { label }
+      out.push(code + "：" + short)
+    }
+    return out
+  }
+  let count = captures(refer, "这([一二两三四五六七八九十]|[2-9])(?:处|点|项|条|件|个)")
+  if count.length() < 2 {
+    return []
+  }
+  let n = ordinal_value(count[1])
+  let verb = match captures(sub(refer, "改法|修法|做法|方案", ""), "(修|改|做|加|删|弄|处理)") {
+    [_, v] => v
+    _ => return []
+  }
+  // The last block of list items before the question with exactly n items.
+  let item_rx = "^(?:[-*•]\\s+|\\d{1,2}[.、)）]\\s*)(.+)$"
+  let mut end = lines.length() - 1
+  for i, l in lines {
+    if l.contains(question.trim().to_owned()) {
+      end = i
+    }
+  }
+  let mut i = end - 1
+  while i >= 0 {
+    if rx(lines[i], item_rx) {
+      let mut j = i
+      while j > 0 && rx(lines[j - 1], item_rx) {
+        j = j - 1
+      }
+      if i - j + 1 == n {
+        let out : Array[String] = []
+        for k = j; k <= i; k = k + 1 {
+          let body = captures(lines[k], item_rx)[1].replace_all(old="**", new="")
+          let lead = match captures(body, "^「([^」]{2,40})」") {
+            [_, q] => q
+            _ => sub(body, "[：:，,。；;].*$", "")
+          }
+          let lead = lead.trim().to_owned()
+          if lead.length() < 2 {
+            return []
+          }
+          out.push(verb + "「" + lead + "」")
+        }
+        return out
+      }
+      i = j - 1
+    } else {
+      i = i - 1
+    }
+  }
+  []
+}
+
+///|
 /// 「这两处要修的话，我再写改法给你看。」 offers to do something without asking:
 /// the thing it names, as work to do (「修这两处」).
 fn conditional_offer(text : String) -> Array[String] {
@@ -769,7 +895,8 @@ fn conditional_offer(text : String) -> Array[String] {
     if m.length() > 2 {
       let object = sub(m[1], "^(?:那|如果|要是)", "").trim(chars=" ，,").to_owned()
       if object.length() >= 2 && !rx(object, "^(?:这个|那个|它|这样|那样)$|[我你]") {
-        return [m[2] + object]
+        let each = each_referred(text, s, m[2] + object)
+        return if each.length() > 0 { each } else { [m[2] + object] }
       }
     }
   }

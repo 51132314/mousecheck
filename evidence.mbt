@@ -973,6 +973,20 @@ fn bare_done(text : String) -> String? {
 /// 「Y1 做好了」「R、S1 都改好了」「老问题修好了」「两点都做好了」. Every code
 /// must be named, so 「S1 做好了」 does not finish 「做 R、S1 这两处」.
 fn reference_done(title : String, line : String) -> Bool {
+  // 「K1：标题写清楚」 is done by 「K1 做好了」; 「修「X」」 by a sentence that
+  // names X and says it is fixed.
+  let coded = captures(title, "^([A-Z][0-9]{0,2})：")
+  if coded.length() > 1 {
+    return rx(line, "(?<![A-Za-z0-9])" + coded[1] + "(?![A-Za-z0-9])") &&
+      rx(line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好") &&
+      !rx(line, "一半|部分|还差|还剩|只(?:做|改|修)")
+  }
+  let quoted = captures(title, "^(?:修|改|做|加|删|弄|处理)「(.+)」$")
+  if quoted.length() > 1 {
+    return line.contains(quoted[1]) &&
+      rx(line.replace(old=quoted[1], new=""), "修好了|改好了|做好了|解决了|已修复|已经修好|都好了|加好了") &&
+      !rx(line.replace(old=quoted[1], new=""), "一半|部分|还差|还剩|没|未")
+  }
   let m = captures(
     title, "^(?:(?:照|按|依照|按照)着?.{0,8}?(?:修法|方案|改法|做法|办法|思路|步骤|计划))?(?:做|改|修|加|弄|处理)\\s*(.+)$",
   )

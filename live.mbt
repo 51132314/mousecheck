@@ -92,6 +92,24 @@ fn hold_reason(text : String) -> Bool {
 }
 
 ///|
+/// A reply that ends asking whether to go ahead with a plan it laid out
+/// (「K1、K2 要按上面的改法做吗？」, or a reply with a heading such as
+/// 「**改法 M**」 that ends with a question) waits for the person: it is not
+/// stopping early. 「要我继续吗？」, naming no plan, still gets a reminder.
+fn plan_question(text : String) -> Bool {
+  let lines = text.trim().split("\n").map(fn(l) { l.trim().to_owned() }).filter(fn(l) { l != "" }).collect()
+  if lines.is_empty() {
+    return false
+  }
+  let last = lines[lines.length() - 1]
+  if !rx(last, "[？?]\\s*$") {
+    return false
+  }
+  rx(last, "改法|方案|修法|做法|按上面|按这个|按上一条|这样改|这么改") ||
+  lines.any(fn(l) { rx(l, "^(?:#{1,6}\\s*)?\\*{0,2}\\s*改法\\s*[A-Z]?[0-9]*") })
+}
+
+///|
 /// A bare "不用管了" drops only the one open task the user just raised.
 /// When that is unknown, nothing is cancelled and every task stays followed.
 fn dismissed(rows : Array[Row], recent : String) -> Array[String] {
@@ -739,10 +757,16 @@ fn advance(input : Json) -> Json {
     // 「「要修 GIF放进去 视频通过」会记成两条」: done words inside quotes are
     // someone's words, not a report. A quote that is exactly a task's title
     // names the task and stays.
-    let text = quiet_quotes(
-      text,
-      Json::array(rows.map(fn(r) { Json::string(flat_key(r.task.title)) })).stringify(),
-    )
+    let keep : Array[Json] = []
+    for r in rows {
+      keep.push(Json::string(flat_key(r.task.title)))
+      // 「修「打字音和提示音都加好了」」 names its item inside quotes.
+      match captures(r.task.title, "「(.+)」") {
+        [_, q] => keep.push(Json::string(flat_key(q)))
+        _ => ()
+      }
+    }
+    let text = quiet_quotes(text, Json::array(keep).stringify())
     let usable = split_results(active, text)
     let eligible = if flag(input, "custom") {
       active
@@ -860,7 +884,7 @@ fn advance(input : Json) -> Json {
     (!focused || needs_correction) {
     if sent || flag(input, "continued") {
       decision = "once"
-    } else if flag(input, "wait") || hold_reason(text) {
+    } else if flag(input, "wait") || hold_reason(text) || plan_question(text) {
       decision = "wait"
     } else if flag(input, "notify", fallback=true) && text != "" {
       decision = "block"
@@ -968,7 +992,7 @@ fn requested_nudge(input : Json) -> Json {
     "engine": "mousecheck/moonbit",
     "reason": Json::string(reason),
     "ids": Json::array(ids.map(fn(id) { Json::string(id) })),
-    "wait": Json::boolean(hold_reason(str(input, "text"))),
+    "wait": Json::boolean(hold_reason(str(input, "text")) || plan_question(str(input, "text"))),
   }
 }
 

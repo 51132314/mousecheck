@@ -835,3 +835,37 @@ test "a bare 修 / 改 refers to what the reply offered or found; pieces that ar
   inspect(record("GIF放进去 视频通过"), content="GIF放进去")
   inspect(record("把标题改成蓝色 字体加粗"), content="把标题改成蓝色 字体加粗")
 }
+
+///|
+test "a reference to listed work records each item, with the proposal kept as the original" {
+  let agree = fn(reply : String, yes : String) {
+    let d = desk()
+    ignore(desk_send(d, false, reply))
+    ignore(desk_send(d, true, yes))
+    d
+  }
+  let titles = fn(d : Desk) { d.items.map(fn(i) { str(i, "title") }).join(" | ") }
+  let two = agree("**没勾上的原因**\n- 「打字音和提示音都加好了」：两样东西用「和」连在一起。\n- 「加点小配乐吧 还有 标题和字幕的字体太呆了」：被记成了一整条。\n\n这两处要修的话，我再写改法给你看。", "要修")
+  inspect(titles(two), content="修「打字音和提示音都加好了」 | 修「加点小配乐吧 还有 标题和字幕的字体太呆了」")
+  assert_true(str(two.items[0], "original").contains("两样东西用「和」连在一起") && str(two.items[0], "original").contains("你：要修"))
+  ignore(desk_send(two, false, "「打字音和提示音都加好了」那处修好了；「加点小配乐吧 还有 标题和字幕的字体太呆了」也修好了。"))
+  assert_true(two.items.all(fn(i) { flag(i, "done") }))
+  let coded = agree("**改法 K**\n- **K1（标题写清楚）**：标题带上每一条的开头。\n- **K2（展开能看到我当时说的）**：原话里附上我当时提议的那一段。\n\nK1、K2 要按上面的改法做吗？", "都做")
+  inspect(titles(coded), content="K1：标题写清楚 | K2：展开能看到我当时说的")
+  ignore(desk_send(coded, false, "K1 做好了，K2 还没做。"))
+  inspect(desk_titles(coded), content="K1：标题写清楚:done | K2：展开能看到我当时说的:open")
+  // Codes the reply does not define stay one task.
+  inspect(titles(agree("V1、W 这两处，按上面的改法都做吗？", "都做")), content="按上面的改法做 V1、W 这两处")
+}
+
+///|
+test "talking about a task is not a new task; a plan waiting for a yes is not stopping early" {
+  let d = desk()
+  ignore(desk_send(d, true, "把导出改成 CSV"))
+  for text in ["把导出改成 CSV说的是啥也不知道啊", "把导出改成 CSV是什么意思", "把导出改成 CSV啥意思"] {
+    ignore(desk_send(d, true, text))
+  }
+  inspect(desk_titles(d), content="把导出改成 CSV:open")
+  inspect(desk_send(d, false, "**改法 K**\n- **K1（标题写清楚）**：标题带上每一条的开头。\n\nK1 要按上面的改法做吗？"), content="")
+  assert_true(desk_send(d, false, "导出我看了一下。要我继续吗？").contains("把导出改成 CSV"))
+}

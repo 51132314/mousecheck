@@ -223,7 +223,7 @@ fn local_user(flow : Flow) -> Unit {
   if !smart && !rx(text, "\\p{Script=Han}") {
     return
   }
-  if asks_whether_it_counts(text) {
+  if asks_whether_it_counts(text) || comments_on_task(flow.list, text) {
     return
   }
   // Questions to the assistant and 「X 通过」 approvals in the message are left out.
@@ -666,6 +666,20 @@ fn task_text(text : String) -> String {
   } else {
     kept.join("，")
   }
+}
+
+///|
+/// 「修这两处说的是啥也不知道啊」「按这个改法做是什么意思」: a message that opens
+/// with a task's title and then talks about it comments on that task.
+fn comments_on_task(list : Array[Item], text : String) -> Bool {
+  let t = flat_key(text)
+  list.any(fn(i) {
+    let title = flat_key(i.title)
+    !i.removed &&
+    title.length() >= 2 &&
+    t.has_prefix(title) &&
+    rx(t[title.length():].to_owned(), "^(?:说的是|说的|是指|指的是)?(?:啥|什么|哪|看不懂|不知道|不明白|记错|写错|不对|啥意思|什么意思|是啥|是什么)")
+  })
 }
 
 ///|
