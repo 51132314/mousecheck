@@ -468,6 +468,13 @@ fn admission_kind(s : String) -> String {
 
 ///|
 fn admission_key(title : String) -> String {
+  // 「给首页加一个搜索框」 is about 「搜索框」: 「搜索框刚才忘了加」 names it.
+  let add = captures(
+    flat_key(title), "^(?:给|在|为)(.{1,12}?)(?:加上|添加|增加|加|补上)(?:一个|一些|个|上)?(.{2,20})$",
+  )
+  if add.length() > 2 {
+    return add[2]
+  }
   let name = sub(
     object_key(title),
     "^(?:优化|调整|解决|改进|修正|排查|补充|移除|更改|重做|修复)",
@@ -543,7 +550,8 @@ fn admission_targets(rows : Array[Row], input : Json, text : String) -> Json {
         direct
       }
       let saved = rx(
-          s, "已(?:经)?(?:重新)?(?:纠正|改正|改好|修正|修好|修复|完成|补齐|补上|更正|改回|恢复|添加|更新|优化)|修好了|修复了|改好了|补上了",
+          // 「导出刚才漏了，现在已经改成 CSV 了」: the miss is made good.
+          s, "已(?:经)?(?:重新)?(?:纠正|改正|改好|修正|修好|修复|完成|补齐|补上|更正|改回|恢复|添加|更新|优化|改成|换成|改为|加上|加好|做好|写好|补好)|修好了|修复了|改好了|补上了|补好了|改成.{1,24}了|换成.{1,24}了|改成了|换成了|加上了|加好了|做好了|写好了",
         ) &&
         !pending_line(s) &&
         !rx(
@@ -632,7 +640,7 @@ fn admission_targets(rows : Array[Row], input : Json, text : String) -> Json {
         if hits.length() == 0 &&
           previous != "" &&
           rx(
-            s, "^(?:现在|目前|但|不过|这次|我|后来|随后|现|并|也|已|已经|刚|刚刚|重新)*(?:修正|改好|修好|改回|修复|纠正|改正|补齐|补上|更正)",
+            s, "^(?:现在|目前|但|不过|这次|我|后来|随后|现|并|也|已|已经|刚|刚刚|重新)*(?:修正|改好|修好|改回|修复|纠正|改正|补齐|补上|更正|改成|换成|改为|加上|加好|做好|写好|补好)",
           ) {
           id = previous
         }

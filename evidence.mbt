@@ -448,7 +448,11 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     }
     // Checks and repairs carry their own words (没有问题、没反应), so they
     // are read before the general negation screen.
-    ignore(mark_unique(rows, proof, fn(t) { check_passed(t, s) || repair_settled(t, s) }))
+    ignore(
+      mark_unique(rows, proof, fn(t) {
+        check_passed(t, s) || repair_settled(t, s) || result_described(t, s)
+      }),
+    )
     if s.length() > 220 ||
       pending_line(s) ||
       rx(
@@ -762,6 +766,14 @@ fn verb_finished(title : String, clause : String) -> Bool {
     if !rx(verb, "^\\p{Script=Han}+$") || thing.length() < 2 {
       continue
     }
+    // 「搜索框做好了」「标题弄好了」「说明文档搞定了」: a general verb after the
+    // whole thing the task is about.
+    if verb == "做" && !task.contains("做") {
+      if task_things(title).contains(thing) {
+        return true
+      }
+      continue
+    }
     // The thing the task is about: 把 X 改成 Y → X, 发布 X → X, X 改成 Y → X.
     let object = match captures(task, "^(?:把|将)(.+?)" + regex_escape(verb)) {
       [_, x] => x
@@ -790,4 +802,93 @@ fn plain_report(line : String) -> Bool {
   !rx(
     line, "等下|等会|待会|一会|马上|稍后|回头|之后|以后|了(?:就|再|才|我再|后)|也许|或许|大概|可能|应该|好像|似乎|估计",
   )
+}
+
+///|
+/// The place and the thing of 「给 P 加一个 O」: (P, O), flattened, without 的.
+/// P is "" when the task names no place.
+fn add_parts(title : String) -> (String, String)? {
+  let m = captures(
+    sub(flat_key(title), "的", ""), "^(?:请|帮我|再|顺便|麻烦|也|还)*(?:(?:给|在|为)(.{1,12}?))?(?:加上|添加|增加|新增|加|补上)(?:一个|一些|个|上)?(.{2,20})$",
+  )
+  if m.length() > 2 && m[2].length() >= 2 {
+    Some((m[1], m[2]))
+  } else {
+    None
+  }
+}
+
+///|
+/// 「现在首页上方有一个搜索框」「首页多了一个搜索框」「现在首页有搜索框了」:
+/// a sentence describing the result finishes 「给首页加一个搜索框」. The whole
+/// thing must be named, and the place too when the task names one. A thing
+/// still missing, asked about, expected or possible does not count.
+fn result_described(title : String, line : String) -> Bool {
+  let (place, thing) = match add_parts(title) {
+    Some(parts) => parts
+    None => return false
+  }
+  let flat = sub(flat_key(line), "的", "")
+  flat.contains(thing) &&
+  (place == "" || flat.contains(place)) &&
+  rx(flat, "(?:有|多了|多出了?|出现了)(?:一个|一些|个)?" + regex_escape(thing)) &&
+  !pending_line(line) &&
+  !rx(line, "没|还|会|将|要|能|可以|是否|应该|如果|吗|[？?]")
+}
+
+///|
+/// What a task is about, for 「X 做好了」 with a general verb: 「给首页加一个
+/// 搜索框」 → 搜索框, 「把标题改成蓝色」 → 标题, 「写说明文档」 → 说明文档
+/// (a short verb before the rest), and the whole task.
+fn task_things(title : String) -> Array[String] {
+  let task = sub(sub(flat_key(title), "的", ""), "^(?:请|帮我|再|顺便|麻烦|也|还)+", "")
+  let out = [task]
+  match add_parts(title) {
+    Some((_, thing)) => out.push(thing)
+    None => ()
+  }
+  match captures(task, "^(?:把|将)(.{2,20}?)(?:改|换|调|加|删|移|放|写|修|做|设|变|去掉|统一)") {
+    [_, x] => out.push(x)
+    _ => ()
+  }
+  // A verb of one to three characters before the rest: 写 / 导出 / 重新生成.
+  let chars = task.to_array()
+  for n in 1..=3 {
+    if chars.length() > n + 1 && rx(String::from_array(chars[:n].iter().collect()), "^\\p{Script=Han}+$") {
+      let rest = sub(String::from_array(chars[n:].iter().collect()), "^(?:一个|一份|一些|个)", "")
+      if rest.length() >= 2 {
+        out.push(rest)
+      }
+    }
+  }
+  out
+}
+
+///|
+/// A reply that only says the work is done: 「做好了。」「搞定了，你看看。」
+/// 「加好了」. Returns the verb it names ("" for 做好了 / 完成了, which name
+/// none), or None when the reply says anything else. 「好了」 alone may just
+/// mean "OK" and is not such a reply.
+fn bare_done(text : String) -> String? {
+  let mut verb : String? = None
+  for raw in divide(text, "[。！!；;\\n，,]") {
+    let s = done_words(raw.trim(chars=" ～~").to_owned().replace_all(old="**", new=""))
+    if s == "" {
+      continue
+    }
+    let m = captures(
+      s, "^(?:我)?(?:都|全部)?(?:已经|已)?(?:(做好|做完|完成)|(改好|加好|修好|换好|删好|装好|调好))了(?:哦|呀)?$",
+    )
+    if m.length() > 2 {
+      verb = Some(if m[2] != "" { m[2][:1].to_owned() } else { "" })
+      continue
+    }
+    if rx(
+        s, "^(?:你|您)?(?:可以)?(?:看看|看一下|试试|试一下|检查一下|确认一下|刷新看看|刷新一下)(?:效果|吧|哦)?$|^请(?:查看|检查|确认|试用|刷新)(?:一下)?(?:效果)?$",
+      ) {
+      continue
+    }
+    return None
+  }
+  verb
 }

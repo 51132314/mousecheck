@@ -112,9 +112,21 @@ test "everyday ways of saying done complete a named task" {
 test "not done, unsure, asked, or naming nothing stays open" {
   for reply in [
     "统一顺序还没做完。", "统一顺序做完了吗？", "统一顺序也许做完了。", "统一顺序没做完。",
-    "全部做完了。", "都搞定了。",
   ] {
     inspect(status_after("做统一顺序", reply), content="open")
+  }
+  // With two tasks open, 「全部做完了」 names neither.
+  for reply in ["全部做完了。", "都搞定了。"] {
+    let r = advance({
+      "role": "assistant",
+      "text": Json::string(reply),
+      "rows": [
+        { "id": "a", "title": "做统一顺序", "follow": true },
+        { "id": "b", "title": "添加搜索框", "follow": true },
+      ],
+      "desktop": true,
+    })
+    inspect(array_field(r, "rows").map(fn(x) { str(x, "status") }).join(","), content="open,open")
   }
   inspect(status_after("添加搜索框", "搜索框还没加完。"), content="open")
 }
@@ -323,4 +335,60 @@ test "a repair is done when the reply says it was fixed and names the problem" {
     inspect(status_after(title, reply), content="open")
   }
   inspect(status_after("修复导出按钮点了没反应的问题", "导出按钮点了没反应的问题还没修好。"), content="open")
+}
+
+///|
+test "a bare 做好了 finishes the one task left, never one of two" {
+  for reply in ["做好了。", "全部做完了。", "都搞定了。", "搞定了，你看看。"] {
+    inspect(status_after("做统一顺序", reply), content="done")
+  }
+  inspect(status_after("添加搜索框", "加好了。"), content="done")
+  // The verb must fit, 好了 alone may mean "OK", and anything else said decides.
+  for reply in ["改好了。", "好了。", "做好了。不过样式还没调。"] {
+    inspect(status_after("添加搜索框", reply), content="open")
+  }
+  // Checks need the result, investigations the cause, repairs the problem.
+  inspect(status_after("检查一下手机布局", "做好了。"), content="open")
+  inspect(status_after("排查导出失败", "做好了。"), content="open")
+  inspect(status_after("修复导出异常", "修好了。"), content="open")
+}
+
+///|
+test "a described result finishes 给 P 加一个 O; X 做好了 finishes the task about X" {
+  for reply in [
+    "做好了。现在首页上方有一个搜索框。", "首页多了一个搜索框。", "做好了，现在首页有搜索框了。",
+    "搜索框做好了。", "搜索框弄好了。", "搜索框搞定了。",
+  ] {
+    inspect(status_after("给首页加一个搜索框", reply), content="done")
+  }
+  inspect(status_after("把标题改成蓝色", "标题弄好了。"), content="done")
+  inspect(status_after("写说明文档", "说明文档搞定了。"), content="done")
+  for reply in [
+    "现在设置页有一个搜索框。", "首页还没有搜索框。", "首页有搜索框吗？", "等下首页会有一个搜索框。",
+    "首页可以有一个搜索框。", "按钮做好了。", "搜索框还没做好。",
+  ] {
+    inspect(status_after("给首页加一个搜索框", reply), content="open")
+  }
+  inspect(status_after("把标题改成蓝色", "副标题弄好了。"), content="open")
+  // Two tasks: the described one is done and the reminder names the other.
+  let r = advance({
+    "role": "assistant",
+    "text": "做好了。现在首页上方有一个搜索框。",
+    "rows": [
+      { "id": "a", "title": "给首页加一个搜索框", "follow": true },
+      { "id": "b", "title": "把导出改成 CSV", "follow": true },
+    ],
+    "desktop": true,
+  })
+  inspect(array_field(r, "rows").map(fn(x) { str(x, "status") }).join(","), content="done,open")
+}
+
+///|
+test "a miss made good in the same sentence is done" {
+  inspect(status_after("把导出改成 CSV", "导出刚才漏了，现在已经改成 CSV 了。"), content="done")
+  inspect(status_after("给首页加一个搜索框", "搜索框刚才忘了加，现在已经加上了。"), content="done")
+  for reply in ["导出刚才漏了。", "导出刚才漏了，现在还没改。", "导出刚才漏了，我现在去改成 CSV。"] {
+    inspect(status_after("把导出改成 CSV", reply), content="open")
+  }
+  inspect(status_after("给首页加一个搜索框", "搜索框刚才忘了加，现在去加。"), content="open")
 }

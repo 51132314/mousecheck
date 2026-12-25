@@ -338,7 +338,8 @@ fn split_results(rows : Array[Row], text : String) -> String {
         (
           stops_doing(r.task.title, done_words(s)) ||
           check_passed(r.task.title, done_words(s)) ||
-          repair_settled(r.task.title, done_words(s))
+          repair_settled(r.task.title, done_words(s)) ||
+          result_described(r.task.title, s)
         )
       }) {
       lines.push(s)
@@ -739,6 +740,26 @@ fn advance(input : Json) -> Json {
       }
     }
     apply_evidence(eligible, usable, input)
+    // 「做好了。」 when one task is left: it can only mean that task. With two
+    // or more open, it names none, and the reminder asks which. Checks need
+    // their result, investigations their cause and repairs the problem named.
+    let open = rows.filter(fn(r) { r.task.state == "待办" && !r.held })
+    if !flag(input, "custom") && open.length() == 1 {
+      let r = open[0]
+      match bare_done(text) {
+        Some(verb) =>
+          if eligible.any(fn(e) { e.id == r.id }) &&
+            (!r.manual || flag(input, "desktop")) &&
+            !check_task(r.task.title) &&
+            !investigation(r.task.title) &&
+            repair_parts(r.task.title) is None &&
+            (verb == "" || r.task.title.contains(verb)) {
+            r.task.state = "完成"
+            r.task.proof = text.trim().to_owned()
+          }
+        None => ()
+      }
+    }
     if !flag(input, "custom") {
       listed_results(eligible, text)
       evaluate(eligible, usable)
