@@ -1097,6 +1097,14 @@ fn added_like(title : String, line : String) -> Bool {
 /// 「核对：有没有把GIF放上去」 is done when a sentence names GIF and says
 /// whether it was put up: 「GIF 已经放上去了」 or 「GIF 没放，因为……」.
 fn check_answered(title : String, line : String) -> Bool {
+  // 「核对：有没有按照比赛规则做」 is done when a sentence names the rules and
+  // says whether the work kept to them.
+  let rules = captures(title, "^核对：有没有按照(.+?)(?:做|改|写|办|来)$")
+  if rules.length() > 1 {
+    return sub(flat_key(line), "的", "").contains(sub(flat_key(rules[1]), "的", "")) &&
+      rx(line, "做到了|按照|照着|符合|遵守|没有|没|已经|都|跟上|没跟上") &&
+      !rx(line, "[？?]|吗(?=[，,。！!]|$)|如果|假如")
+  }
   let a = captures(title, "^核对：有没有把(.+?)(放上去|放进去|放上|放进|传上去|上传|推送|发布|提交|删掉|删了|加上|加进去|改掉|装上|关掉|打开)$")
   let b = captures(title, "^核对：(.+?)有没有(上传|推送|发布|提交|加|改|做|修|删|放)(?:好|完)$")
   let (thing, verb) = if a.length() > 2 {

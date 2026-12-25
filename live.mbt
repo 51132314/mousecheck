@@ -69,7 +69,9 @@ fn encode_row(row : Row) -> Json {
   {
     "id": Json::string(row.id),
     "title": Json::string(row.task.title),
-    "proof": Json::string(row.task.proof),
+    // The marks quiet_quotes put inside quoted done words are invisible;
+    // the proof shows the assistant's words as written.
+    "proof": Json::string(row.task.proof.replace_all(old="\u200B", new="")),
     "status": Json::string(status),
     "follow": Json::boolean(row.follow),
     "held": Json::boolean(row.held),
@@ -1062,5 +1064,5 @@ extern "js" fn quiet_quotes(s : String, keep : String) -> String =
   #| (s, keep) => { const k = new Set(JSON.parse(keep)); const flat = x => x.replace(/[\p{P}\s]/gu, '').toLowerCase();
   #|   return s.replace(/「([^」\n]{1,80})」|“([^”\n]{1,80})”|『([^』\n]{1,80})』/gu, (m, a, b, c) => {
   #|     const inner = a ?? b ?? c; if (k.has(flat(inner))) return m;
-  #|     const q = inner.replace(/通过|做好了|改好了|修好了|加好了|写好了|搞定了|弄好了|完成了|已完成|解决了|成功了|好了|已经|已/gu, '');
+  #|     const q = inner.replace(/通过|做好了|改好了|修好了|加好了|写好了|搞定了|弄好了|完成了|已完成|解决了|成功了|好了|已经|已/gu, w => [...w].join('\u200B') + '\u200B');
   #|     return q === inner ? m : m.replace(inner, q) }) }

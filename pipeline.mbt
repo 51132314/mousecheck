@@ -487,6 +487,10 @@ fn doubt_check(text : String) -> String? {
       return Some("核对：有没有把" + thing + sub(a[2], "了$", ""))
     }
   }
+  let by = captures(t, "^(?:你)?(?:有没有|有|是不是|没|没有)(?:按照|按|照|遵守)(.{2,20}?)(?:来)?(做|改|写|办|来)?(?:了)?(?:吗|么|吧)?[？?]?$")
+  if by.length() > 2 && !rx(by[1], "[，,。；;！!]|^[我你]") {
+    return Some("核对：有没有按照" + by[1].trim().to_owned() + (if by[2] == "" { "做" } else { by[2] }))
+  }
   let b = captures(t, "^(.{1,20}?)(上传|推送|发布|提交|加|改|做|修|删|放)(好|完)?了(?:吗|没|没有|么)[？?]?$")
   if b.length() > 3 {
     let thing = sub(b[1].trim().to_owned(), "^(?:你|那)?(?:把)?", "")

@@ -356,6 +356,22 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
       remember(mem, "asked", agreed.join("\n"), now)
       remember(mem, "asked_from", proposal_context(text), now)
     }
+  } else if asked == "" && problems != "" && leading_yes(text) {
+    // 「那你修吧 你有按照比赛规则做吗」 after 「还有个小毛病：……」: the problem
+    // is repaired; the rest of the message is still read.
+    let titles = problems.split("\n").map(fn(t) { t.to_owned() }).collect()
+    for title in titles {
+      simulate_add(list, title, title)
+    }
+    return {
+      "handled": false,
+      "subject": "",
+      "ops": Json::array(titles.map(fn(t) { add_op(t, t, with_context(problems_from)) })),
+      "aimTitles": Json::array(titles.map(Json::string)),
+      "watching": "add",
+      "returned": true,
+      "save": true,
+    }
   } else if per_code.length() > 0 {
     // 「k1：每条分开记 l：……也加进去 m：……另外一部分通过 没提到的通过」
     let titles = per_code
@@ -1184,7 +1200,7 @@ fn leading_yes(text : String) -> Bool {
 fn bare_yes(text : String) -> Bool {
   short_yes(text) ||
   rx(
-    text.trim().to_owned(), "^(?:那|就|那就|好|行)?[，, ]*(?:要|就|赶紧|快|直接|现在|帮我|先|去|给我|请|再|接着)*(?:修|改|做|弄|搞)(?:一下|下|好)?[吧呀啦啊哦！!。~～ ]*$",
+    text.trim().to_owned(), "^(?:那|就|那就|好|行)?[，, ]*(?:你|要|就|赶紧|快|直接|现在|帮我|先|去|给我|请|再|接着)*(?:修|改|做|弄|搞)(?:一下|下|好)?[吧呀啦啊哦！!。~～ ]*$",
   )
 }
 
@@ -1195,9 +1211,18 @@ fn bare_yes(text : String) -> Bool {
 fn found_problems(text : String) -> Array[String] {
   let out : Array[String] = []
   let repair = fn(p : String) {
-    let p = sub(sub(p.trim().to_owned().replace_all(old="**", new=""), "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", ""), "[，,；;。！!].*$", "")
+    let p = sub(p.trim().to_owned().replace_all(old="**", new=""), "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
+    // 「还有个小毛病，之前记下了，这次没动：X」: what comes after the colon is
+    // the problem, the whole sentence of it.
+    let colon = captures(p, "[：:]\\s*(.+)$")
+    let p = if colon.length() > 1 {
+      sub(sub(colon[1], "[；;。！!].*$", ""), "[「」“”]", "")
+    } else {
+      sub(p, "[，,；;。！!].*$", "")
+    }
     let p = sub(sub(p, "^(?:就是|是|那就是)", ""), "(?:了|的问题)$", "").trim().to_owned()
-    if han_count(p) >= 3 && p.length() <= 30 && !out.contains("修复" + p) {
+    let p = if p.length() > 30 { String::from_array(p.to_array()[:29].iter().collect()) + "…" } else { p }
+    if han_count(p) >= 3 && !out.contains("修复" + p) {
       out.push("修复" + p)
     }
   }
@@ -1222,7 +1247,7 @@ fn found_problems(text : String) -> Array[String] {
         continue
       }
       let m = captures(
-        s, "(?:发现|查到|看到|注意到)(?:了)?(?:一个|个|一处)?(?:小)?(?:问题|毛病|bug|漏洞)[：:，,]\\s*(.{2,60})|(?:有|还有)(?:一个|个|一处)(?:小)?(?:问题|毛病|bug)[：:，,]\\s*(.{2,60})|问题(?:出)?在于?[：:]?\\s*(.{2,60})",
+        s, "(?:发现|查到|看到|注意到)(?:了)?(?:一个|个|一处)?(?:小)?(?:问题|毛病|bug|漏洞)[：:，,]\\s*(.{2,90})|(?:有|还有)(?:一个|个|一处)(?:小)?(?:问题|毛病|bug)[：:，,]\\s*(.{2,90})|问题(?:出)?在于?[：:]?\\s*(.{2,90})",
       )
       if m.length() > 3 {
         repair(m[1] + m[2] + m[3])

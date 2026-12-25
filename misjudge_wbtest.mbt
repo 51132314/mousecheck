@@ -466,3 +466,16 @@ test "done words inside quotes are someone's words, not a report" {
   inspect(status_after("让测试全部通过", "「让测试全部通过」做好了。"), content="done")
   inspect(status_after("把导出改成 CSV", "「把导出改成 CSV」已经做好了。"), content="done")
 }
+
+///|
+test "the proof shows the assistant's words in full, quoted done words included" {
+  let r = advance({
+    "role": "assistant",
+    "text": "「改成短名字」为什么没打勾：那条写着「已完成：改成短名字」的回复，小窗是认得的。原因是连接程序拿到的是旧内容。",
+    "rows": [{ "id": "k", "title": "排查待办未自动勾选", "follow": true }],
+    "desktop": true,
+  })
+  let row = array_field(r, "rows")[0]
+  inspect(str(row, "status"), content="done")
+  assert_true(str(row, "proof").contains("「已完成：改成短名字」"))
+}

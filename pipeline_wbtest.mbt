@@ -951,3 +951,19 @@ test "several codes done in one report, a done clause before a not-done one, and
   inspect(two, content="✔✔○○")
   assert_true(r2.contains("L：评论待办不记") && r2.contains("M：给出方案时不催") && !r2.contains("K1"))
 }
+
+///|
+test "你修吧 after a problem mentioned in passing, and 你有按照 X 做吗 as a check" {
+  let after = fn(reply : String, said : String) {
+    let d = desk()
+    ignore(desk_send(d, false, reply))
+    ignore(desk_send(d, true, said))
+    d
+  }
+  let titles = fn(d : Desk) { d.items.map(fn(i) { str(i, "title") + (if flag(i, "done") { ":done" } else { "" }) }).join(" | ") }
+  let d = after("新包是第24轮。\n\n还有个小毛病，之前记下了，这次没动：引号里的完成词被去掉以后，小窗显示的「依据」也会跟着少字。", "那你修吧 你有按照比赛规则做吗")
+  inspect(titles(d), content="修复引号里的完成词被去掉以后，小窗显示的依据也会跟着少字 | 核对：有没有按照比赛规则做")
+  ignore(desk_send(d, false, "**比赛规则对照**\n比赛规则这几条，大部分做到了，README 还没跟上。"))
+  inspect(titles(d).contains("核对：有没有按照比赛规则做:done"), content="true")
+  inspect(titles(after("我刚才核对的时候发现一个问题：单字母代号被漏掉了，所以没记上。", "你修吧")), content="修复单字母代号被漏掉")
+}
