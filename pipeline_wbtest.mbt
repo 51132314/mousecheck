@@ -523,3 +523,43 @@ test "记得 / 别忘了 start a new request and closing words are not recorded"
   inspect(record("你还记得在哪吗"), content="")
   inspect(record("把按钮移到这里"), content="把按钮移到这里")
 }
+
+///|
+test "a problem that already starts with 修复 keeps its words; a bare 修一下 after a request adds nothing" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  inspect(record("修复导出按钮点了没反应"), content="修复导出按钮点了没反应")
+  inspect(record("修复导出打不开的问题"), content="修复导出打不开的问题")
+  inspect(record("导出按钮点了没反应"), content="排查导出按钮点了没反应")
+  inspect(record("给首页加搜索框，修一下"), content="给首页加搜索框")
+  inspect(record("把标题改成蓝色，改一下"), content="把标题改成蓝色")
+  inspect(record("把标题改成蓝色，弄一下吧"), content="把标题改成蓝色")
+  inspect(record("手机上登录按钮被挡住了，修一下"), content="修复手机上登录按钮被挡住")
+}
+
+///|
+test "everyday work verbs are recorded; praise, progress questions and look-alikes are not" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  for
+    text in [
+      "部署到测试服务器", "安装依赖", "提交代码", "推送到 GitHub", "运行全部测试", "备份清单",
+      "美化弹窗", "重新生成截图", "录一段演示", "跑一遍测试", "截一张图", "处理一下保存按钮点不了",
+    ] {
+    inspect(record(text), content=text)
+  }
+  inspect(record("部署到测试服务器，再跑一遍测试"), content="部署到测试服务器 | 跑一遍测试")
+  for
+    text in [
+      "画面有点糊", "截止日期是周五", "总结得很好", "下载好了吗", "部署好了吗", "统一的风格挺好",
+      "试试看", "跑步去了", "安装完了", "统一吧", "部署一下",
+    ] {
+    inspect(record(text), content="")
+  }
+}

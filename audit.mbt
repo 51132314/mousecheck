@@ -162,6 +162,11 @@ fn symptom(s : String) -> String? {
   if has(name, ["没划掉", "没自动划掉", "没勾上"]) {
     return Some("排查待办未自动勾选")
   }
+  // 「修复导出打不开的问题」 already says what to do with the problem: keep
+  // its words rather than adding 排查 in front.
+  if rx(name, "^(?:请|帮我|麻烦)*(?:修复|修好|修一下|修正|解决|排查|检查|处理)") {
+    return Some(sub(name, "^(?:请|帮我|麻烦)+", ""))
+  }
   if has(name, [
       "打不开", "闪退", "没反应", "没保存", "不居中", "错位", "点不了",
       "没记录", "无法加载", "没用", "不显示", "无法导出", "失效",

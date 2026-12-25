@@ -460,6 +460,14 @@ fn reframe(flow : Flow, text : String) -> String {
         None => ()
       }
     }
+    // 「给首页加搜索框，修一下」「把标题改成蓝色，改一下」: after a request, a
+    // bare 修一下 / 改一下 / 弄一下 asks for nothing new.
+    if (bare_repair(p) || is_bare_action(p)) &&
+      rest.length() > 0 &&
+      plain_request(rest[rest.length() - 1], false) != "" {
+      changed = true
+      continue
+    }
     rest.push(p)
   }
   if changed {
