@@ -91,9 +91,10 @@ partial class Tiny {
         redraw();
         var buttons=G(-1,78);buttons.Height=35;buttons.Margin=new Thickness(0,16,0,0);
         Put(buttons,Btn(T("选择要补记的目录",13,sage),"开启补记",()=>{
-            using(var pick=new System.Windows.Forms.FolderBrowserDialog{Description="选择 Codex 使用的工作目录，仅匹配这个目录",ShowNewFolderButton=false}){
-                if(pick.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
-                string root=CleanRoot(pick.SelectedPath);
+            {
+                var picked=PickProject("codex","选择 Codex 使用的工作目录，仅匹配这个目录");
+                if(picked==null)return;
+                string root=CleanRoot(picked);
                 if(root.Length<=2||scopes.ContainsKey(root))return;
                 dialog.Close();
                 if(Ask("为这个目录开启补记？\n"+root+"\n只处理开启后新发的要求和对应回复，不补读旧消息。智能模式会发给所选模型。"))UpdateScope(root,true);

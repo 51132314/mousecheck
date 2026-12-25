@@ -32,10 +32,10 @@ partial class Tiny {
     }
     void ConnectProject(bool google){
         if(busy||writing||configuring){Note("请先结束当前操作");return;}
-        using(var dialog=new System.Windows.Forms.FolderBrowserDialog{Description="选择你要接入的项目文件夹",ShowNewFolderButton=false}){
-            if(dialog.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
+        {
+            var project=PickProject(google?"ag":"codex","选择你要接入的项目文件夹");
+            if(project==null)return;
             try{
-                var project=dialog.SelectedPath;
                 var dir=Path.Combine(project,google?".agents":".codex");
                 var path=Path.Combine(dir,"hooks.json");
                 var config=ProjectConfig(google,Process.GetCurrentProcess().MainModule.FileName);
@@ -54,6 +54,7 @@ partial class Tiny {
                 if(!Ask("接入 "+(google?"Antigravity":"Codex")+" 项目？\n"+project+"\n新消息与最终回复将用于整理，清单和相关原话保存在本机。智能模式会发给所选服务。遗漏时可能多用一轮对话。\n\n"+(existing?"项目里原有的设置会保留，改之前会在旁边存一份备份：\n":"将新建 ")+path))return;
                 string error=ApplyBridge(project,key,config,false);
                 if(error!=""){MessageBox.Show(this,error,"别漏了");return;}
+                RememberProject(project);
                 MessageBox.Show(this,"接入文件已创建。重新打开该项目，按宿主提示核对并信任小窗命令。再次选择同一目录可以断开。","别漏了");
             }catch(ArgumentException ex){MessageBox.Show(this,ex.Message,"别漏了");}
             catch{MessageBox.Show(this,"无法更改接入设置，请检查目录权限。","别漏了");}

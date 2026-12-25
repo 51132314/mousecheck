@@ -212,7 +212,7 @@ node windows/smoke.cjs windows/TinyTodo.exe
 
 各工具的通知格式可能随版本变化，未实测的接入如有问题欢迎反馈。接入列表中也标有「未实测」。
 
-选项目接入时，项目里原有的配置会保留，小窗只加上自己的几条，并在旁边存一份 `.别漏了备份`；再次选择同一项目即可断开，只删掉小窗加的条目。
+选项目时，先列出这个工具最近打开过的项目（从 Claude Code、Codex、VS Code、Cursor、Windsurf、Antigravity 在本机的记录里找）和之前接入过的项目，点一下就能接；不在列表里再选其他文件夹，选择窗口会停在上次的项目。项目里原有的配置会保留，小窗只加上自己的几条，并在旁边存一份 `.别漏了备份`；再次选择同一项目即可断开，只删掉小窗加的条目。
 
 窗口跟随依赖应用暴露的标题或选中标志。Codex、Antigravity、Cursor、Windsurf、VS Code Copilot、OpenCode 和可识别的 Windows Terminal 标题支持尝试匹配，重名时不猜。手动置顶优先。ChatGPT 的普通 Chat 和 Work 暂未接入。第三方能力按模拟事件验证，实际行为取决于工具版本。
 

@@ -1096,6 +1096,92 @@ partial class Tiny : Window {
         string path=Path.Combine(root,ConfigPath(key));
         return File.Exists(path)&&On(RunCore(new{role="bridge-connected",app=key,existing=File.ReadAllText(path),config}),"connected");
     }
+    // Projects chosen before, newest first, so the next choice starts there.
+    static string RecentFile{get{return Path.Combine(folder,"recent-projects.txt");}}
+    static List<string> ProjectHistory(){
+        try{return File.Exists(RecentFile)?File.ReadAllLines(RecentFile).Where(l=>l.Trim()!="").ToList():new List<string>();}
+        catch{return new List<string>();}
+    }
+    static void RememberProject(string path){
+        try{
+            var list=ProjectHistory();list.RemoveAll(p=>String.Equals(p,path,StringComparison.OrdinalIgnoreCase));
+            list.Insert(0,path);File.WriteAllLines(RecentFile,list.Take(12).ToArray());
+        }catch{}
+    }
+    // Folders the tool itself says it opened lately. Its records are only read
+    // here, on this computer, and the engine picks the paths out of them.
+    static List<string> ToolProjects(string key,string home,string appData){
+        var texts=new List<string>();string kind="";
+        try{
+            if(key=="claudecode"){
+                kind="claude";var f=Path.Combine(home,".claude.json");
+                if(File.Exists(f)&&new FileInfo(f).Length<20000000)texts.Add(File.ReadAllText(f));
+            }else if(key=="codex"){
+                kind="codex";var dir=Path.Combine(home,".codex","sessions");
+                if(Directory.Exists(dir))
+                    foreach(var f in new DirectoryInfo(dir).EnumerateFiles("rollout-*.jsonl",SearchOption.AllDirectories).OrderByDescending(x=>x.LastWriteTimeUtc).Take(80))
+                        using(var r=new StreamReader(f.FullName)){var line=r.ReadLine();if(line!=null&&line.Length<200000)texts.Add(line);}
+            }else{
+                string app=key=="ag"?"Antigravity":key=="cursor"?"Cursor":key=="windsurf"?"Windsurf":key=="copilot"?"Code":"";
+                var f=app==""?"":Path.Combine(appData,app,"User","globalStorage","storage.json");
+                if(app!=""&&File.Exists(f)&&new FileInfo(f).Length<20000000){kind="vscode";texts.Add(File.ReadAllText(f));}
+            }
+        }catch{}
+        var list=new List<string>();
+        if(kind==""||texts.Count==0)return list;
+        object paths;
+        if(RunCore(new{role="recent-projects",kind,texts=texts.ToArray()}).TryGetValue("paths",out paths)&&paths is System.Collections.IEnumerable&&!(paths is string))
+            foreach(var x in (System.Collections.IEnumerable)paths)if(x is string)list.Add((string)x);
+        return list;
+    }
+    // The project to connect: the tool's recent folders and earlier choices
+    // first, then the folder dialog, which opens at the last project.
+    string PickProject(string key,string description){
+        var recent=new List<string>();
+        foreach(var p in ToolProjects(key,Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)).Concat(ProjectHistory())){
+            try{if(Directory.Exists(p)&&!recent.Any(r=>String.Equals(r,p,StringComparison.OrdinalIgnoreCase)))recent.Add(p);}catch{}
+            if(recent.Count==8)break;
+        }
+        if(recent.Count>0){
+            string chosen=ChooseRecent(recent,description);
+            if(chosen!=null)return chosen==""?null:chosen;
+        }
+        using(var pick=new System.Windows.Forms.FolderBrowserDialog{Description=description,ShowNewFolderButton=false}){
+            var last=ProjectHistory().FirstOrDefault(p=>{try{return Directory.Exists(p);}catch{return false;}});
+            pick.SelectedPath=last??Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return pick.ShowDialog()==System.Windows.Forms.DialogResult.OK?pick.SelectedPath:null;
+        }
+    }
+    // A short list of recent projects. Returns the folder picked, null to
+    // look for another folder, "" when closed.
+    string ChooseRecent(List<string> recent,string description){
+        string result="";
+        var dialog=new Window{Title="选择项目",FontFamily=FontFamily,UseLayoutRounding=true,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            ShowInTaskbar=false,Topmost=true,Width=440,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
+            WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=System.Windows.Media.Brushes.Transparent};
+        if(!test)dialog.Owner=manager??this;
+        var stack=new StackPanel{Margin=new Thickness(22)};
+        dialog.Content=new Border{CornerRadius=new CornerRadius(16),BorderBrush=B("#DDE1CE"),BorderThickness=new Thickness(1),Background=B("#FFFFFF"),Child=stack};
+        stack.Children.Add(T("选择项目",16,ink));
+        var info=T(description+"。下面是最近打开过的项目。",12,muted);info.TextWrapping=TextWrapping.Wrap;info.Margin=new Thickness(0,10,0,10);stack.Children.Add(info);
+        var rows=new StackPanel();stack.Children.Add(new ScrollViewer{Content=rows,MaxHeight=300,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        foreach(var path in recent){
+            string p=path;var name=Path.GetFileName(p.TrimEnd('\\'));
+            var cell=new StackPanel{Margin=new Thickness(10,6,10,6)};
+            cell.Children.Add(T(name==""?p:name,13,ink));
+            var where=T(p,11,muted);where.TextTrimming=TextTrimming.CharacterEllipsis;cell.Children.Add(where);
+            var row=Btn(cell,name==""?p:name,()=>{result=p;dialog.Close();},"#F7F8F2","#E9EEDD",10);
+            row.HorizontalContentAlignment=HorizontalAlignment.Left;row.Margin=new Thickness(0,0,0,5);row.ToolTip=p;rows.Children.Add(row);
+        }
+        var buttons=G(-1,78);buttons.Height=35;buttons.Margin=new Thickness(0,12,0,0);
+        Put(buttons,Btn(T("选择其他文件夹  ›",13,sage),"选择其他文件夹",()=>{result=null;dialog.Close();},"#F1F3EA"),0);
+        Put(buttons,Btn(T("取消",13,sage),"取消",()=>{result="";dialog.Close();},"#F1F3EA"),1);
+        stack.Children.Add(buttons);
+        if(test){lastRecentDialog=dialog;return "";}
+        dialog.ShowDialog();
+        return result;
+    }
+    Window lastRecentDialog;
     void ChooseBridge(string key){
         if(key=="codex"||key=="ag"){ConnectProject(key=="ag");return;}
         try{
@@ -1107,13 +1193,14 @@ partial class Tiny : Window {
             }
             var cfg=BridgeConfig(key,exe);
 
-            using(var pick=new System.Windows.Forms.FolderBrowserDialog{Description="选择要记录的项目文件夹，不是软件安装目录",ShowNewFolderButton=false}){
-                if(pick.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
-                string folderName=pick.SelectedPath;
+            {
+                string folderName=PickProject(key,"选择要记录的项目文件夹，不是软件安装目录");
+                if(folderName==null)return;
                 var path=Path.Combine(folderName,ConfigPath(key));
                 bool connected=BridgeConnected(folderName,key,cfg),existing=File.Exists(path);
                 if(!Ask((connected?"断开这个项目？只删掉别漏了加的几条，其余设置保留。":"接入这个项目？只接收新消息。智能模式会发给所选模型。支持催办的工具可能多用一轮。配置包含本机路径，请勿提交到仓库。"+(existing?"\n项目里原有的设置会保留，改之前会在旁边存一份备份。":""))+"\n"+path))return;
                 string error=ApplyBridge(folderName,key,cfg,connected);
+                if(error==""&&!connected)RememberProject(folderName);
                 Ask("info",error==""?(connected?"已断开":"配置已写入"):"设置未更改",error==""?(connected?"已保留原有待办。":"重新打开项目并核对接入权限。发一条新要求检查记录。再次选择相同项目即可断开。"):error);
             }
         }catch{Note("无法接入，请检查目录权限、路径和剪贴板");}
@@ -1206,6 +1293,19 @@ partial class Tiny : Window {
             }
             string cmd=Path.Combine(root,"cursor.cmd");File.WriteAllText(cmd,"");
             Expect(Locate("cursor",new[]{root})==cmd,"find command");
+            // Recent projects from each tool's own records, and the short list.
+            string home=Path.Combine(root,"home"),data=Path.Combine(root,"data"),site=Path.Combine(root,"我的网站");
+            Directory.CreateDirectory(site);Directory.CreateDirectory(Path.Combine(home,".codex","sessions","2026"));Directory.CreateDirectory(Path.Combine(data,"Cursor","User","globalStorage"));
+            File.WriteAllText(Path.Combine(home,".claude.json"),json.Serialize(new Dictionary<string,object>{{"projects",new Dictionary<string,object>{{site,new Dictionary<string,object>()}}}}));
+            File.WriteAllText(Path.Combine(home,".codex","sessions","2026","rollout-1.jsonl"),json.Serialize(new{type="session_meta",payload=new{cwd=site}})+"\n");
+            File.WriteAllText(Path.Combine(data,"Cursor","User","globalStorage","storage.json"),json.Serialize(new{windowsState=new{lastActiveWindow=new{folder=new Uri(site).AbsoluteUri}}}));
+            foreach(var key in new[]{"claudecode","codex","cursor"})
+                Expect(ToolProjects(key,home,data).Any(p=>String.Equals(p,site,StringComparison.OrdinalIgnoreCase)),"recent "+key);
+            Expect(ToolProjects("gemini",home,data).Count==0,"no recent gemini");
+            Expect(ChooseRecent(new List<string>{site},"选择要记录的项目文件夹")==""&&lastRecentDialog!=null,"recent list");
+            RememberProject(site);RememberProject(root);RememberProject(site);
+            Expect(ProjectHistory().Count==2&&ProjectHistory()[0]==site,"remember project");
+            File.Delete(RecentFile);
         }finally{Directory.Delete(root,true);}
         var tools=new[]{"gemini","cursor","copilot","windsurf","opencode","other"};
         foreach(string key in tools){
