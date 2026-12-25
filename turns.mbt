@@ -266,11 +266,16 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     return { "handled": true, "watching": "remove" }
   }
   let (listed, _) = recall(mem, "options", now)
+  let (choosing, _) = recall(mem, "choosing", now)
   let (asked, _) = recall(mem, "asked", now)
+  // 「都做」 picks every listed option only when the reply asks to choose
+  // among them; after a list that only explains, it agrees to what was asked.
+  let all_of_list = listed != "" && choosing == "1"
   if !user {
     let found = listed_options(text)
     if found.length() >= 2 {
       remember(mem, "options", found.join("\n"), now)
+      remember(mem, "choosing", if offers_choice(text) { "1" } else { "" }, now)
     }
     let agreed = asked_actions(text)
     if agreed.length() > 0 {
@@ -283,7 +288,7 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
       (
         // 「都做」 picks every listed option when there is a list; otherwise it
         // agrees to everything asked, when any number it states fits.
-        listed == "" &&
+        !all_of_list &&
         all_yes(text) >= 0 &&
         (all_yes(text) == 0 || all_yes(text) == asked.split("\n").count())
       )
@@ -302,7 +307,7 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
       "returned": true,
       "save": true,
     }
-  } else if listed != "" {
+  } else if listed != "" && (all_of_list || all_yes(text) < 0) {
     match pick_options(text, listed.split("\n").map(fn(s) { s.to_owned() }).collect()) {
       Some(chosen) if chosen.length() > 0 => {
         // A pick adds the chosen options; the rest of the message is still read.
@@ -722,10 +727,14 @@ fn asked_actions(text : String) -> Array[String] {
     return concrete
   }
   let last = questions[questions.length() - 1]
+  // 「Y1 这两点要做吗？」「这个老问题要按上面的改法修吗？」 name the work only
+  // by a reference; the question's own words, as work to do, still say what
+  // was agreed, and the reply above it holds the details.
+  let refer = referred_action(last)
   if !rx(
       last, "要我|要不要|需要我|要不|(?:开始|动手)(?:吗|么)|^(?:这样|那|那就)?(?:可以|行|好|同意)(?:吗|么)|怎么样|如何|行不行|好不好|可不可以",
     ) {
-    return []
+    return if refer != "" { [refer] } else { [] }
   }
   let advised = recommended(text)
   if advised != "" {
@@ -734,6 +743,73 @@ fn asked_actions(text : String) -> Array[String] {
   let marked = marked_before(text, questions[0])
   if marked != "" {
     [marked]
+  } else if refer != "" {
+    [refer]
+  } else {
+    []
+  }
+}
+
+///|
+/// A closing question that names the work only by a reference, as work to do:
+/// 「Y1 这两点要做吗？」 → 「做 Y1 这两点」, 「R、S1 这两处，按上面的改法都做
+/// 吗？」 → 「按上面的改法做 R、S1 这两处」, 「这个老问题要按上面的改法修吗？」 →
+/// 「按上面的改法修这个老问题」. "" for anything else.
+fn referred_action(question : String) -> String {
+  let q = sub(question.trim().to_owned(), "\\*\\*", "")
+  let q = sub(q, "^(?:那|那么|好|那就)[，,]?\\s*", "")
+  let plan = "(?:照|按|依照|按照)着?(?:上面|这个|那个|刚才|前面|上述|以上|你说|我说)的?(?:修法|方案|改法|做法|办法|思路|步骤|计划)"
+  let verb = "(做|改|修|加|弄|处理)"
+  // 「要我把这三处都改了吗？」 → 改这三处
+  let ba = captures(
+    q, "^(?:要我|需要我|要不要我?|要不我)?把(.{1,30}?)(?:都|全部|全|一起)?" + verb + "(?:了|掉|好|一下)?(?:吗|么)[？?]$",
+  )
+  if ba.length() > 2 {
+    let object = ba[1].trim().to_owned()
+    return if referred_keys(object).is_empty() { "" } else { ba[2] + object }
+  }
+  // 「要我按这三点改吗？」 → 按这三点改; 「要我按上面的改法改吗？」 → 按上面的改法改
+  let by = captures(
+    q, "^(?:要我|需要我|要不要我?|要不我)?((?:照|按|依照|按照)着?.{1,16}?)(?:都|全部|一起)?" + verb + "(?:吗|么)[？?]$",
+  )
+  if by.length() > 2 {
+    let how = by[1].trim().to_owned()
+    return if rx(how, "^" + plan + "$") || !referred_keys(how).is_empty() { how + by[2] } else { "" }
+  }
+  // 「Y1 这两点要做吗？」 → 做 Y1 这两点; 「这个老问题要按上面的改法修吗？」 →
+  // 按上面的改法修这个老问题
+  let m = captures(
+    q, "^(.{1,40}?)[，,]?\\s*(?:要|需要|是否)?(?:我)?\\s*(" + plan + ")?\\s*(?:都|也|一起|全部)?(?:要|需要)?(?:我)?" + verb + "(?:吗|么)[？?]$",
+  )
+  if m.length() < 4 {
+    return ""
+  }
+  let object = sub(m[1], "要(?=和|跟|与)", "").trim(chars=" ，,").to_owned()
+  if object.length() < 2 || rx(object, "^(?:要我|需要我|要不要)") || referred_keys(object).is_empty() {
+    return ""
+  }
+  m[2] + m[3] + (if rx(object, "^[A-Za-z0-9]") { " " } else { "" }) + object
+}
+
+///|
+/// What a reference names, to find it again in a report: the codes in it
+/// (「Y1」「R、S1」), or else the count or the thing after 这 / 那 (「两点」
+/// 「五处」「老问题」). Empty when it names nothing to find.
+fn referred_keys(object : String) -> Array[String] {
+  let codes : Array[String] = []
+  for c in divide(object, "[^A-Za-z0-9]+") {
+    if rx(c, "^[A-Z][0-9]{0,2}$") && !codes.contains(c) {
+      codes.push(c)
+    }
+  }
+  if codes.length() > 0 {
+    return codes
+  }
+  let m = captures(
+    object, "(?:这|那)(?:个|些)?([一二两三四五六七八九十几]+(?:处|点|项|条|件|个)|[\\p{Script=Han}]{2,8})$",
+  )
+  if m.length() > 1 && !rx(m[1], "^(?:样|么|里|边|些|种)") {
+    [m[1]]
   } else {
     []
   }
@@ -931,6 +1007,20 @@ fn listed_options(text : String) -> Array[String] {
   } else {
     []
   }
+}
+
+///|
+/// Whether the question after a list asks the person to choose among its
+/// items: 「选哪个？」「要哪几个？」「A 还是 B？」「这两个都要吗？」「要我两个
+/// 都做吗？」. 「要一起做吗？」 after a list that explains does not.
+fn offers_choice(text : String) -> Bool {
+  let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).filter(fn(l) { l != "" }).collect()
+  let asking = lines.filter(fn(l) { rx(l, "[？?]|[：:]$") })
+  asking.any(fn(l) {
+    rx(
+      l, "哪|选|还是|这[两三四五六七八九几]个|[两三四五六七八九几](?:个|项|条|件|样)?都(?:要|做|加|改)(?:吗|么)|都(?:要|做)(?:吗|么)",
+    )
+  })
 }
 
 ///|

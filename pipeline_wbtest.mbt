@@ -268,7 +268,8 @@ test "a yes to 「按上面的修法，……吗？」 records the action, with 
     agree("要我把「做好啦、全部做好了」这几种说法也修进去吗？"),
     content="把「做好啦、全部做好了」这几种说法也修进去",
   )
-  for vague in ["要我按这个做吗？", "要我按上面的修法做吗？", "要我照你说的来吗？"] {
+  inspect(agree("要我按上面的修法做吗？"), content="按上面的修法做")
+  for vague in ["要我按这个做吗？", "要我照你说的来吗？"] {
     inspect(agree(vague), content="")
   }
 }
@@ -463,17 +464,21 @@ test "可以 followed by more records what was agreed, then reads the rest" {
   ignore(desk_send(d, false, "搜索框加好了。要我把导出改成 CSV 吗？"))
   ignore(desk_send(d, true, "可以 顺便把标题改成蓝色"))
   inspect(d.items.map(fn(i) { str(i, "title") }).join(" | "), content="把导出改成 CSV | 把标题改成蓝色")
-  // A question about 「这三点」 or a quoted example in a list item names nothing.
+  // A question about 「这三点」 is recorded in its own words; a quoted example
+  // in a list item is not an option.
   let list = desk()
   ignore(desk_send(list, false, "修法：\n1. 标题开头的「再」去掉。\n2. 示例换回「再把导出改成 CSV」。\n\n要我按这三点改吗？"))
   ignore(desk_send(list, true, "可以 网页解释文字太多了吧"))
-  inspect(list.items.map(fn(i) { str(i, "title") }).join(" | "), content="精简网页解释文字")
-  for q in ["要我把这三处都改了吗？", "要我把这些都改了吗？"] {
-    let v = desk()
-    ignore(desk_send(v, false, q))
-    ignore(desk_send(v, true, "可以"))
-    inspect(v.items.length(), content="0")
-  }
+  inspect(list.items.map(fn(i) { str(i, "title") }).join(" | "), content="按这三点改 | 精简网页解释文字")
+  let three = desk()
+  ignore(desk_send(three, false, "要我把这三处都改了吗？"))
+  ignore(desk_send(three, true, "可以"))
+  inspect(three.items.map(fn(i) { str(i, "title") }).join(" | "), content="改这三处")
+  // 「这些」 names nothing to find again.
+  let these = desk()
+  ignore(desk_send(these, false, "要我把这些都改了吗？"))
+  ignore(desk_send(these, true, "可以"))
+  inspect(these.items.length(), content="0")
 }
 
 ///|
@@ -616,4 +621,42 @@ test "都做 agrees like 可以, and a question asking for two things records tw
   // With listed options, 都做 still picks every option.
   inspect(agree("有两个方案：\n1. 加搜索框\n2. 改导出\n要我两个都做吗？", "都做"), content="加搜索框 | 改导出")
   inspect(agree("我看了一下。", "都做"), content="")
+}
+
+///|
+test "a question naming the work by a reference records it in its own words, and a report naming it closes it" {
+  let agree = fn(question : String, yes : String) {
+    let d = desk()
+    ignore(desk_send(d, false, question))
+    ignore(desk_send(d, true, yes))
+    d
+  }
+  let titles = fn(d : Desk) { d.items.map(fn(i) { str(i, "title") }).join(" | ") }
+  inspect(titles(agree("Y1 这两点要做吗？", "可以")), content="做 Y1 这两点")
+  inspect(
+    titles(agree("R、S1、S2、S3、S4 这五处，按上面的改法都做吗？", "都做")),
+    content="按上面的改法做 R、S1、S2、S3、S4 这五处",
+  )
+  inspect(titles(agree("这个老问题要按上面的改法修吗？", "好")), content="按上面的改法修这个老问题")
+  inspect(titles(agree("要我按上面的改法改吗？", "可以")), content="按上面的改法改")
+  for q in ["要我开始吗？", "这样可以吗？", "这个要改吗？"] {
+    inspect(titles(agree(q, "可以")), content="")
+  }
+  // After a list that only explains, 都做 agrees to the question, not the list.
+  inspect(
+    titles(agree("规则是：\n- 东西要完整对上。\n- 写了位置的也要提到位置。\n\nS4 要和 R 一起做吗？", "都做")),
+    content="做 S4 和 R",
+  )
+  // A report naming the same reference closes it; part of it does not.
+  let five = agree("R、S1、S2 这三处，按上面的改法都做吗？", "都做")
+  ignore(desk_send(five, true, "顺便把导出改成 CSV"))
+  ignore(desk_send(five, false, "S1 改好了。"))
+  inspect(desk_titles(five), content="按上面的改法做 R、S1、S2 这三处:open | 把导出改成 CSV:open")
+  ignore(desk_send(five, false, "R、S1、S2 都改好了，导出已经改成 CSV 了。", again=true))
+  inspect(desk_titles(five), content="按上面的改法做 R、S1、S2 这三处:done | 把导出改成 CSV:done")
+  let old = agree("这个老问题要按上面的改法修吗？", "可以")
+  ignore(desk_send(old, false, "老问题修好了一半。"))
+  inspect(desk_titles(old), content="按上面的改法修这个老问题:open")
+  ignore(desk_send(old, false, "老问题修好了。", again=true))
+  inspect(desk_titles(old), content="按上面的改法修这个老问题:done")
 }

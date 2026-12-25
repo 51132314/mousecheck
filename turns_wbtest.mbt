@@ -339,7 +339,8 @@ test "options from one reply are recorded when the next message picks them" {
 test "a short yes to a concrete question records what was asked" {
   inspect(asked_actions("改好了。\n\n要我把导出改成 CSV 吗？").join("\n"), content="把导出改成 CSV")
   inspect(asked_actions("要不要加一个深色模式？").join("\n"), content="加一个深色模式")
-  inspect(asked_actions("要我照这个改法做吗？").join("\n"), content="")
+  // A question naming the work by a reference is recorded in its own words.
+  inspect(asked_actions("要我照这个改法做吗？").join("\n"), content="照这个改法做")
   inspect(asked_actions("要我继续吗？").join("\n"), content="")
   inspect(asked_actions("要我把导出改成 CSV 吗？\n\n另外，标题我也看过了。").join("\n"), content="")
   let c = chat()

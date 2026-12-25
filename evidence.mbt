@@ -486,6 +486,7 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
       for clause in divide(s, "[，,：:；;。！!]") {
         ignore(mark_unique(rows, proof, fn(t) { verb_finished(t, clause) }))
       }
+      ignore(mark_unique(rows, proof, fn(t) { reference_done(t, s) }))
     }
     let parts = divide(s, "[，,]|并且|同时|以及|、|和")
     for part in parts {
@@ -891,4 +892,26 @@ fn bare_done(text : String) -> String? {
     return None
   }
   verb
+}
+
+///|
+/// A task recorded from a reference (「做 Y1 这两点」「按上面的改法修这个老问题」)
+/// is done when a report names the same reference and says it is done:
+/// 「Y1 做好了」「R、S1 都改好了」「老问题修好了」「两点都做好了」. Every code
+/// must be named, so 「S1 做好了」 does not finish 「做 R、S1 这两处」.
+fn reference_done(title : String, line : String) -> Bool {
+  let m = captures(
+    title, "^(?:(?:照|按|依照|按照)着?.{0,8}?(?:修法|方案|改法|做法|办法|思路|步骤|计划))?(?:做|改|修|加|弄|处理)\\s*(.+)$",
+  )
+  if m.length() < 2 {
+    return false
+  }
+  let keys = referred_keys(m[1])
+  // 「这两处」 also names 「R、S1 这两处」 when the report counts them.
+  let count = captures(m[1], "(?:这|那)([一二两三四五六七八九十几]+(?:处|点|项|条|件|个))$")
+  let named = (!keys.is_empty() && keys.all(fn(k) { line.contains(k) })) ||
+    (count.length() > 1 && line.contains(count[1]))
+  named &&
+  rx(line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好") &&
+  !rx(line, "一半|部分|还差|还剩|只(?:做|改|修)")
 }
