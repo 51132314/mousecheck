@@ -832,6 +832,9 @@ fn advance(input : Json) -> Json {
       }
     }
     apply_evidence(eligible, usable, input)
+    if !flag(input, "custom") {
+      mark_listed(eligible, text, flag(input, "desktop"))
+    }
     // 「做好了。」 when one task is left: it can only mean that task. With two
     // or more open, it names none, and the reminder asks which. Checks need
     // their result, investigations their cause and repairs the problem named.

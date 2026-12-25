@@ -1065,6 +1065,12 @@ fn each_referred(text : String, question : String, refer : String, labels? : Map
         let m = captures(
           l, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" + code + "(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
         )
+        // 「**A. ……什么都没记。**」: the heading says what it is.
+        let m = if m.length() > 2 && m[2].trim() == "" && heading_label(m[1]) != "" && !rx(m[1], "[（(]") {
+          FixedArray::from_array([m[0], "", heading_label(m[1])])
+        } else {
+          m
+        }
         // 「**改法 U1**」 alone: the next line that says something tells what it is.
         let m = if m.length() > 2 && m[1].trim() == "" && m[2].trim() == "" {
           let mut next = ""
@@ -1598,7 +1604,9 @@ fn code_definitions(text : String) -> Array[(String, String)] {
       let named = captures(m[2], "[（(]([^）)]{2,24})[）)]")
       // 「**T1（重写）**」: the brackets say how it changed, not what it is.
       let named = if named.length() > 1 && status_word(named[1]) { FixedArray::make(0, "") } else { named }
-      // 「**改法 L**」 alone: the line after it says what it is.
+      // 「**改法 L**」 alone: the line after it says what it is. A heading
+      // that says something itself (「**A. ……什么都没记。**」) is its own label.
+      let heading = if m[3].trim() == "" { heading_label(m[2]) } else { "" }
       let rest = if m[3].trim() == "" && i + 1 < lines.length() {
         sub(lines[i + 1], "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
       } else {
@@ -1606,6 +1614,8 @@ fn code_definitions(text : String) -> Array[(String, String)] {
       }
       let label = if named.length() > 1 {
         named[1]
+      } else if heading != "" {
+        heading
       } else {
         sub(sub(rest.replace_all(old="**", new=""), "[。；;].*$", ""), "[，,].*$", "")
       }
@@ -1645,6 +1655,20 @@ fn code_definitions(text : String) -> Array[(String, String)] {
     }
   }
   out
+}
+
+///|
+/// The sentence in a bold heading after its code: 「**A. 「手机上登录按钮被挡住
+/// 了，修一下」什么都没记。**」 → 「「手机上登录按钮被挡住了，修一下」什么都没记」.
+/// "" when the heading is only the code (「**改法 U1**」) or a status.
+fn heading_label(inside : String) -> String {
+  let t = sub(sub(inside, "[（(][^）)]*[）)]", ""), "^[\\s.．、:：-]+", "")
+  let t = sub(t, "[。；;].*$", "").trim(chars=" 。").to_owned()
+  if t.length() < 2 || status_word(t) {
+    ""
+  } else {
+    t
+  }
 }
 
 ///|

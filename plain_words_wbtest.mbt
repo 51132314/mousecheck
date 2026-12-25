@@ -369,3 +369,31 @@ test "each closing question is read on its own, and the place before 要不要 s
     #|顺便加一个搜索框
   ))
 }
+
+///|
+test "a bold heading that says something is its own label" {
+  let text = "**A. 「手机上登录按钮被挡住了，修一下」什么都没记。**\n- 原因：程序认毛病是靠词。\n\n**改法 U1**\n- 问话后面跟着补充时仍然算问话。\n\n- **T1（重写）**：不看有没有「任何」。"
+  inspect(code_definitions(text).map(fn(x) { x.0 + "=" + x.1 }).join(" | "), content=(
+    #|A=「手机上登录按钮被挡住了，修一下」什么都没记 | U1=问话后面跟着补充时仍然算问话 | T1=不看有没有「任何」
+  ))
+}
+
+///|
+test "codes listed under a done report are ticked one by one" {
+  let plan = "**改法**\n- **B1**：错别字。\n- **B2**：不要钱。\n- **B3**：别动的。\n\n要我按上面的改法修 B1 到 B3 吗？"
+  let out : Array[String] = []
+  for report in [
+    "都改好了：\n\n- **B1**：「错别字」不再当成「别」。\n- **B2**：「不要钱」不再当成「不要」。\n- **B3**：「别动的」照普通要求记。",
+    "都改好了：\n\n- **B1**：好了。\n- **B2**：好了。\n- **B3**：还没做，等你确认。",
+    "**改好的**\n- **B1**：错别字。\n\n还有一处新发现，还没改：\n- **B3**：别动的。",
+    "我准备这样改：\n- **B1**：错别字。\n- **B2**：不要钱。",
+  ] {
+    out.push(talk([(false, plan), (true, "都做"), (false, report)]))
+  }
+  inspect(out.join("\n"), content=(
+    #|✔B1：错别字 | ✔B2：不要钱 | ✔B3：别动的
+    #|✔B1：错别字 | ✔B2：不要钱 | ○B3：别动的
+    #|✔B1：错别字 | ○B2：不要钱 | ○B3：别动的
+    #|○B1：错别字 | ○B2：不要钱 | ○B3：别动的
+  ))
+}

@@ -1105,6 +1105,64 @@ fn reference_done(title : String, line : String) -> Bool {
 }
 
 ///|
+/// 「都改好了：」 and then 「- **B1**：……」「- **B2**：……」: each code listed
+/// under the report is done, with its own line as the proof. Read from the
+/// reply as written, since the lines that only explain are screened out of
+/// the evidence, and with them a 「还没改的：」 heading that ends the list.
+fn mark_listed(rows : Array[Row], text : String, manual : Bool) -> Unit {
+  let listed = done_list_codes(text)
+  for x in listed {
+    mark_named(rows, x.1, fn(t) { reference_done(t, x.0 + " 做好了") }, manual~)
+  }
+  if listed.length() > 1 {
+    let joined = listed.map(fn(x) { x.0 }).join("、") + " 都做好了"
+    mark_named(rows, listed.map(fn(x) { x.1 }).join("\n"), fn(t) { reference_done(t, joined) }, manual~)
+  }
+}
+
+///|
+/// The codes a report lists as done: after a line that says the work is done
+/// (「都改好了：」「U2 和 U3 改好了」「**改好的**」), each item that starts with
+/// a code (「- **B1**：……」), as (code, line). An item that says it is not done
+/// (「还没做，等你确认」「改了一半」) is left out, and the list ends at the next
+/// line that is not an item (「**还有一处新发现，还没改**：」).
+fn done_list_codes(text : String) -> Array[(String, String)] {
+  let out : Array[(String, String)] = []
+  let mut on = false
+  let mut fenced = false
+  for l in text.split("\n") {
+    let t = l.trim().to_owned().replace_all(old="**", new="")
+    if t.has_prefix("\u0060\u0060\u0060") || t.has_prefix("~~~") {
+      fenced = !fenced
+      on = false
+      continue
+    }
+    if t == "" || fenced {
+      continue
+    }
+    if t.has_prefix(">") {
+      on = false
+      continue
+    }
+    if rx(t, "^(?:[-*•]|\\d{1,2}[.、)）])\\s") {
+      let item = captures(t, "^(?:[-*•]|\\d{1,2}[.、)）])\\s*([A-Z][0-9]{0,2})(?![A-Za-z0-9])\\s*[：:]\\s*(.*)$")
+      if on &&
+        item.length() > 2 &&
+        !rx(item[2], "还没|尚未|没做|没改|没有改|等你|一半|部分|未|暂不|先不|待批|待确认|下一步|[？?]") &&
+        !out.any(fn(x) { x.0 == item[1] }) {
+        out.push((item[1], t))
+      }
+      continue
+    }
+    on = plain_report(t) &&
+      rx(
+        t, "^.{0,30}?(?:都|全部|全都)?(?:改好了|做好了|修好了|完成了|弄好了|搞定了|加好了)(?:[：:，,。！!]|$)|^(?:改好的|做好的|已完成的|完成的|修好的)[：:]?$",
+      )
+  }
+  out
+}
+
+///|
 /// 「Q 做好了：「按你说的改」现在也算同意。」: the head before the colon
 /// reports the referenced work done on its own, whatever the explanation
 /// after it says.
