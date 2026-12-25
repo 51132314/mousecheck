@@ -446,6 +446,9 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     if mark_unique(rows, proof, fn(t) { stops_doing(t, s) }) {
       continue
     }
+    // Checks and repairs carry their own words (没有问题、没反应), so they
+    // are read before the general negation screen.
+    ignore(mark_unique(rows, proof, fn(t) { check_passed(t, s) || repair_settled(t, s) }))
     if s.length() > 220 ||
       pending_line(s) ||
       rx(
@@ -474,6 +477,11 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     }
     if mark_unique(rows, proof, fn(t) { changed_as_asked(t, s, usable) }) {
       continue
+    }
+    if plain_report(s) {
+      for clause in divide(s, "[，,：:；;。！!]") {
+        ignore(mark_unique(rows, proof, fn(t) { verb_finished(t, clause) }))
+      }
     }
     let parts = divide(s, "[，,]|并且|同时|以及|、|和")
     for part in parts {
@@ -620,4 +628,166 @@ fn listed_results(rows : Array[Row], text : String) -> Unit {
       hits[0].task.proof = proof
     }
   }
+}
+
+///|
+/// A task that asks to check something (「检查一下手机布局」「测试导出」),
+/// not an investigation into a cause.
+fn check_task(title : String) -> Bool {
+  rx(title, "^(?:请|帮我|再|顺便|麻烦|也)*(?:检查|测试|测一下|核对|验证|确认|查看)") &&
+  !investigation(title)
+}
+
+///|
+/// What a check task checks, flattened, without 的: 「检查一下手机布局有没有
+/// 错位」 → 「手机布局」.
+fn check_object(title : String) -> String {
+  let s = sub(
+    title, "^(?:请|帮我|再|顺便|麻烦|也)*(?:检查|测试|测|核对|验证|确认|查看)(?:一下|一遍|下)?",
+    "",
+  )
+  let s = sub(
+    s, "(?:有没有|是不是|是否|会不会)(?:问题|错位|正常|一致|报错|异常|bug|遗漏|重叠)?$|(?:对不对|正不正常|好不好)$",
+    "",
+  )
+  sub(flat_key(s), "的", "")
+}
+
+///|
+/// 「手机布局检查过了，没有问题」「导出测过了，一切正常」: a check task is
+/// done when a sentence names what it checks, says the check was made and
+/// gives the result. A problem found, a check not made, a guess or a plan
+/// does not count.
+fn check_passed(title : String, line : String) -> Bool {
+  if !check_task(title) {
+    return false
+  }
+  let object = check_object(title)
+  if object.length() < 2 || !sub(flat_key(line), "的", "").contains(object) {
+    return false
+  }
+  rx(
+    line, "(?:检查|测试|测|核对|验证|确认|看|查|试|跑)(?:过了|完了|好了|了一下|了一遍|过|了)",
+  ) &&
+  rx(
+    line, "没(?:有)?(?:什么|任何)?(?:问题|错位|异常|报错|错误|bug|毛病|遗漏|重叠|遮挡|变形)|没毛病|没错|正常|无误|都对|通过|一致",
+  ) &&
+  !rx(
+    line, "还没|尚未|没(?:有)?(?:检查|测试|测|核对|验证|确认|看|查|试|跑)|未(?:检查|测试|核对|验证|确认)|(?<!没)有(?:一|两|几|些|点)?(?:处|个|点)?(?:问题|错位|异常|报错|错误|bug|毛病|遗漏|重叠|遮挡)|不正常|不通过|没通过|未通过|失败|但|不过|只是|吗|[？?]|可能|应该|好像|似乎|大概|估计|准备|打算|我会|将会|稍后|接下来",
+  )
+}
+
+///|
+/// The problem a repair task names, split into the thing and what is wrong
+/// with it: 「修复手机上登录按钮被挡住的问题」 → (「登录按钮」, 「挡住」). A place
+/// at the start (手机上、页面里) is left out. With no word that marks what is
+/// wrong, the whole problem is the thing and nothing more is needed.
+fn repair_parts(title : String) -> (String, String)? {
+  if !rx(title, "^(?:请|帮我|再|先|麻烦)*(?:修复|修好|修一下|修正|解决|修)") {
+    return None
+  }
+  let p = sub(title, "^(?:请|帮我|再|先|麻烦)*(?:修复|修好|修一下|修正|解决|修)(?:一下|好)?", "")
+  let p = sub(p, "(?:的)?(?:问题|bug|毛病|故障)$", "")
+  let p = sub(p, "^(?:在)?[\\p{Script=Han}A-Za-z]{1,4}?(?:上|里|端|中)(?=.{3,})", "")
+  let p = sub(flat_key(p), "了$", "")
+  let m = captures(p, "^(.{2,}?)(被|没有|没|不能|不|无法|太|总是|一直|老是|又)(.+)$")
+  if m.length() > 3 {
+    let thing = sub(m[1], "的$", "")
+    let wrong = if m[2] == "被" { m[3] } else { m[2] + m[3] }
+    if thing.length() >= 2 && wrong.length() >= 1 {
+      return Some((thing, wrong))
+    }
+    return None
+  }
+  if p.length() >= 2 {
+    Some((p, ""))
+  } else {
+    None
+  }
+}
+
+///|
+/// 「登录按钮被挡住的问题解决了」「修好了：登录按钮被挡住，是因为……」: a
+/// repair task is done when a sentence says it was fixed (修好了、已修复、解决了)
+/// and names the thing and what was wrong with it. The words of the problem
+/// itself (没反应、不显示) do not count as a negation; anything else that
+/// does, a question or a plan rules the sentence out.
+fn repair_settled(title : String, line : String) -> Bool {
+  let (thing, wrong) = match repair_parts(title) {
+    Some(parts) => parts
+    None => return false
+  }
+  let flat = sub(flat_key(line), "的", "")
+  if !flat.contains(thing) || (wrong != "" && !flat.contains(wrong)) {
+    return false
+  }
+  let rest = flat.replace(old=thing, new="")
+  let rest = if wrong != "" { rest.replace(old=wrong, new="") } else { rest }
+  rx(
+    rest, "修好了|修好啦|已修复|修复了|已经修复|已解决|解决了|已经解决|修完了|修正了|已修正",
+  ) &&
+  !pending_line(rest) &&
+  !rx(rest, "没|未|不能|不要|还是|仍然|依然|再次|又出现")
+}
+
+///|
+/// 「页脚年份改好了」「v0.9.3 发布好了」「部署成功了」: in one clause, the verb
+/// of a task followed by 好了 / 完了 / 成功了, with the whole thing the task is
+/// about before it, finishes the task. Checks need their result, repairs the
+/// problem named and investigations their cause, so they keep their own rules.
+fn verb_finished(title : String, clause : String) -> Bool {
+  if check_task(title) ||
+    investigation(title) ||
+    repair_parts(title) is Some(_) ||
+    prohibition(title) is Some(_) {
+    return false
+  }
+  let m = captures(clause.trim().to_owned(), "^(.+?)(?:好|完|成功)了(?:啦|呀|哦)?$")
+  if m.length() < 2 {
+    return false
+  }
+  let task = sub(sub(flat_key(title), "的", ""), "^(?:请|帮我|再|顺便|麻烦|也|还)+", "")
+  let said = sub(flat_key(m[1]), "的", "")
+  let chars = said.to_array()
+  for n in [1, 2] {
+    if chars.length() <= n {
+      continue
+    }
+    let verb = String::from_array(chars[chars.length() - n:].iter().collect())
+    let thing = sub(
+      sub(String::from_array(chars[:chars.length() - n].iter().collect()), "(?:也|都|全部|已经|已)+$", ""),
+      "^(?:我们|我|你|现在|这次|已经|已|把|将)+",
+      "",
+    )
+    if !rx(verb, "^\\p{Script=Han}+$") || thing.length() < 2 {
+      continue
+    }
+    // The thing the task is about: 把 X 改成 Y → X, 发布 X → X, X 改成 Y → X.
+    let object = match captures(task, "^(?:把|将)(.+?)" + regex_escape(verb)) {
+      [_, x] => x
+      _ =>
+        if task.has_prefix(verb) {
+          sub(task[verb.length():].to_owned(), "^(?:一下|一个|个|上|好)+", "")
+        } else {
+          match captures(task, "^(.+?)" + regex_escape(verb)) {
+            [_, x] => x
+            _ => ""
+          }
+        }
+    }
+    if object.length() >= 2 && thing == object {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// A sentence that reports work as finished, not planned or guessed:
+/// 「改好了就告诉你」「等下改好」「也许改好了」 do not count.
+fn plain_report(line : String) -> Bool {
+  !pending_line(line) &&
+  !rx(
+    line, "等下|等会|待会|一会|马上|稍后|回头|之后|以后|了(?:就|再|才|我再|后)|也许|或许|大概|可能|应该|好像|似乎|估计",
+  )
 }

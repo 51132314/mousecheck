@@ -260,3 +260,67 @@ test "把 X 放大 / 精简 X are done when the reply says X changed that way" {
   inspect(status_after("把字放大", "我会把字放大。"), content="open")
   inspect(status_after("把网页主体放大", "终端和小窗都放大了。"), content="open")
 }
+
+///|
+test "the task's verb with 好了 / 完了 / 成功了 after the whole thing finishes it" {
+  inspect(status_after("把页脚的年份改成 2026", "页脚年份改好了，现在显示 2026。"), content="done")
+  inspect(status_after("把页脚的年份改成 2026", "我把页脚的年份改完了。"), content="done")
+  inspect(status_after("发布 v0.9.3", "v0.9.3 发布好了。"), content="done")
+  inspect(status_after("发布 v0.9.3", "v0.9.3 发布成功了。"), content="done")
+  let r = advance({
+    "role": "assistant",
+    "text": "页脚年份改好了，标题也改好了。",
+    "rows": [
+      { "id": "a", "title": "把页脚的年份改成 2026", "follow": true },
+      { "id": "b", "title": "把标题改成蓝色", "follow": true },
+    ],
+    "desktop": true,
+  })
+  inspect(array_field(r, "rows").map(fn(x) { str(x, "status") }).join(","), content="done,done")
+  // Not finished, asked, planned, guessed, or about another thing.
+  for reply in [
+    "页脚年份还没改好。", "页脚年份改好了吗？", "页脚年份改好了就告诉你。", "等下页脚年份就改好了。",
+    "页脚年份也许改好了。", "年份改好了。",
+  ] {
+    inspect(status_after("把页脚的年份改成 2026", reply), content="open")
+  }
+  inspect(status_after("把标题改成蓝色", "副标题改好了。"), content="open")
+  inspect(status_after("发布 v0.9.3", "v0.9.3 没发布成功。"), content="open")
+}
+
+///|
+test "a check is done when the reply names it, says it was made and gives the result" {
+  for reply in [
+    "手机布局检查过了，没有问题。", "手机布局也看过了，没有错位。", "检查了一下手机布局，一切正常。",
+  ] {
+    inspect(status_after("检查一下手机布局", reply), content="done")
+  }
+  inspect(status_after("测试一下导出功能", "导出功能测过了，一切正常。"), content="done")
+  for reply in [
+    "手机布局还没检查。", "手机布局检查过了，有一处错位。", "手机布局检查过了，但按钮有点挤。",
+    "手机布局检查过了。", "手机布局应该没问题。", "我没有检查手机布局，没有问题的话再说。",
+    "导出检查过了，没有问题。",
+  ] {
+    inspect(status_after("检查一下手机布局", reply), content="open")
+  }
+  // An investigation still needs its cause.
+  inspect(status_after("排查手机布局错位", "手机布局检查过了，没有问题。"), content="open")
+}
+
+///|
+test "a repair is done when the reply says it was fixed and names the problem" {
+  let title = "修复手机上登录按钮被挡住的问题"
+  for reply in [
+    "登录按钮被挡住的问题解决了，我给登录页加了底部留白。", "修好了：登录按钮被底部导航栏挡住了，现在加了留白。",
+  ] {
+    inspect(status_after(title, reply), content="done")
+  }
+  inspect(status_after("修复导出按钮点了没反应的问题", "导出按钮点了没反应的问题修好了。"), content="done")
+  for reply in [
+    "登录按钮被挡住的问题还没解决。", "登录按钮被挡住的问题解决了吗？", "修好了一部分，登录按钮还是被挡住。",
+    "修好了，现在手机上按钮能完整显示了。", "导出修好了。",
+  ] {
+    inspect(status_after(title, reply), content="open")
+  }
+  inspect(status_after("修复导出按钮点了没反应的问题", "导出按钮点了没反应的问题还没修好。"), content="open")
+}
