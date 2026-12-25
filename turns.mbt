@@ -295,6 +295,8 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   // among them; after a list that only explains, it agrees to what was asked.
   let all_of_list = listed != "" && choosing == "1"
   let per_code = if user { per_code_reply(text, mem, now) } else { [] }
+  // 「自检通过了 都做」「测完了 可以」: a report first, then the yes.
+  let yes = after_report(text)
   // The person's last message, for a correction of it in this one.
   // Taken only when the person speaks: the assistant's reply in between
   // leaves it for the correction.
@@ -398,14 +400,14 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     }
   } else if asked != "" &&
     (
-      bare_yes(text) ||
-      leading_yes(text) ||
+      bare_yes(yes) ||
+      leading_yes(yes) ||
       (
         // 「都做」 picks every listed option when there is a list; otherwise it
         // agrees to everything asked, when any number it states fits.
         !all_of_list &&
-        all_yes(text) >= 0 &&
-        (all_yes(text) == 0 || all_yes(text) == asked.split("\n").count())
+        all_yes(yes) >= 0 &&
+        (all_yes(yes) == 0 || all_yes(yes) == asked.split("\n").count())
       )
     ) {
     // A short yes records what was asked, or what the reply recommended.
@@ -422,8 +424,8 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
       "returned": true,
       "save": true,
     }
-  } else if listed != "" && (all_of_list || all_yes(text) < 0) {
-    match pick_options(text, listed.split("\n").map(fn(s) { s.to_owned() }).collect()) {
+  } else if listed != "" && (all_of_list || all_yes(yes) < 0) {
+    match pick_options(yes, listed.split("\n").map(fn(s) { s.to_owned() }).collect()) {
       Some(chosen) if chosen.length() > 0 => {
         // A pick adds the chosen options; the rest of the message is still read.
         for title in chosen {
@@ -826,7 +828,7 @@ fn permission_action(last : String) -> String {
   // 「要按上面这样推送并发布 v1.0.0 吗？」「要把导出改成 CSV 吗？」 ask too,
   // without 我.
   let m = captures(
-    last, "(?:要我|要不要我?|需要我|要不我|^要(?=按|照|把|给|在|先|再|一起|顺便))(.{2,80}?)(?:吗|么)?[？?]\\s*$",
+    last, "(?:要我|要不要我?|需要我|要不我|^要(?=按|照|把|给|在|先|再|一起|顺便|推送|发布|提交|打包|上传|部署|合并|更新|改|修|加|删|写|换|装|挂|放))(.{2,80}?)(?:吗|么)?[？?]\\s*$",
   )
   if m.length() < 2 {
     return thing_question(last)
@@ -879,6 +881,16 @@ fn permission_action(last : String) -> String {
   }
   let title = if place != "" && !title.contains(place) {
     place + sub(title, "^(?:也|再|顺便|一起)+", "")
+  } else {
+    title
+  }
+  // 「演示视频要不要一起挂上？」: the thing before the question is part of it.
+  let subject = captures(sub(sub(last, "\\*\\*", ""), "[（(][^）)]*[）)]", ""), "^([^，,。？?]{2,24}?)\\s*(?:也|还)?(?:要不要|需不需要)")
+  let title = if place == "" &&
+    subject.length() > 1 &&
+    !rx(subject[1].trim().to_owned(), "^(?:那|那么|好|另外|还有|然后|如果|这样|那样|这个|那个|它|这|那)$|[我你]|^(?:那|那么|好|另外|还有|然后|如果)[，,]?") &&
+    !title.contains(subject[1].trim()) {
+    subject[1].trim().to_owned() + title
   } else {
     title
   }
@@ -967,6 +979,21 @@ fn plan_items(text : String, labels : Map[String, String]) -> Array[String] {
 }
 
 ///|
+/// The message after a report it opens with: 「自检通过了 都做」 → 「都做」,
+/// 「测完了，可以」 → 「可以」. Otherwise the message itself.
+fn after_report(text : String) -> String {
+  let t = text.trim().to_owned()
+  let m = captures(
+    t, "^[^，,。！!\\s]{0,10}?(?:通过了|通过|过了|跑完了|测完了|试过了|没问题|好了|都过了)[，,。！!～~\\s]+(.+)$",
+  )
+  if m.length() > 1 && m[1].trim() != "" {
+    m[1].trim().to_owned()
+  } else {
+    t
+  }
+}
+
+///|
 /// 「演示视频（2.3 MB）要一起挂在发布页上吗？」: a question whether a named
 /// thing should be put somewhere, sent or added, as the work it asks about
 /// (「演示视频一起挂在发布页上」). 「这样要改吗？」 names nothing and is "".
@@ -1011,6 +1038,23 @@ fn closing_parts(text : String) -> (Array[String], Array[String]) {
   while sentences.length() > 1 &&
     rx(sentences[sentences.length() - 1], "^.{0,24}(?:直接说|告诉我|说一声|随时说|跟我说)[。！!～~]*$") {
     ignore(sentences.pop())
+  }
+  // 「要不要推送并发布 v1.0.0、演示视频要不要一起挂上，到时请一起告诉我。」
+  // asks without a question mark: each thing it asks about is a question.
+  if sentences.length() > 0 {
+    let last = sentences[sentences.length() - 1]
+    let asks = captures(
+      last, "^(.*(?:要不要|要不|需不需要|是否|用不用).*?)[，,]\\s*(?:到时(?:候)?)?(?:请|麻烦)?(?:你)?(?:一起|都)?(?:直接)?(?:告诉我|跟我说|说一声|你定|你决定|回我|决定)[。！!～~]*$",
+    )
+    if asks.length() > 1 && !rx(last, "[？?]") {
+      ignore(sentences.pop())
+      for part in divide(asks[1], "[、，,]") {
+        let p = part.trim().to_owned()
+        if p != "" && rx(p, "要不要|要不|需不需要|是否|用不用") {
+          sentences.push(p + "？")
+        }
+      }
+    }
   }
   // At most three sentences after the questions: what else the questions
   // cover, or what happens once they are answered.

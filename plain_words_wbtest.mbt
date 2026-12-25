@@ -450,3 +450,26 @@ test "questions without 我 and 「X 要一起挂上吗」 are asked too" {
     #|✔按 V1 把接入改成选项目就能用
   ))
 }
+
+///|
+test "a question ending with 告诉我 asks; a yes after a report still agrees" {
+  let reply = "包打好了。\n\n自检通过后，我重打 1.0 的包。要不要推送并发布 v1.0.0、演示视频要不要一起挂上，到时请一起告诉我。"
+  inspect(talk([(false, reply), (true, "自检通过了 都做")]), content=(
+    #|○推送并发布 v1.0.0 | ○演示视频一起挂上
+  ))
+  inspect(talk([(false, "包打好了。\n\n要推送并发布 v1.0.0 吗？演示视频要一起挂上吗？"), (true, "自检通过了 都做")]), content=(
+    #|○推送并发布 v1.0.0 | ○演示视频一起挂上
+  ))
+  inspect(talk([(false, "改好了。\n\n标题要不要加粗？"), (true, "测完了 可以")]), content=(
+    #|○标题加粗
+  ))
+  let out : Array[String] = []
+  for q in ["这个要不要改？", "要改吗？", "要继续吗？"] {
+    out.push(q + " " + talk([(false, "改好了。\n\n" + q), (true, "可以")]))
+  }
+  inspect(out.join("\n"), content=(
+    #|这个要不要改？ 
+    #|要改吗？ 
+    #|要继续吗？ 
+  ))
+}
