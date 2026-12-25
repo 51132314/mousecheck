@@ -293,8 +293,10 @@ fn local_user(flow : Flow) -> Unit {
 /// 「别忘了检查……」 is a reminder to do something, not a 别.
 fn prohibition(piece : String) -> (String, String, String)? {
   let p = piece.trim(chars=" 。！!～~").to_owned()
+  // 「怎么记了一条别给我挤爆了」: a question that quotes a 别 is not one.
   if p == "" ||
-    rx(p, "(?:别|不要|不用|不需要)(?:再)?(?:记|记录|列入)(?:这|那|它|下来|进去)|不要列入待办") {
+    rx(p, "(?:别|不要|不用|不需要)(?:再)?(?:记|记录|列入)(?:这|那|它|下来|进去)|不要列入待办") ||
+    rx(p, "^(?:怎么|为什么|为啥|咋)|(?:吗|么)$|[？?]") {
     return None
   }
   let m = captures(
@@ -310,6 +312,17 @@ fn prohibition(piece : String) -> (String, String, String)? {
   }
   let standing = rx(p, "^(?:以后|今后|每次|永远|一直|往后|下次|之后)")
   let editing = "^(?:改|动|碰|删|换|调|修|弄|做|管|加|写)"
+  // 「别给我挤爆了」「别把我的清单搞乱」「别乱动」 tell the assistant to be
+  // careful with the person's things.
+  if rx(act, "^(?:给我|替我|帮我|把我的?)|^(?:搞|挤|塞|占|乱)") {
+    return Some(("restraint", "", sub(act, "^(?:给我|替我|帮我|把我的?)", "")))
+  }
+  // 「别把按钮改成红色」 holds back that change: it takes back an open
+  // 「把按钮改成红色」 and is not recorded itself.
+  let held = captures(act, "^把(.{1,20}?)(改成|换成|改为|换为|弄成|做成|调成)(.{1,20})$")
+  if held.length() > 3 {
+    return Some(("restraint", "改", held[1] + held[2] + held[3]))
+  }
   if standing || rx(act, editing) {
     let head = sub(head, "^(?:以后|今后|每次|永远|一直|往后|下次|之后)", "")
     let object = if head != "" {
@@ -385,6 +398,70 @@ fn with_topic(piece : String, topic : String, subject : String) -> String? {
     return Some(verb[1] + topic + verb[2] + verb[3])
   }
   None
+}
+
+///|
+/// A change of mind in one message: 「别把按钮改成红色 要蓝的」 and 「按钮不要
+/// 红色，要蓝色」 give (按钮, 红色, 蓝色). 「蓝的」 after 「红色」 reads 「蓝色」.
+fn correction(text : String) -> (String, String, String)? {
+  let t = text.trim(chars=" 。！!～~").to_owned()
+  let tail = "[，,\\s]+(?:要|改成|换成|用)(.{1,12}?)(?:的)?(?:吧|啊|呀|哦)?$"
+  let a = captures(
+    t, "^(?:别|不要)(?:再)?把(.{1,20}?)(?:改成|换成|改为|换为|弄成|做成|调成)(.{1,12}?)" + tail,
+  )
+  let b = captures(t, "^(.{1,20}?)(?:别|不要)(?:用|是|改成|换成|弄成)?(.{1,12}?)" + tail)
+  let (thing, was, wanted) = if a.length() > 3 {
+    (a[1], a[2], a[3])
+  } else if b.length() > 3 {
+    (b[1], b[2], b[3])
+  } else {
+    return None
+  }
+  let thing = thing.trim().to_owned()
+  let was = was.trim().to_owned()
+  let wanted = wanted.trim().to_owned()
+  if thing.length() < 2 ||
+    rx(thing, "^(?:我|你|它|这|那|这个|那个|这些|那些)$|[我你]") ||
+    was == "" ||
+    wanted == "" ||
+    rx(t, "[？?]|吗$") {
+    return None
+  }
+  let wanted = if was.has_suffix("色") && !wanted.has_suffix("色") && wanted.length() <= 2 {
+    wanted + "色"
+  } else {
+    wanted
+  }
+  Some((thing, was, wanted))
+}
+
+///|
+/// The open 「把按钮改成红色」 becomes 「把按钮改成蓝色」. When it was already
+/// done, or never recorded, 「把按钮改成蓝色」 is new work.
+fn apply_correction(flow : Flow, thing : String, was : String, wanted : String) -> Unit {
+  let title = "把" + thing + "改成" + wanted
+  let about = fn(i : Item) {
+    let t = flat_key(i.title)
+    !i.removed && t.contains(flat_key(thing)) && t.contains(flat_key(was))
+  }
+  if flow.list.any(fn(i) { open_item(i) && flat_key(i.title) == flat_key(title) }) {
+    return
+  }
+  match flow.list.search_by(fn(i) { open_item(i) && !i.manual && !i.held && about(i) }) {
+    Some(n) => {
+      let old = flow.list[n]
+      apply_op(flow, {
+        "op": "update",
+        "id": Json::string(old.id),
+        "title": Json::string(title),
+        "original": Json::string(old.original + "\n" + flow.text),
+        "sign": Json::string(flat_key(title)),
+      })
+      note(flow, "已改为「" + title + "」", "")
+      flow.save = true
+    }
+    None => add_task(flow, title, flow.text, "本机规则", original=flow.text)
+  }
 }
 
 ///|
@@ -843,6 +920,16 @@ fn first_user_pass(flow : Flow) -> Json {
     return finish(flow, "skip")
   }
   if !smart || !custom_guide {
+    // 「别把按钮改成红色 要蓝的」「按钮不要红色，要蓝色」: a change of mind.
+    match correction(text) {
+      Some((thing, was, wanted)) => {
+        flow.before = open_keys(flow.list)
+        apply_correction(flow, thing, was, wanted)
+        settle(flow)
+        return finish(flow, "end")
+      }
+      None => ()
+    }
     let rules = message_pieces(text).filter_map(fn(p) {
       match prohibition(p) {
         Some(("restraint", verb, object)) => Some((verb, object))

@@ -291,6 +291,47 @@ fn reported_or_example(piece : String) -> Bool {
 }
 
 ///|
+/// 「为什么登录按钮被挡住了」「怎么导出又失败了」「为什么小窗没记」: a question
+/// about something going wrong asks for an investigation: 「排查登录按钮被挡
+/// 住」「排查导出失败」. A question asking for a reason or a way (「为什么要用
+/// CSV」「这个怎么改」), or about the assistant (「你怎么没改」), is not one.
+fn problem_question(v : String) -> String {
+  let q = v.trim(chars=" ？?！!。啊呀呢吧").to_owned()
+  // 「它怎么不勾」「怎么又不记了」 ask about the window: the titles those
+  // problems already have.
+  let clause = divide(q, "\\s+|吗|[。！!；;]")
+  let last = clause[clause.length() - 1]
+  if rx(last, "^(?:它|小窗|这条|那条|这个|那个)?(?:为什么|为啥|怎么|咋)(?:又|还|还是|总是|一直)*(?:不|没)(?:勾|打勾|划掉|勾上)(?:了)?$") {
+    return "排查待办未自动勾选"
+  }
+  if rx(last, "^(?:它|小窗|这条|那条|这个|那个)?(?:为什么|为啥|怎么|咋)(?:又|还|还是|总是|一直)*(?:不|没)(?:记|记录|记上)(?:了)?$") {
+    return "排查待办漏记"
+  }
+  // A clause before the question would make a title that does not read.
+  if clause.length() > 1 {
+    return ""
+  }
+  if !rx(q, "^(?:为什么|为啥|怎么|咋)|^[^，,。]{1,20}(?:怎么|为什么|为啥)") ||
+    rx(q, "^(?:请|麻烦|你|再|先)*(?:帮我|给我)?(?:查|排查|看看|看一下|检查)") ||
+    rx(
+      q, "如果|假如|比如|要不要|能不能|是不是|会不会|吗$|怎么(?:办|做|改|弄|写|用|样|才|处理|解决|设置|打开|关)|如何|[，,。]",
+    ) {
+    return ""
+  }
+  let p = sub(q, "为什么|为啥|怎么|咋|又|还是|总是|一直|老是|突然|这么|那么|竟然|居然", "")
+  // 「了」 after 不 belongs to the problem (过不了).
+  let p = sub(sub(p, "(?:呢|啊|呀)+$", ""), "(?<!不)了$", "").trim().to_owned()
+  if han_count(p) < 2 ||
+    rx(p, "^(?:你|您|我)") ||
+    !rx(p, "没|不(?!用|要|如|然)|失败|报错|出错|错|挡住|遮住|盖住|慢|卡|崩|闪退|坏|丢|乱|重复|漏|过不了") ||
+    // 「怎么不放那个图标」 suggests doing something.
+    rx(p, "^不(?:放|加|用|做|写|改|弄|删|换|装|开|试|问|说|给)") {
+    return ""
+  }
+  "排查" + p
+}
+
+///|
 fn plain_request(v : String, tray : Bool) -> String {
   // 「加一个导出功能，比如导出成 CSV」: the example clause is not the request.
   let v = sub(v, "[，,]\\s*(?:比如|例如|譬如|举个例子)[^。；;]*$", "")
@@ -336,6 +377,10 @@ fn plain_request(v : String, tray : Bool) -> String {
   let fault = fault_request(v)
   if fault != "" {
     return fault
+  }
+  let probe = problem_question(v)
+  if probe != "" {
+    return probe
   }
   // 「查一下手机上登录按钮为什么被挡住」 asks for an investigation; the 为什么
   // inside it does not make it a question to the assistant.

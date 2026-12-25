@@ -501,7 +501,7 @@ test "a problem followed by a bare 修一下 records its repair; 查一下…为
   // 为什么 inside 查一下 asks for an investigation, not an answer.
   inspect(record("查一下手机上登录按钮为什么被挡住"), content="查一下手机上登录按钮为什么被挡住")
   inspect(record("查一下导出为什么老是失败"), content="查一下导出为什么老是失败")
-  inspect(record("为什么登录按钮被挡住了"), content="")
+  inspect(record("为什么登录按钮被挡住了"), content="排查登录按钮被挡住")
   inspect(record("查一下为什么会这样吗？"), content="")
   // Once the cause is found, 修一下 repairs the problem, without the 为什么.
   let probe = desk()
@@ -684,4 +684,76 @@ test "按你说的改 and a lead before the yes agree like 可以" {
   // Not a yes: a different request, or a question.
   inspect(agree("按你说的改成 Excel"), content="按你说的改成 Excel")
   inspect(agree("这个可以吗"), content="")
+}
+
+///|
+test "别给我 / 别乱动 hold the assistant back, and a question quoting 别 is no rule" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  for
+    text in [
+      "对了现在空间还够不够啊 别给我挤爆了", "别把我的清单搞乱", "别乱动", "怎么记了一条别给我挤爆了",
+      "为什么别记这条吗",
+    ] {
+    inspect(record(text), content="")
+  }
+  // A change to the program is still work.
+  inspect(record("问话和通过都别记"), content="问话和通过都别记")
+}
+
+///|
+test "不要 A，要 B changes the task to B" {
+  let titles = fn(d : Desk) { d.items.map(fn(i) { str(i, "title") + ":" + (if flag(i, "done") { "done" } else if flag(i, "cancelled") { "cancelled" } else { "open" }) }).join(" | ") }
+  let fresh = desk()
+  ignore(desk_send(fresh, true, "别把按钮改成红色 要蓝的"))
+  inspect(titles(fresh), content="把按钮改成蓝色:open")
+  let open = desk()
+  ignore(desk_send(open, true, "把按钮改成红色"))
+  ignore(desk_send(open, true, "别把按钮改成红色，要蓝的"))
+  inspect(titles(open), content="把按钮改成蓝色:open")
+  let done = desk()
+  ignore(desk_send(done, true, "把按钮改成红色"))
+  ignore(desk_send(done, false, "按钮已经改成红色了。"))
+  ignore(desk_send(done, true, "按钮不要红色，要蓝色"))
+  inspect(titles(done), content="把按钮改成红色:done | 把按钮改成蓝色:open")
+  // Only 「别把 X 改成 A」: the open change is taken back, nothing is recorded.
+  let held = desk()
+  ignore(desk_send(held, true, "把按钮改成红色"))
+  ignore(desk_send(held, true, "别把按钮改成红色"))
+  inspect(titles(held), content="把按钮改成红色:cancelled")
+  let none = desk()
+  ignore(desk_send(none, true, "别把按钮改成红色"))
+  inspect(titles(none), content="")
+}
+
+///|
+test "a question about something going wrong records an investigation" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  inspect(record("为什么登录按钮被挡住了"), content="排查登录按钮被挡住")
+  inspect(record("登录按钮怎么被挡住了"), content="排查登录按钮被挡住")
+  inspect(record("怎么导出又失败了"), content="排查导出失败")
+  inspect(record("为什么小窗没记"), content="排查小窗没记")
+  inspect(record("为什么首页这么慢"), content="排查首页慢")
+  inspect(record("为什么测试过不了"), content="排查测试过不了")
+  inspect(record("想x就x为什么没禁啊？？"), content="排查想x就x没禁")
+  // About the window: the titles these problems already have.
+  inspect(record("那你明明做了 它怎么不勾"), content="排查待办未自动勾选")
+  inspect(record("怎么又不记了"), content="排查待办漏记")
+  // A suggestion, or a clause before the question, is not recorded this way.
+  inspect(record("啊 怎么不放那个老鼠图标"), content="")
+  inspect(record("*看着你。*不是禁词吗为什么总是不拦"), content="")
+  // What already worked keeps its title.
+  inspect(record("为什么没自动划掉"), content="排查待办未自动划掉的问题")
+  inspect(record("导出怎么打不开"), content="排查导出打不开")
+  // Asking for a reason or a way, or about the assistant, is not a problem report.
+  for text in ["为什么要用 CSV", "这个按钮为什么是红的？", "这个怎么改", "你怎么没改", "为什么刚才那句话记下来了"] {
+    inspect(record(text), content="")
+  }
 }

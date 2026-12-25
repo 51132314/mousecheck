@@ -229,7 +229,8 @@ fn desktop_capture(input : Json) -> Json {
     let swap = captures(
       v, "^(?:请|帮我)?(?:把|将)?(.{2,90}?)(?:改成|换成|改为|换为)(.{1,90})$",
     )
-    if swap.length() > 0 && find_edit(rows, swap[1], true) is Some(row) {
+    // 「别把按钮改成红色」 is not a rename.
+    if swap.length() > 0 && !rx(v, "^(?:别|不要)") && find_edit(rows, swap[1], true) is Some(row) {
       let name = if row.task.title.contains(swap[1]) {
         row.task.title.replace_all(old=swap[1], new=swap[2])
       } else {
