@@ -268,7 +268,8 @@ test "a yes to 「按上面的修法，……吗？」 records the action, with 
     agree("要我把「做好啦、全部做好了」这几种说法也修进去吗？"),
     content="把「做好啦、全部做好了」这几种说法也修进去",
   )
-  inspect(agree("要我按上面的修法做吗？"), content="按上面的修法做")
+  // 「修法如上」 is no plan to read: nothing is recorded.
+  inspect(agree("要我按上面的修法做吗？"), content="")
   for vague in ["要我按这个做吗？", "要我照你说的来吗？"] {
     inspect(agree(vague), content="")
   }
@@ -644,7 +645,8 @@ test "a question naming the work by a reference records it in its own words, and
     content="按上面的改法做 R、S1、S2、S3、S4 这五处",
   )
   inspect(titles(agree("这个老问题要按上面的改法修吗？", "好")), content="按上面的改法修这个老问题")
-  inspect(titles(agree("要我按上面的改法改吗？", "可以")), content="按上面的改法改")
+  inspect(titles(agree("要我按上面的改法改吗？", "可以")), content="")
+  inspect(titles(agree("我建议这样改：\n1. 把按钮改成蓝色\n2. 标题加粗\n\n要我按上面的方案改吗？", "可以")), content="把按钮改成蓝色 | 标题加粗")
   for q in ["要我开始吗？", "这样可以吗？", "这个要改吗？"] {
     inspect(titles(agree(q, "可以")), content="")
   }

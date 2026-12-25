@@ -891,6 +891,82 @@ fn permission_action(last : String) -> String {
 }
 
 ///|
+/// A question that names the work only as 「上面的方案 / 这个改法」: 「要我按上面的
+/// 方案改吗？」「按这个方案做可以吗？」. A thing (「这个老问题」), codes or a
+/// count (「这两处」) name more and are read elsewhere.
+fn plan_only(q : String) -> Bool {
+  let t = sub(q.trim().to_owned(), "\\*\\*", "")
+  let plan = "(?:照|按|依照|按照)着?(?:(?:上面|这个|那个|刚才|刚刚|前面|上述|以上|你说|我说|上一条|上条|上次)(?:说|讲|提|写|列)?的?)?(?:修法|方案|改法|做法|办法|思路|步骤|计划)"
+  rx(
+    t, "^(?:那|那么|好|那就)?[，,]?\\s*(?:要我|需要我|要不要我?|要不我|要|就)?" + plan + "(?:来|去)?(?:做|改|修|弄|处理|办|来|走)?(?:吗|么|可以吗|行吗|好吗|可不可以|行不行)[？?]?$",
+  ) &&
+  referred_keys(t).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }).is_empty()
+}
+
+///|
+/// The work a plan above the question lists: after its lead (「我建议这样改：」
+/// 「改法：……」「**方案**」), the items under it one by one, or the sentence
+/// on the lead line, or the first sentence after it. A plan named by a code
+/// (「**改法 V1**」) gives that code's task. [] when there is no plan.
+fn plan_items(text : String, labels : Map[String, String]) -> Array[String] {
+  let raw = text.split("\n").map(fn(l) { l.to_owned() }).collect()
+  let lead = "^\\s*(?:[-*•]\\s*)?(?:\\*\\*)?(?:我)?(?:建议|打算|准备|决定)?(?:这样|如下|下面这样)?的?(?:改法|方案|做法|修法|计划|步骤|思路|改|做)(?:\\s*[A-Z][0-9]{0,2})?(?:如下|是)?(?:\\*\\*)?\\s*(?:[：:](.*))?$"
+  let mut at = -1
+  let mut on_line = ""
+  for i = raw.length() - 1; i >= 0; i = i - 1 {
+    let m = captures(raw[i], lead)
+    if m.length() > 1 {
+      at = i
+      on_line = m[1]
+      break
+    }
+  }
+  if at < 0 {
+    return []
+  }
+  let clean = fn(s : String) -> String {
+    let t = sub(sub(s.replace_all(old="**", new=""), "^\\s*(?:[-*•]|\\d{1,2}[.、)）])\\s*", ""), "[。；;！!].*$", "")
+      .trim(chars=" ：:，,")
+      .to_owned()
+    if t.length() > 30 { String::from_array(t.to_array()[:29].iter().collect()) + "…" } else { t }
+  }
+  // 「**改法 V1**」: the code's own task.
+  let code = captures(raw[at], "(?<![A-Za-z0-9])([A-Z][0-9]{0,2})(?![A-Za-z0-9])")
+  if code.length() > 1 {
+    return each_referred(text, "", code[1], labels~)
+  }
+  if clean(on_line).length() >= 2 {
+    return [clean(on_line)]
+  }
+  let items : Array[String] = []
+  let mut started = false
+  for i = at + 1; i < raw.length(); i = i + 1 {
+    let l = raw[i]
+    if l.trim() == "" {
+      if started {
+        break
+      }
+      continue
+    }
+    if rx(l, "^(?:[-*•]|\\d{1,2}[.、)）])\\s") {
+      started = true
+      let item = clean(l)
+      if item.length() >= 2 && !items.contains(item) {
+        items.push(item)
+      }
+    } else if rx(l, "^\\s+(?:[-*•]|\\d{1,2}[.、)）])\\s") {
+      continue
+    } else {
+      if !started && !rx(l, "[？?]\\s*$") && clean(l).length() >= 2 {
+        items.push(clean(l))
+      }
+      break
+    }
+  }
+  items
+}
+
+///|
 /// 「演示视频（2.3 MB）要一起挂在发布页上吗？」: a question whether a named
 /// thing should be put somewhere, sent or added, as the work it asks about
 /// (「演示视频一起挂在发布页上」). 「这样要改吗？」 names nothing and is "".
@@ -999,6 +1075,14 @@ fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Arra
     if acts.length() > 0 || questions.length() < 2 {
       continue
     }
+    if plan_only(q) {
+      for a in plan_items(text, labels) {
+        if !concrete.contains(a) {
+          concrete.push(a)
+        }
+      }
+      continue
+    }
     let r = referred_action(q)
     if r == "" || !referred_keys(r).any(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }) {
       continue
@@ -1018,6 +1102,11 @@ fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Arra
     return concrete
   }
   let last = questions[questions.length() - 1]
+  // 「要我按上面的方案改吗？」「按这个方案做可以吗？」 name no work: the plan
+  // above says what it is. Nothing is recorded when no plan is found.
+  if plan_only(last) {
+    return plan_items(text, labels)
+  }
   // 「Y1 这两点要做吗？」「这个老问题要按上面的改法修吗？」 name the work only
   // by a reference; the question's own words, as work to do, still say what
   // was agreed, and the reply above it holds the details.
