@@ -418,6 +418,55 @@ fn stops_doing(title : String, line : String) -> Bool {
 }
 
 ///|
+/// 「我的网页不要出现任何红色按钮」 is done when the reply names the thing and
+/// says it is gone or will not appear: 「现在网页里没有红色按钮了」「以后不会再
+/// 出现红色按钮」. A bare 「好的」 or 「还有两个红色按钮」 is not.
+fn absence_done(title : String, line : String) -> Bool {
+  let m = captures(title, "(?:别|不要|不准|不许)(?:再)?(?:出现|显示|弹出|有|看到)(?:任何|所有|一个)?(.{1,20}?)(?:了)?$")
+  if m.length() < 2 {
+    return false
+  }
+  let x = flat_key(m[1])
+  x.length() >= 2 &&
+  flat_key(line).contains(x) &&
+  rx(
+    line, "没有|不会再|不再|不会出现|都改|都去|都删|都换|已经去掉|已经删|已经改|一个都没|全部(?:去|删|改|换)|全都(?:去|删|改|换)",
+  ) &&
+  !rx(
+    line, "还没|尚未|还未|还有|仍然有|依然有|还剩|还在|等你|待确认|如果|假如|比如|例如|[?？]|吗(?:[。！!]|$)|打算|准备|计划|下一步",
+  )
+}
+
+///|
+/// 「撤回对 a.txt 的修改」 is done when the reply says the file was put back or
+/// never changed; 「恢复 a.txt」 when it says the file is back.
+fn revert_done(title : String, line : String) -> Bool {
+  let undo = captures(title, "^撤回对 (.+) 的修改$")
+  let back = captures(title, "^恢复 (.+)$")
+  let name = if undo.length() > 1 {
+    undo[1]
+  } else if back.length() > 1 {
+    back[1]
+  } else {
+    return false
+  }
+  let low = line.to_lower()
+  let base = sub(name.to_lower(), "\\.[a-z][a-z0-9]{0,7}$", "")
+  (low.contains(name.to_lower()) || (base.length() >= 3 && low.contains(base)) || rx(line, "那个文件|这个文件")) &&
+  rx(
+    line,
+    if undo.length() > 1 {
+      "撤回|改回|恢复|还原|回滚|退回|撤销|复原|没改过|没有改过|没动过|没有动过|没碰过|没有修改过|原样"
+    } else {
+      "恢复|还原|找回|放回|复原|回来了"
+    },
+  ) &&
+  !rx(
+    line, "还没|尚未|还未|等你|待确认|如果|假如|比如|例如|[?？]|吗(?:[。！!]|$)|打算|准备|计划|下一步|我会|我将|要不要",
+  )
+}
+
+///|
 /// 「把字放大」「精简网页解释文字」 are done when a sentence says the thing
 /// changed that way: 「字放大了」「网页解释文字精简了」, or with the topic
 /// named elsewhere in the reply, 「解释文字去掉了」. Close words count
@@ -497,7 +546,9 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     // Matching reads everyday wording; the proof keeps the AI's own words.
     let proof = said
     let s = done_words(s)
-    if mark_unique(rows, proof, fn(t) { stops_doing(t, s) }) {
+    if mark_unique(rows, proof, fn(t) {
+        stops_doing(t, s) || absence_done(t, proof) || revert_done(t, proof)
+      }) {
       continue
     }
     // 「K1、K2 做好了：……」 names its work before the colon.
@@ -836,7 +887,9 @@ fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool 
     // 「搜索框做好了」「标题弄好了」「说明文档搞定了」: a general verb after the
     // whole thing the task is about.
     if verb == "做" && !task.contains("做") {
-      if task_things(title).contains(thing) || (loose && generic_head(thing, task)) {
+      if task_things(title).contains(thing) ||
+        (loose && generic_head(thing, task)) ||
+        place_objects(task, "(?:加|改|删|换|写|补|放|修|调|填|插|挪|移|画)").any(fn(c) { same_object(thing, c) }) {
         return true
       }
       continue
@@ -857,6 +910,9 @@ fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool 
     if object.length() >= 2 && thing == object {
       return true
     }
+    if place_objects(task, regex_escape(verb)).any(fn(c) { same_object(thing, c) }) {
+      return true
+    }
     // 「演示视频做好了」 for 「做视频画面」: a general verb after a thing whose
     // last two characters, what it is, appear in the task. Only one open
     // task may name it, which mark_unique checks.
@@ -865,6 +921,36 @@ fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool 
     }
   }
   false
+}
+
+///|
+/// What a place-first task is about. 「在首页改一下标题」: 首页, 标题, 首页标题
+/// (「首页的标题改好了」). 「参考别人的写法改一下首页」: 首页. [] for other
+/// tasks. The verb is a pattern for the task's action.
+fn place_objects(task : String, verb : String) -> Array[String] {
+  if rx(task, "^(?:参考|按照|照着|仿照|对照|根据)") {
+    // 「首页已经参考别人的写法改好了」 keeps the model in the middle.
+    match captures(task, "^((?:参考|按照|照着|仿照|对照|根据).+?)" + verb + "(?:一下|一遍|下)?(.{2,})$") {
+      [_, model, r] => [r, r + model]
+      _ => []
+    }
+  } else if task.has_prefix("在") {
+    match captures(
+      task, "^在(.{1,12}?)(?:里面|上面|下面|后面|前面|旁边|底部|顶部|里|上|中|内)?" + verb + "(?:一下|一个|个|一张|张|一段|段|一行|行|一条|条|一句|句|一些|些|点|一遍|下)?(.*)$",
+    ) {
+      [_, p, r] => [p, r, p + r].filter(fn(c) { c.length() >= 2 })
+      _ => []
+    }
+  } else {
+    []
+  }
+}
+
+///|
+/// 「设置里说明」 names 设置说明.
+fn same_object(thing : String, c : String) -> Bool {
+  let t = sub(thing, "已经|已", "")
+  t == c || sub(t, "里面|上面|里|上|中", "") == c
 }
 
 ///|

@@ -296,13 +296,22 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   let all_of_list = listed != "" && choosing == "1"
   let per_code = if user { per_code_reply(text, mem, now) } else { [] }
   // The person's last message, for a correction of it in this one.
-  let (said_before, _) = recall(mem, "last_user", now)
+  // Taken only when the person speaks: the assistant's reply in between
+  // leaves it for the correction.
+  let (said_before, _) = if user { recall(mem, "last_user", now) } else { ("", 0.0) }
   if user {
     remember(mem, "last_user", text, now)
   }
   // 「也不是说不算没做完 就是不要催」 corrects the message before it:
   // 「你给出方案不算没做完吧？」 becomes 「给出方案不要催」. An open task made
   // from that message is renamed; otherwise the corrected wish is recorded.
+  // The same correction sent again was read the first time.
+  if user &&
+    said_before != "" &&
+    flat_key(said_before) == flat_key(text) &&
+    rx(text.trim().to_owned(), "^(?:也|其实|我)?(?:不是说|不是).{1,24}?[，,\\s]+(?:就是|而是|是|我是说)") {
+    return { "handled": true, "subject": "", "ops": [], "watching": "", "returned": true, "save": true }
+  }
   if user {
     match correction_of(said_before, text) {
       Some(title) => {
@@ -617,7 +626,24 @@ fn turn(input : Json) -> Json {
   }
   let mem = load_memory(input)
   let list = chat_items(input)
-  let result = if flag(input, "user") && flag(input, "feature") {
+  let user = flag(input, "user")
+  let text = str(input, "text")
+  // The default local rules read hands-off rules about files and what the
+  // assistant says it changed; the model does in smart mode.
+  let plain = !flag(input, "smart") && !flag(input, "edited")
+  let said_before = match mem.get("last_user") {
+    Some(e) if user && plain =>
+      match prop(e, "at") {
+        Number(n, ..) if now - n < memory_life => str(e, "v")
+        _ => ""
+      }
+    _ => ""
+  }
+  let files = if user && plain { file_turn(text, said_before, mem, now, list) } else { None }
+  let result = if files is Some(r) && flag(r, "handled") {
+    remember(mem, "last_user", text, now)
+    r
+  } else if user && flag(input, "feature") {
     match feature_turn(input, mem, now, list) {
       Some(done) => {
         // A feature request starts a new thread of thought.
@@ -646,6 +672,19 @@ fn turn(input : Json) -> Json {
   }
   if !fields.contains("ops") {
     fields["ops"] = []
+  }
+  let extra : Array[Json] = match files {
+    Some(r) if !flag(r, "handled") => array_field(r, "ops")
+    _ => if !user && plain { file_reply(text, mem, now, list) } else { [] }
+  }
+  if extra.length() > 0 {
+    fields["ops"] = Json::array(array_field(Json::object(fields), "ops") + extra)
+    let aims = extra.map(fn(o) { Json::string(str(o, "title")) }).filter(fn(t) { t != Json::string("") })
+    if aims.length() > 0 && !(fields.get("aimTitles") is Some(Array(a)) && a.length() > 0) {
+      fields["aimTitles"] = Json::array(aims)
+    }
+    fields["watching"] = "add"
+    fields["save"] = true
   }
   fields["memory"] = Json::string(Json::object(mem).stringify())
   fields["engine"] = "mousecheck/moonbit"
@@ -1457,6 +1496,29 @@ fn code_definitions(text : String) -> Array[(String, String)] {
         out.push((m[1], short))
       }
     }
+    // 「……现在 K1 记条目已经是这样做的。**M2**：判断……」: a definition can
+    // also start inside a line, after the end of a sentence.
+    let mut tail = raw
+    for _ in 0..<8 {
+      let d = captures(
+        tail, "^.*?[。；;！!？?\\s]\\*\\*\\s*([A-Z][0-9]{0,2})(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]\\s*(.*)$",
+      )
+      if d.length() < 4 {
+        break
+      }
+      let named = captures(d[2], "[（(]([^）)]{2,24})[）)]")
+      let label = if named.length() > 1 {
+        named[1]
+      } else {
+        sub(sub(d[3].replace_all(old="**", new=""), "[。；;].*$", ""), "[，,].*$", "")
+      }
+      let label = label.trim(chars=" ：:").to_owned()
+      if label.length() >= 2 && !out.any(fn(x) { x.0 == d[1] }) {
+        let short = if label.length() > 30 { String::from_array(label.to_array()[:29].iter().collect()) + "…" } else { label }
+        out.push((d[1], short))
+      }
+      tail = d[3]
+    }
   }
   out
 }
@@ -1585,7 +1647,8 @@ fn per_code_reply(text : String, mem : Map[String, Json], now : Double) -> Array
 /// before: A replaced by B there, as a wish. None when A is not in it, so a
 /// bare B (「不要催」) is never recorded alone.
 fn correction_of(before : String, text : String) -> String? {
-  if before == "" {
+  // The same message sent again corrects nothing.
+  if before == "" || flat_key(before) == flat_key(text) {
     return None
   }
   let t = text.trim(chars=" 。！!").to_owned()

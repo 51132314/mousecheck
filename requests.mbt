@@ -16,6 +16,22 @@ fn brief(text : String) -> String {
     "(?:可以吗|好吗|行吗|吧|一下|一下子)$",
     "",
   )
+  // 「我想要一座优雅的雪景庄园你能帮我做一个吗」: the polite tail says what to
+  // do with the thing; the title is 「做一座优雅的雪景庄园」.
+  let polite = captures(
+    name, "^(.{2,40}?)[，, ]*(?:你|您)?(?:能|可以|能不能|可不可以|能否)?(?:帮我|给我|替我)(做|写|弄|画|建|搭|加|生成|设计|搞|开发)(?:一个|一座|一份|一套|一张|一下|个|座|份|套|张)?(?:吗|嘛|么|吧|呀|好吗|可以吗)?$",
+  )
+  let name = if polite.length() > 2 &&
+    !rx(polite[1].trim(chars=" ，,").to_owned(), "^(?:你|您|我)?(?:能|可以|能不能|可不可以|能否|也|再|还)*$") {
+    let head = polite[1].trim(chars=" ，,").to_owned()
+    if rx(head, "^(?:做|写|弄|画|建|搭|加|生成|设计|搞|开发|添加|增加|改|修)") {
+      head
+    } else {
+      polite[2] + head
+    }
+  } else {
+    name
+  }
   if name.length() >= 2 {
     name
   } else if simple != "" {
@@ -400,6 +416,23 @@ fn plain_request(v : String, tray : Bool) -> String {
     !rx(
       first[1].trim().to_owned(),
       "^(?:都|全部)$|^[我你]|(?:已经|已)$|\\p{Script=Han}\\s+\\p{Script=Han}",
+    ) {
+    return brief(v)
+  }
+  // 「在首页加一个按钮」「登录页删掉那个按钮」「参考别人的写法改一下首页」: the
+  // place or the model comes first, a one-character action after it. The
+  // title keeps the whole sentence.
+  if !rx(v, "[？?]|(?:吗|呢|了|过)$|已|正在|在做|在改") &&
+    (
+      rx(
+        v, "^(?:请|麻烦|帮我|你)?在[\\p{Script=Han}A-Za-z0-9 ._-]{1,20}?(?:里|上|中|下|内|里面|上面|下面|后面|前面|旁边|底部|顶部|右边|左边|开头|结尾|末尾)?\\s*(?:加|改|删|换|写|补|放|修|调|填|插|挪|移|画)(?:一下|一个|个|一张|张|一段|段|一行|行|一条|条|一句|句|一些|些|点|几|两|上|掉|成|进|到)",
+      ) ||
+      rx(
+        v, "^[\\p{Script=Han}A-Za-z0-9 ._-]{1,14}?(?:页|栏|区|框|部|处|边|面|窗|窗口|单|表|里|上|中)\\s*(?:删掉|去掉|换掉|拿掉|改成|换成|加上|补上|放上|写上|加一个|加个|删一下|改一下|换一张|换个|换一个|补一段|写一段)\\p{Script=Han}",
+      ) ||
+      rx(
+        v, "^(?:参考|按照|照着|仿照|对照|根据)[\\p{Script=Han}A-Za-z0-9 ._-]{1,20}?(?:改|做|写|加|修|调|换|重写|优化|重做)(?:一下|一遍|下)?[\\p{Script=Han}A-Za-z0-9]",
+      )
     ) {
     return brief(v)
   }

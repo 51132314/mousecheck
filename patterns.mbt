@@ -93,3 +93,14 @@ fn ui_parts(text : String) -> Array[String] {
   }
   out
 }
+
+///|
+/// Every match of a static pattern.
+extern "js" fn all_matches(s : String, pattern : String) -> FixedArray[String] =
+  #| (s, pattern) => s.match(new RegExp(pattern,'giu')) || []
+
+///|
+/// The text before and after the first literal occurrence of a name, case
+/// ignored; [] when it is not there.
+extern "js" fn around(s : String, needle : String) -> FixedArray[String] =
+  #| (s, needle) => { const i = s.toLowerCase().indexOf(needle.toLowerCase()); return i < 0 || !needle ? [] : [s.slice(0, i), s.slice(i + needle.length)] }

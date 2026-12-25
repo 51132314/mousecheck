@@ -93,7 +93,10 @@ fn apply_op(flow : Flow, op : Json) -> Unit {
       flow.list[last] = { ..flow.list[last], id: temp }
       fields["temp"] = Json::string(temp)
       flow.ops.push(Json::object(fields))
-    } else {
+    } else if !flow.ops.any(fn(o) {
+        str(o, "op") == "add" && flat_key(str(o, "title")) == flat_key(str(op, "title"))
+      }) {
+      // 「把不要钱的商品标出来」: one message never adds the same task twice.
       flow.ops.push(op)
     }
     return
@@ -231,6 +234,12 @@ fn local_user(flow : Flow) -> Unit {
   if text == "" {
     return
   }
+  // 「……只告诉我路径，不要执行、测试或修改任何东西」: a lasting rule is no
+  // work, and neither are its parts (「测试或修改任何东西」).
+  let text = without_lasting_rules(text)
+  if text == "" {
+    return
+  }
   // 「网页解释文字太多了吧 把主体放大」: complaints become requests, and a later
   // 「把主体 / 它 / 这个」 carries what the message is about. Both keep the
   // whole message as the original.
@@ -343,8 +352,12 @@ fn prohibition(piece : String) -> (String, String, String)? {
     return None
   }
   let m = captures(
-    p, "^(.*?)(?<![区特分告类级识辨鉴性差派个])(?<!要)(?:别|不要|不准|不许)(?!人|的|处|名|漏了|说|急|担心|怕|紧|客气|生气|难过|忘)((?:再|都|也|又)*)(.+)$",
+    p, "^(.*?)(?<![区特分告类级识辨鉴性差派个错])(?<!要)(?:别|不要|不准|不许)(?!人|的|处|名|漏了|说|急|担心|怕|紧|钱|客气|生气|难过|忘)((?:再|都|也|又)*)(.+)$",
   )
+  // 「把别动的那几个文件列出来」: 「别动的」 says which files, it forbids nothing.
+  if rx(p, "(?:把|将|那些|这些|哪些|所有|列出|标出|找出)(?:别|不要)(?:再)?\\p{Script=Han}{1,2}的\\p{Script=Han}") {
+    return None
+  }
   if m.length() < 4 {
     return None
   }
@@ -353,7 +366,14 @@ fn prohibition(piece : String) -> (String, String, String)? {
   if act.length() < 1 {
     return None
   }
-  let standing = rx(p, "^(?:以后|今后|每次|永远|一直|往后|下次|之后)")
+  let standing = rx(p, "^(?:你|我们|咱们)?(?:以后|今后|每次|永远|一直|往后|下次|之后|从今以后|从现在起)") ||
+    rx(p, "一律|永远|再也|任何时候|无论如何")
+  // 「不要出现任何红色按钮」「以后不要自动关闭窗口」 ask the program or the page
+  // to behave differently; that stays work to do.
+  let behaves = rx(act, "^(?:再)?(?:出现|显示|弹出|弹|有|变成|变|自动|提醒|催|闪|跳|报错|卡)")
+  // 「不准试图看我电脑里的任何东西」「不要执行、测试或修改任何东西」: a lasting
+  // rule about anything at all the assistant might do.
+  let anything = rx(act, "任何(?:东西|文件|代码|内容|信息|操作|改动|地方|事)")
   let editing = "^(?:改|动|碰|删|换|调|修|弄|做|管|加|写)"
   // 「别给我挤爆了」「别把我的清单搞乱」「别乱动」 tell the assistant to be
   // careful with the person's things.
@@ -366,7 +386,7 @@ fn prohibition(piece : String) -> (String, String, String)? {
   if held.length() > 3 {
     return Some(("restraint", "改", held[1] + held[2] + held[3]))
   }
-  if standing || rx(act, editing) {
+  if ((standing || anything) && !behaves) || rx(act, editing) {
     let head = sub(head, "^(?:以后|今后|每次|永远|一直|往后|下次|之后)", "")
     let object = if head != "" {
       head
@@ -378,6 +398,47 @@ fn prohibition(piece : String) -> (String, String, String)? {
   } else {
     Some(("change", p, head))
   }
+}
+
+///|
+/// The pieces of a message for reading 「别 / 不要」 rules about named things:
+/// 「别删 old.png」「以后不要改 README」 stay whole, since a space next to a
+/// name is no break between sentences; a space before 「别 / 不要」, or after
+/// a name and before 「把 / 再 / 然后……」, is one.
+fn rule_pieces(text : String) -> Array[String] {
+  let out : Array[String] = []
+  for p in divide(
+    text, "[，,；;。！!\\n]+|(?<![A-Za-z0-9._/\\\\-])\\s+(?![A-Za-z0-9._/\\\\-])|\\s+(?=(?:你)?(?:先|千万|可)?(?:别|不要|不准|不许))|(?<=[A-Za-z0-9])\\s+(?=(?:把|给|再|然后|还有|另外|帮我|请|顺便|也|同时)\\p{Script=Han})",
+  ) {
+    if p.trim() != "" {
+      out.push(p.trim().to_owned())
+    }
+  }
+  out
+}
+
+///|
+/// A 「别 / 不要」 rule the assistant keeps for good: 「以后不要改 README」
+/// 「不要执行、测试或修改任何东西」.
+fn lasting_rule(piece : String) -> Bool {
+  prohibition(piece) is Some(("restraint", _, _)) &&
+  rx(
+    piece, "以后|今后|每次|永远|一律|再也|任何时候|无论如何|从今以后|从现在起|任何(?:东西|文件|代码|内容|信息|操作|改动|地方|事)",
+  )
+}
+
+///|
+fn without_lasting_rules(text : String) -> String {
+  let mut t = text
+  for p in rule_pieces(text) {
+    if lasting_rule(p) {
+      t = t.replace(old=p, new="")
+    }
+  }
+  if t == text {
+    return text
+  }
+  sub(sub(t, "([，,；;。！!])[，,；;。！!\\s]+", "$1"), "^[，,；;。！!\\s]+|[，,；;\\s]+$", "")
 }
 
 ///|
@@ -686,6 +747,8 @@ fn restrained(flow : Flow, verb : String, object : String, just : String) -> Arr
     open_item(i) &&
     !i.manual &&
     !i.held &&
+    // 「撤回对 a.txt 的修改」 is what 「不要改 a.txt」 asked for.
+    !rx(i.title, "^(?:撤回对 |恢复 )") &&
     rx(i.title, edits) &&
     (
       if object != "" {

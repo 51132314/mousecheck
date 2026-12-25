@@ -1,0 +1,318 @@
+///|
+/// Plain words read by the local rules (rounds B and T): words that contain
+/// 别 / 不要, the place or model first, lasting rules, polite tails, codes
+/// inside a line, promises about listed work, corrections, files not to be
+/// touched and 「不要出现 X」.
+
+///|
+fn pw_say(d : Desk, user : Bool, text : String) -> Unit {
+  ignore(desk_send(d, user, text))
+}
+
+///|
+fn shown(d : Desk) -> String {
+  d.items.map(fn(i) { (if flag(i, "done") { "✔" } else { "○" }) + str(i, "title") }).join(" | ")
+}
+
+///|
+fn talk(steps : Array[(Bool, String)]) -> String {
+  let d = desk()
+  for s in steps {
+    pw_say(d, s.0, s.1)
+  }
+  shown(d)
+}
+
+///|
+test "words that contain 别 or 不要, and place-first requests, give one task each" {
+  let wrong : Array[String] = []
+  for t in plain_one {
+    let d = desk()
+    pw_say(d, true, t)
+    if d.items.length() != 1 {
+      wrong.push(t + " → " + titles_of(d).join(" | "))
+    }
+  }
+  inspect(wrong.join("\n"), content="")
+}
+
+///|
+test "remarks with the same characters give no task" {
+  let wrong : Array[String] = []
+  for t in plain_none {
+    let d = desk()
+    pw_say(d, true, t)
+    if d.items.length() > 0 {
+      wrong.push(t + " → " + titles_of(d).join(" | "))
+    }
+  }
+  inspect(wrong.join("\n"), content="")
+}
+
+///|
+test "replies with those words tick only when they report the work done" {
+  let wrong : Array[String] = []
+  for p in plain_pairs {
+    let (ask, reply, want) = p
+    let d = desk()
+    pw_say(d, true, ask)
+    pw_say(d, false, reply)
+    if (done_count(d) == 1 && d.items.length() == 1) != want {
+      wrong.push(ask + " / " + reply + " → " + shown(d))
+    }
+  }
+  inspect(wrong.join("\n"), content="")
+}
+
+///|
+test "a lasting rule for the assistant is no task; a page that must not show something is" {
+  inspect(talk([(true, "不准试图看我电脑里的任何东西和我的信息")]), content="")
+  inspect(talk([(true, "告诉我脚本的完整路径。只告诉我路径，不要执行、测试或修改任何东西。")]), content="")
+  inspect(talk([(true, "以后不要改 README 把首页改成蓝色")]), content=(
+    #|○把首页改成蓝色
+  ))
+  inspect(talk([(true, "这个按钮怎么还是红的 不要出现任何红色按钮")]), content=(
+    #|○不要出现任何红色按钮
+  ))
+  inspect(talk([(true, "以后不要自动关闭窗口")]), content=(
+    #|○以后不要自动关闭窗口
+  ))
+}
+
+///|
+test "不要出现 X is ticked when the reply names X and says it is gone" {
+  let out : Array[String] = []
+  for reply in ["好的，现在网页里没有红色按钮了。", "记住了，以后网页里不会再出现红色按钮。", "我检查了一遍，网页上已经没有任何红色按钮。", "好的。", "还有两个红色按钮没改。"] {
+    out.push(reply + " " + talk([(true, "我的网页不要出现任何红色按钮"), (false, reply)]))
+  }
+  inspect(out.join("\n"), content=(
+    #|好的，现在网页里没有红色按钮了。 ✔我的网页不要出现任何红色按钮
+    #|记住了，以后网页里不会再出现红色按钮。 ✔我的网页不要出现任何红色按钮
+    #|我检查了一遍，网页上已经没有任何红色按钮。 ✔我的网页不要出现任何红色按钮
+    #|好的。 ○我的网页不要出现任何红色按钮
+    #|还有两个红色按钮没改。 ○我的网页不要出现任何红色按钮
+  ))
+}
+
+///|
+test "a polite tail gives the action in the title" {
+  inspect(talk([(true, "我想要一座优雅的雪景庄园你能帮我做一个吗")]), content=(
+    #|○做一座优雅的雪景庄园
+  ))
+  inspect(talk([(true, "我想要一个导出按钮，你能帮我加一个吗")]), content=(
+    #|○加一个导出按钮
+  ))
+  inspect(talk([(true, "我想做一个记账小程序 你可以帮我写一个吗")]), content=(
+    #|○做一个记账小程序
+  ))
+}
+
+///|
+test "a code defined inside a line is known" {
+  let text = "- **M 的代号怎么认**：只有我写了说明的，才算方案代号。现在 K1 记条目已经是这样做的。**M2**：判断「在等你批方案、不催」时，也用同样的办法认代号。"
+  inspect(code_definitions(text).map(fn(x) { x.0 + "=" + x.1 }).join(" | "), content=(
+    #|M=只有我写了说明的 | M2=判断「在等你批方案、不催」时
+  ))
+}
+
+///|
+test "a promise about work already listed adds nothing" {
+  inspect(
+    talk([
+      (true, "修复首页的五处排版问题"),
+      (false, "我先查一下原因，查完接着改上面的几处。"),
+      (false, "接下来我会改这几处。"),
+      (false, "接下来我会把上面的按钮改成蓝色。"),
+    ]),
+    content=(
+      #|○修复首页的五处排版问题 | ○查一下原因 | ○把上面的按钮改成蓝色
+    ),
+  )
+}
+
+///|
+test "a correction after the reply in between, and the same correction again" {
+  inspect(
+    talk([
+      (true, "你给出方案不算没做完吧？"),
+      (false, "不算。"),
+      (true, "也不是说不算没做完 就是不要催"),
+      (true, "也不是说不算没做完 就是不要催"),
+    ]),
+    content=(
+      #|○给出方案不要催
+    ),
+  )
+}
+
+///|
+test "不要改那个文件 after the assistant changed it is undone" {
+  inspect(
+    talk([
+      (true, "把 a.txt 里的错别字改掉"),
+      (false, "我已经把 a.txt 里的错别字改掉了。"),
+      (true, "你在干什么 不要改那个文件"),
+      (false, "好的，a.txt 已经改回来了。"),
+    ]),
+    content=(
+      #|✔把 a.txt 里的错别字改掉 | ✔撤回对 a.txt 的修改
+    ),
+  )
+  inspect(
+    talk([
+      (true, "把 a.txt 里的错别字改掉"),
+      (false, "我已经把 a.txt 里的错别字改掉了。"),
+      (true, "不要改 a.txt"),
+    ]),
+    content=(
+      #|✔把 a.txt 里的错别字改掉 | ○撤回对 a.txt 的修改
+    ),
+  )
+  inspect(
+    talk([
+      (true, "清理一下旧图片"),
+      (false, "我删掉了 old.png 和 logo-old.png。"),
+      (true, "别删 old.png"),
+      (false, "old.png 已经恢复了。"),
+    ]),
+    content=(
+      #|○清理一下旧图片 | ✔恢复 old.png
+    ),
+  )
+}
+
+///|
+test "不要改 said while handing a file over records nothing until it is changed" {
+  inspect(talk([(true, "这是 b.txt 你看看 不要改这个文件"), (false, "好的，我先看一下 b.txt，不会改它。")]), content="")
+  inspect(
+    talk([(true, "这是 b.txt 你看看"), (false, "好的，我先看一下。"), (true, "不要改那个文件"), (false, "好的。")]),
+    content="",
+  )
+  inspect(
+    talk([
+      (true, "这是 config.json 不要改它"),
+      (false, "好的。"),
+      (true, "把端口换成 8080"),
+      (false, "我把 config.json 里的端口改成了 8080。"),
+    ]),
+    content=(
+      #|✔把端口换成 8080 | ○撤回对 config.json 的修改
+    ),
+  )
+}
+
+///|
+test "我说的是 X names what the last message pointed at" {
+  inspect(
+    talk([
+      (true, "把 a.txt 里的错别字改掉"),
+      (false, "我已经把 a.txt 里的错别字改掉了。"),
+      (true, "这是 b.txt 你看看"),
+      (false, "好的，我先看一下 b.txt。"),
+      (true, "不要改那个文件"),
+      (false, "好的，我不会改 b.txt。"),
+      (true, "我说的是文件a"),
+      (false, "明白，a.txt 已经恢复原样了。"),
+    ]),
+    content=(
+      #|✔把 a.txt 里的错别字改掉 | ✔撤回对 a.txt 的修改
+    ),
+  )
+  inspect(talk([(true, "把那个按钮改成蓝色"), (true, "我说的是登录按钮")]), content=(
+    #|○把登录按钮改成蓝色
+  ))
+}
+
+///|
+let plain_one : Array[String] = [
+    "把 a.txt 里的错别字改掉",
+    "参考别人的写法改一下首页",
+    "把别的页面也改成蓝色",
+    "给按钮加一个别名",
+    "把性别选项改成下拉框",
+    "把级别显示在标题旁边",
+    "把不同的按钮改成一样的颜色",
+    "修复不久前加的那个按钮",
+    "把不少地方的字改大一点",
+    "加一个差不多的按钮",
+    "把对不起那句话删掉",
+    "把没收到的消息标出来",
+    "把重要的按钮改成蓝色",
+    "在首页加一个摘要",
+    "把主要的按钮放大一点",
+    "加一个参加活动的按钮",
+    "把加载动画改快一点",
+    "把标题加粗",
+    "把装修页面的图换掉",
+    "把完整的列表显示出来",
+    "把完美的那张图放到首页",
+    "把好看的那张图放到首页",
+    "把最好的那张图放到首页",
+    "把了解更多的链接改成蓝色",
+    "把为了测试加的按钮删掉",
+    "除了首页 其他页面也改成蓝色",
+    "把漏斗图改成柱状图",
+    "修复登录的漏洞",
+    "把不错的那个版本留下来",
+    "把错过的消息标出来",
+    "把关于页面改一下",
+    "把相关的链接放到底部",
+    "把开发说明写进 README",
+    "把开心的表情换成笑脸",
+    "把放心的提示改短一点",
+    "把交换按钮放到右边",
+    "把笔记页面改成两栏",
+    "把日记的日期改成中文",
+    "把记得密码的勾选框去掉",
+    "把停车场的图换掉",
+    "把过去的记录清理一下",
+    "把去年的数据删掉",
+    "把开关改成蓝色",
+    "把通过审核的帖子标绿",
+    "把而已两个字删掉",
+    "把已读的消息变灰",
+    "把已经过期的优惠券藏起来",
+    "把不要钱的商品标出来",
+    "把别动的那几个文件列出来",
+    "给表单加一个不准留空的提示",
+    "加一个别忘了保存的提示",
+    "给按钮加个不要点我的彩蛋",
+  ]
+
+///|
+let plain_none : Array[String] = [
+    "这个不错",
+    "还不错哦",
+    "好看",
+    "这张图好看多了",
+    "差不多了",
+    "我了解了",
+    "我参加过这个比赛",
+    "这个很重要",
+    "没关系",
+    "别人也这么说",
+    "有区别吗",
+    "我觉得特别好",
+    "辛苦了 不错不错",
+    "我已经知道了",
+    "我通过了",
+    "好了好了",
+    "不要紧",
+    "别急 慢慢来",
+    "没事 别担心",
+  ]
+
+///|
+let plain_pairs : Array[(String, String, Bool)] = [
+  ("把首页改成蓝色", "我打算通过修改样式表把首页改成蓝色，你看可以吗？", false),
+  ("把首页改成蓝色", "我先了解一下首页的结构，然后再改。", false),
+  ("把首页改成蓝色", "完整的方案如下：先改样式表，再改按钮。", false),
+  ("把首页改成蓝色", "好的，首页的颜色我等下改，不过还要确认一下别的页面。", false),
+  ("把首页改成蓝色", "这个改动很简单而已，我马上去改。", false),
+  ("把首页改成蓝色", "首页已经改成蓝色了。", true),
+  ("把 a.txt 里的错别字改掉", "我已经把 a.txt 里的错别字改掉了。", true),
+  ("参考别人的写法改一下首页", "首页已经参考别人的写法改好了。", true),
+  ("把别的页面也改成蓝色", "别的页面也已经改成蓝色了。", true),
+  ("把重要的按钮改成蓝色", "重要的按钮已经改成蓝色了。", true),
+  ("把不同的按钮改成一样的颜色", "不同的按钮已经改成一样的颜色了。", true),
+]

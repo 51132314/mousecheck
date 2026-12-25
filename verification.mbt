@@ -819,6 +819,13 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
           ) {
           continue
         }
+        // 「查完接着改那五处」「接下来我会改这几处」 point at work already
+        // listed; they make no new promise.
+        if rx(
+            title, "(?:那|这|上面的?|前面的?|上述|以上|刚才说的|刚才的)(?:几|[一二两三四五六七八九十0-9]+)?(?:处|点|项|条|件|个|些)(?:问题|地方|改动|修改|改法|毛病)?[：:]?$",
+          ) {
+          continue
+        }
         let key = promise_key(title)
         if key.length() < 2 ||
           plans.any(fn(p) { promise_key(str(p, "title")) == key }) {
