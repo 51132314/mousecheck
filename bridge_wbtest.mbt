@@ -128,7 +128,9 @@ test "settings name each tool's events and keep the program path quoted" {
     assert_true(str(project_config({ "exe": Json::string(bad) }), "error") != "")
   }
   inspect(config_path("copilot"), content=".github\\hooks\\mousecheck.json")
-  inspect(config_path("claudecode"), content="")
+  inspect(config_path("claudecode"), content=(
+    #|.claude\settings.local.json
+  ))
 }
 
 ///|

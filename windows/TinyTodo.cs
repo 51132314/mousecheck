@@ -1062,9 +1062,9 @@ partial class Tiny : Window {
         return js.Serialize(r["config"]);
     }
     static string Locate(string key,string[] bins){
-        if(key=="other"||key=="claudecode")return "";
-        string name=key=="copilot"?"code":key=="ag"?"antigravity":key;
-        var dirs=bins.Concat(new[]{"Microsoft VS Code","Cursor","Windsurf","Antigravity","OpenCode"}.SelectMany(x=>new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",x),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),x)})).Concat(new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"npm"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".opencode","bin")});
+        if(key=="other")return "";
+        string name=key=="copilot"?"code":key=="ag"?"antigravity":key=="claudecode"?"claude":key;
+        var dirs=bins.Concat(new[]{"Microsoft VS Code","Cursor","Windsurf","Antigravity","OpenCode"}.SelectMany(x=>new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",x),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),x)})).Concat(new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"npm"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".local","bin"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".opencode","bin")});
         foreach(string dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase)){
             if(!Regex.IsMatch(dir,@"^[A-Za-z]:\\"))continue;
             foreach(string ext in new[]{".exe",".cmd",".bat",".ps1"}){
@@ -1074,32 +1074,32 @@ partial class Tiny : Window {
         return "";
     }
     static string ConfigPath(string key){return Field(RunCore(new{role="config-path",app=key}),"path");}
-    static bool WriteBridge(string root,string key,string config,bool disconnect){
-        if(!new[]{"gemini","cursor","copilot","windsurf","opencode"}.Contains(key))return false;
+    // Connect or disconnect one tool in one project. The engine adds this
+    // program's entries to a file that already exists and later takes only
+    // them out again; the file as it was is copied beside it first. "" when
+    // done, otherwise why nothing changed.
+    static string ApplyBridge(string root,string key,string config,bool disconnect){
         string path=Path.Combine(root,ConfigPath(key));
         for(var dir=new DirectoryInfo(Path.GetDirectoryName(path));dir!=null;dir=dir.Parent)
-            if(dir.Exists&&(dir.Attributes&FileAttributes.ReparsePoint)!=0)return false;
-        if(disconnect){
-            if(!File.Exists(path)||File.ReadAllText(path)!=config)return false;
-            File.Delete(path);return true;
-        }
-        if(File.Exists(path))return false;
+            if(dir.Exists&&(dir.Attributes&FileAttributes.ReparsePoint)!=0)return "这个项目的文件夹是链接，没有改动。";
+        string have=File.Exists(path)?File.ReadAllText(path):"";
+        var r=RunCore(new{role=disconnect?"bridge-unmerge":"bridge-merge",app=key,existing=have,config});
+        if(Field(r,"error")!="")return Field(r,"error");
+        if(have!="")File.Copy(path,path+".别漏了备份",true);
+        if(disconnect&&On(r,"empty")){File.Delete(path);return "";}
         Directory.CreateDirectory(Path.GetDirectoryName(path));
-        using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write))
-        using(var w=new StreamWriter(f,new System.Text.UTF8Encoding(false)))w.Write(config);
-        return true;
+        string tmp=path+".tmp";File.WriteAllText(tmp,Field(r,"text"),new System.Text.UTF8Encoding(false));
+        if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+        return "";
+    }
+    static bool BridgeConnected(string root,string key,string config){
+        string path=Path.Combine(root,ConfigPath(key));
+        return File.Exists(path)&&On(RunCore(new{role="bridge-connected",app=key,existing=File.ReadAllText(path),config}),"connected");
     }
     void ChooseBridge(string key){
         if(key=="codex"||key=="ag"){ConnectProject(key=="ag");return;}
         try{
             var exe=System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
-            if(key=="claudecode"){
-                if(Ask("复制 Claude Code 通知配置？\n手动合并到你选择的项目设置后才会接收新要求和结束通知。智能模式会交给所选模型，催办最多追加一轮。这里不会打开软件或改动项目。")){
-                    Clipboard.SetText(BridgeConfig(key,exe));
-                    Note("已复制 · 请自行合并通知设置");
-                }
-                return;
-            }
             if(key=="other"){
                 var snippet="\""+exe+"\" --watch --bridge=other";
                 Clipboard.SetText(snippet);
@@ -1111,13 +1111,10 @@ partial class Tiny : Window {
                 if(pick.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
                 string folderName=pick.SelectedPath;
                 var path=Path.Combine(folderName,ConfigPath(key));
-                bool existing=File.Exists(path);
-                if(existing&&File.ReadAllText(path)!=cfg){
-                    if(Ask("已有设置会保留。复制接入内容供手动合并？"))Clipboard.SetText(cfg);return;
-                }
-                if(!Ask((existing?"断开这个项目？仅移除本工具创建且未修改的配置。":"接入这个项目？只接收新消息。智能模式会发给所选模型。支持催办的工具可能多用一轮。配置包含本机路径，请勿提交到仓库。")+"\n"+path))return;
-                bool ok=WriteBridge(folderName,key,cfg,existing);
-                Ask("info",ok?(existing?"已断开":"配置已写入"):"设置未更改",ok?(existing?"已保留原有待办。":"重新打开项目并核对接入权限。发一条新要求检查记录。再次选择相同项目即可断开。"):"请核对是否已有配置或目录链接。");
+                bool connected=BridgeConnected(folderName,key,cfg),existing=File.Exists(path);
+                if(!Ask((connected?"断开这个项目？只删掉别漏了加的几条，其余设置保留。":"接入这个项目？只接收新消息。智能模式会发给所选模型。支持催办的工具可能多用一轮。配置包含本机路径，请勿提交到仓库。"+(existing?"\n项目里原有的设置会保留，改之前会在旁边存一份备份。":""))+"\n"+path))return;
+                string error=ApplyBridge(folderName,key,cfg,connected);
+                Ask("info",error==""?(connected?"已断开":"配置已写入"):"设置未更改",error==""?(connected?"已保留原有待办。":"重新打开项目并核对接入权限。发一条新要求检查记录。再次选择相同项目即可断开。"):error);
             }
         }catch{Note("无法接入，请检查目录权限、路径和剪贴板");}
     }
@@ -1139,11 +1136,13 @@ partial class Tiny : Window {
         header.MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)dialog.DragMove();};
         content.Children.Add(header);
         var intro=T("自动查找安装位置，不启动应用。选择工具后再指定项目。",12,muted);
-        intro.Margin=new Thickness(0,8,0,12);intro.TextWrapping=TextWrapping.Wrap;content.Children.Add(intro);
+        intro.Margin=new Thickness(0,8,0,4);intro.TextWrapping=TextWrapping.Wrap;content.Children.Add(intro);
+        var legend=T("记录＝记下你提的要求　核对＝AI 回完后看做完没有　催办＝没做完时提醒 AI 接着做",11,muted);
+        legend.Margin=new Thickness(0,0,0,12);legend.TextWrapping=TextWrapping.Wrap;content.Children.Add(legend);
         var list=new StackPanel();
         content.Children.Add(new ScrollViewer{Content=list,MaxHeight=Math.Max(128,SystemParameters.WorkArea.Height-185),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         // "未实测" marks tools implemented from their documentation and checked only with simulated events.
-        string[] desc={"记录、核对、催办","Gemini 项目对话","记录、核对、催办 · 未实测","记录、核对、催办 · 未实测","通知含回复时才核对和催办 · 未实测","核对、催办 · 项目插件 · 未实测","记录、核对 · Cascade · 未实测","复制命令 · 自定义消息来源","手动接入 · 仅复制通知配置"};
+        string[] desc={"记录、核对、催办","记录、核对、催办 · 只支持其中的 Gemini 对话","记录、核对、催办 · 未实测","记录、核对、催办 · 未实测","记录、核对、催办 · 有时只能记录 · 未实测","记录、核对、催办 · 未实测","记录、核对 · 不能催办 · 未实测","给其他工具用 · 复制一条命令接入","记录、核对、催办"};
         // Only order the tiles. Descriptions, discovery and actions still use the original index.
         var priority=new[]{0,8,1,2};
         var displayOrder=priority.Concat(Enumerable.Range(0,AppKeys.Length).Except(priority));
@@ -1151,16 +1150,16 @@ partial class Tiny : Window {
             var key=AppKeys[i];var label=AppNames[i];
             var grid=G(-1,146);grid.Margin=new Thickness(12,6,12,6);
             var l=new StackPanel();l.Children.Add(T(label,14,ink));l.Children.Add(T(desc[i],11,muted));Put(grid,l,0);
-            var badge=T(i>=7?"查看说明  ›":"查找中…",12,sage);
+            var badge=T(key=="other"?"查看说明  ›":"查找中…",12,sage);
             badge.HorizontalAlignment=HorizontalAlignment.Right;Put(grid,badge,1);
             var tile=Btn(grid,label,()=>{dialog.Close();ChooseBridge(key);},"#F7F8F2","#E9EEDD",10);
             tile.Margin=new Thickness(0,0,0,5);tile.Height=58;list.Children.Add(tile);
-            if(i<7&&!test)System.Threading.Tasks.Task.Run(()=>{
+            if(key!="other"&&!test)System.Threading.Tasks.Task.Run(()=>{
                 string path=Locate(key,(Environment.GetEnvironmentVariable("PATH")??"").Split(';'));
                 Dispatcher.BeginInvoke(new Action(()=>{badge.Text=path!=""?"已找到 · 选项目  ›":"手动选项目  ›";if(path!="")tile.ToolTip=path;}));
             });
         }
-        var opt=Btn(T("Codex · 补记设置  ›",12,sage),"选择补记目录",()=>{dialog.Close();RecoveryOptions();},"#F1F3EA");
+        var opt=Btn(T("Codex · 补上漏记的消息  ›",12,sage),"选择补记目录",()=>{dialog.Close();RecoveryOptions();},"#F1F3EA");
         opt.Height=36;opt.Margin=new Thickness(0,5,0,0);list.Children.Add(opt);
         if(test){
             var names=list.Children.OfType<Button>().Select(b=>AutomationProperties.GetName(b)).ToArray();
@@ -1168,8 +1167,8 @@ partial class Tiny : Window {
             Expect(names.Take(4).SequenceEqual(new[]{"Codex",AppNames[8],"Antigravity","Gemini CLI"}),"preferred tools first");
             Expect(names.Take(AppKeys.Length).OrderBy(v=>v).SequenceEqual(AppNames.OrderBy(v=>v)),"no missing or duplicate tools");
             var second=(Grid)((Button)list.Children[1]).Content;
-            Expect(((TextBlock)second.Children[1]).Text.StartsWith("查看说明")&&
-                ((TextBlock)((StackPanel)second.Children[0]).Children[1]).Text.Contains("仅复制"),"manual entry still manual");
+            Expect(!((TextBlock)second.Children[1]).Text.StartsWith("查看说明")&&
+                ((TextBlock)((StackPanel)second.Children[0]).Children[1]).Text=="记录、核对、催办","Claude Code connects like the others");
             surface.Measure(new Size(500,1000));surface.Arrange(new Rect(0,0,500,surface.DesiredSize.Height));surface.UpdateLayout();
             var shot=new RenderTargetBitmap(500,(int)Math.Ceiling(surface.ActualHeight),96,96,PixelFormats.Pbgra32);
             shot.Render(surface);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(shot));
@@ -1191,12 +1190,19 @@ partial class Tiny : Window {
         BridgeWindow();
         string root=Path.Combine(Path.GetTempPath(),"mousecheck-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
         try{
-            foreach(var key in new[]{"cursor","gemini","copilot","opencode","windsurf"}){
-                string cfg=BridgeConfig(key,@"C:\Test folder\工具.exe");
-                if(key!="opencode")Expect(json.Deserialize<Dictionary<string,object>>(cfg).ContainsKey("hooks"),"configuration");
-                Expect(WriteBridge(root,key,cfg,false),"write");
-                Expect(!WriteBridge(root,key,cfg+" ",false)&&!WriteBridge(root,key,cfg+" ",true),"preserve");
-                Expect(WriteBridge(root,key,cfg,true),"disconnect");
+            foreach(var key in new[]{"cursor","gemini","copilot","opencode","windsurf","claudecode","codex","ag"}){
+                string cfg=key=="codex"||key=="ag"?ProjectConfig(key=="ag",@"C:\Test folder\工具.exe"):BridgeConfig(key,@"C:\Test folder\工具.exe");
+                string path=Path.Combine(root,ConfigPath(key));
+                if(key!="opencode")Expect(json.Deserialize<Dictionary<string,object>>(cfg).ContainsKey(key=="ag"?"TinyTodo":"hooks"),"configuration "+key);
+                Expect(ApplyBridge(root,key,cfg,false)==""&&BridgeConnected(root,key,cfg),"write "+key);
+                Expect(ApplyBridge(root,key,cfg,true)==""&&!File.Exists(path),"disconnect "+key);
+                if(key=="opencode")continue;
+                // A file with other settings keeps them, with a copy beside it.
+                File.WriteAllText(path,"{\"keep\":{\"me\":[1]}}");
+                Expect(ApplyBridge(root,key,cfg,false)==""&&BridgeConnected(root,key,cfg)&&File.ReadAllText(path).Contains("\"me\"")&&File.Exists(path+".别漏了备份"),"merge "+key);
+                Expect(ApplyBridge(root,key,cfg,true)==""&&File.Exists(path)&&File.ReadAllText(path).Contains("\"me\"")&&!BridgeConnected(root,key,cfg),"keep others "+key);
+                File.WriteAllText(path,"{ // note\n}");
+                Expect(ApplyBridge(root,key,cfg,false)!=""&&File.ReadAllText(path)=="{ // note\n}","unreadable "+key);
             }
             string cmd=Path.Combine(root,"cursor.cmd");File.WriteAllText(cmd,"");
             Expect(Locate("cursor",new[]{root})==cmd,"find command");
@@ -1219,7 +1225,7 @@ partial class Tiny : Window {
         }
         string manual="--bridge=claudecode",mid="link/claudecode/fixture";
         var config=BridgeConfig("claudecode",@"C:\Sample\mousecheck.exe");
-        Expect(config.Contains("UserPromptSubmit")&&config.Contains("Stop")&&config.Contains("--bridge=claudecode"),"manual config only");
+        Expect(config.Contains("UserPromptSubmit")&&config.Contains("Stop")&&config.Contains("--bridge=claudecode"),"Claude Code config");
         SendTest(new{session_id="fixture",hook_event_name="UserPromptSubmit",prompt="添加搜索按钮；添加保存按钮"},false,manual);
         Expect(Origin(mid)=="Claude Code"&&ForSession(mid).Count()==2,"manual source");
         var response=SendTest(new{session_id="fixture",hook_event_name="Stop",last_assistant_message="已完成：添加搜索按钮",stop_hook_active=false},false,manual);

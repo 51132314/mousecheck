@@ -42,22 +42,18 @@ partial class Tiny {
                 if(!google&&String.Equals(project.TrimEnd('\\'),Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)){
                     MessageBox.Show(this,"请选择具体项目。此处会影响整个账户。","别漏了");return;
                 }
-                if(Directory.Exists(dir)&&(File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)throw new IOException();
-                if(File.Exists(path)){
-                    if(File.ReadAllText(path)==config){
-                        if(Ask("断开这个项目与小窗的连接？\n"+project+"\n只移除本工具创建、内容完全一致的接入文件，保留待办。")){
-                            if(File.ReadAllText(path)==config)File.Delete(path);
-                            Note("已断开 · 重开项目后生效");
-                        }
-                    }else{
-                        if(Ask("项目已有接入设置，原文件会保留。复制本工具的配置供你手动合并吗？"))Clipboard.SetText(config);
+                string key=google?"ag":"codex";
+                if(BridgeConnected(project,key,config)){
+                    if(Ask("断开这个项目与小窗的连接？\n"+project+"\n只删掉别漏了加的几条，其余设置保留，待办也保留。")){
+                        string gone=ApplyBridge(project,key,config,true);
+                        Note(gone==""?"已断开 · 重开项目后生效":gone);
                     }
                     return;
                 }
-                if(!Ask("接入 "+(google?"Antigravity":"Codex")+" 项目？\n"+project+"\n新消息与最终回复将用于整理，清单和相关原话保存在本机。智能模式会发给所选服务。遗漏时可能多用一轮对话。\n\n将新建 "+path))return;
-                Directory.CreateDirectory(dir);
-                using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write))
-                using(var writer=new StreamWriter(f,new UTF8Encoding(false)))writer.Write(config);
+                bool existing=File.Exists(path);
+                if(!Ask("接入 "+(google?"Antigravity":"Codex")+" 项目？\n"+project+"\n新消息与最终回复将用于整理，清单和相关原话保存在本机。智能模式会发给所选服务。遗漏时可能多用一轮对话。\n\n"+(existing?"项目里原有的设置会保留，改之前会在旁边存一份备份：\n":"将新建 ")+path))return;
+                string error=ApplyBridge(project,key,config,false);
+                if(error!=""){MessageBox.Show(this,error,"别漏了");return;}
                 MessageBox.Show(this,"接入文件已创建。重新打开该项目，按宿主提示核对并信任小窗命令。再次选择同一目录可以断开。","别漏了");
             }catch(ArgumentException ex){MessageBox.Show(this,ex.Message,"别漏了");}
             catch{MessageBox.Show(this,"无法更改接入设置，请检查目录权限。","别漏了");}

@@ -594,6 +594,9 @@ fn advance(input : Json) -> Json {
     "caption" => return caption_role(input)
     "bridge-config" => return bridge_config(input)
     "project-config" => return project_config(input)
+    "bridge-merge" => return bridge_merge(input)
+    "bridge-unmerge" => return bridge_unmerge(input)
+    "bridge-connected" => return bridge_connected(input)
     "config-path" =>
       return engine_reply({ "path": Json::string(config_path(str(input, "app"))) })
     "convert" => return convert_event(input)

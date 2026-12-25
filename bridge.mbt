@@ -11,6 +11,10 @@ let bridge_apps : Array[String] = [
 let unsafe_path = "[&|<>%!\"'$`\\r\\n^]"
 
 ///|
+/// The words every OpenCode plugin of this program carries.
+let plugin_marker : String = "[别漏了·收工核对]"
+
+///|
 /// The OpenCode plugin. EXE_PATH is replaced by the JSON-quoted program path.
 let opencode_plugin : String = "import { spawn } from \"node:child_process\";\nconst exe = EXE_PATH;\nconst marker=\"[别漏了·收工核对]\";\nfunction emit(session,role,text,session_title=\"\",continued=false) {\n  return new Promise(resolve=>{\n    if(!text || text.length>48000)return resolve(\"\");\n    const child=spawn(exe,[\"--watch\",\"--bridge=opencode\"],{stdio:[\"pipe\",\"pipe\",\"ignore\"],windowsHide:true});\n    let result=\"\";\n    child.stdout.setEncoding(\"utf8\");\n    child.stdout.on(\"data\",chunk=>{if(result.length<12000)result+=chunk;});\n    child.on(\"error\",()=>resolve(\"\"));\n    child.on(\"close\",code=>{\n      try{\n        const r=JSON.parse(result);\n        if(!code&&!continued&&role===\"assistant\"&&r.decision===\"block\"&&typeof r.reason===\"string\"&&r.reason.startsWith(marker)&&r.reason.length<1600)return resolve(r.reason);\n      }catch{}\n      resolve(\"\");\n    });\n    child.stdin.on(\"error\",()=>{});\n    child.stdin.end(JSON.stringify({session,role,text,session_title,stop_hook_active:continued}));\n  });\n}\nexport const Mousecheck = async ({client})=>{\n const pending=new Map(),sent=new Map();\n return {\n  \"chat.message\":async(input,output)=>{\n    const session=input.sessionID;\n    const text=output.parts.filter(p=>p.type===\"text\"&&!p.synthetic&&!p.ignored).map(p=>p.text).join(\"\\n\");\n    if(!session||!text)return;\n    const record={id:output.message.id,continued:text.startsWith(marker),working:false};\n    pending.set(session,record);\n    if(record.continued||input.parentID)return;\n    sent.delete(session);\n    await emit(session,\"user\",text);\n  },\n  event:async({event})=>{\n    const id=event.properties?.sessionID;\n    if([\"session.error\",\"session.deleted\"].includes(event.type)){pending.delete(id);sent.delete(id);return;}\n    if(event.type!==\"session.idle\")return;\n    const turn=pending.get(id);\n    if(!turn||turn.working||!turn.id)return;\n    turn.working=true;\n    try{\n      const path={id};\n      const latest=async()=>{\n        const rows=(await client.session.messages({path,query:{limit:12}})).data;\n        const user=rows.filter(x=>x.info.role===\"user\").pop();\n        const last=rows.filter(x=>x.info.role===\"assistant\").pop();\n        return user?.info.id===turn.id&&last?.info.parentID===turn.id&&!last.info.error&&last.info.finish===\"stop\"?last:null;\n      };\n      const last=await latest();\n      if(!last||pending.get(id)!==turn)return;\n      const info=(await client.session.get({path})).data;\n      if(!info||info.parentID||pending.get(id)!==turn)return;\n      const text=last.parts.filter(p=>p.type===\"text\"&&!p.ignored&&!p.synthetic).map(p=>p.text).join(\"\\n\");\n      const reason=await emit(id,\"assistant\",text,info.title||\"\",turn.continued);\n      if(!reason||turn.continued||sent.get(id)===turn.id||pending.get(id)!==turn)return;\n      if((await latest())?.info.id!==last.info.id||pending.get(id)!==turn)return;\n      sent.set(id,turn.id);\n      const options={path,body:{parts:[{type:\"text\",text:reason}]}};\n      if(typeof client.session.promptAsync===\"function\")await client.session.promptAsync(options);\n      else await client.session.prompt(options);\n    }catch{}finally{if(pending.get(id)===turn)pending.delete(id);}\n  }\n };\n};\n"
 
@@ -115,8 +119,13 @@ fn project_config(input : Json) -> Json {
 
 ///|
 /// Where each tool keeps its project hook file, relative to the project.
+/// Claude Code's personal project settings are not shared through the
+/// repository, which suits a command with a local path.
 fn config_path(app : String) -> String {
   match app {
+    "claudecode" => ".claude\\settings.local.json"
+    "codex" => ".codex\\hooks.json"
+    "ag" => ".agents\\hooks.json"
     "gemini" => ".gemini\\settings.json"
     "cursor" => ".cursor\\hooks.json"
     "copilot" => ".github\\hooks\\mousecheck.json"
@@ -252,4 +261,199 @@ fn bridge_answer(input : Json) -> Json {
     _ => Json::null()
   }
   engine_reply({ "answer": answer })
+}
+
+///|
+/// A command this program put into a hook file: it runs the program with
+/// --watch (「"C:\\…\\别漏了.exe" --watch --bridge=cursor」, 「& 'C:\\…\\别漏了.exe'
+/// --watch"」). Other programs' hooks never match.
+fn our_command(s : String) -> Bool {
+  rx(s, "\\.exe[\"'] --watch(?: --bridge=| --antigravity|\")")
+}
+
+///|
+fn command_strings(j : Json, out : Array[String]) -> Unit {
+  match j {
+    String(s) => if our_command(s) { out.push(s) }
+    Array(a) => for x in a { command_strings(x, out) }
+    Object(m) => for _, v in m { command_strings(v, out) }
+    _ => ()
+  }
+}
+
+///|
+/// The existing file with this program's entries added. Everything already
+/// there stays; entries of this program with an old path are replaced. None
+/// when the file's shape does not fit (a list where settings are expected).
+fn merge_hooks(have : Json, ours : Json) -> Json? {
+  match (have, ours) {
+    (Object(h), Object(o)) => {
+      let out : Map[String, Json] = Map([])
+      for k, v in h {
+        out[k] = v
+      }
+      for k, v in o {
+        match h.get(k) {
+          Some(hv) =>
+            match merge_hooks(hv, v) {
+              Some(m) => out[k] = m
+              None => return None
+            }
+          None => out[k] = v
+        }
+      }
+      Some(Json::object(out))
+    }
+    (Array(h), Array(o)) => {
+      let kept : Array[Json] = []
+      for x in h {
+        match strip_ours(x, true) {
+          Some(y) => if !o.contains(y) { kept.push(y) }
+          None => ()
+        }
+      }
+      for x in o {
+        kept.push(x)
+      }
+      Some(Json::array(kept))
+    }
+    (Object(_), _) | (Array(_), _) => None
+    (_, Object(_)) | (_, Array(_)) => None
+    _ => Some(have)
+  }
+}
+
+///|
+/// The value without this program's entries: a command entry of ours goes
+/// whole, and a group in a list that held only ours goes with it. None when
+/// nothing of the value is left.
+fn strip_ours(j : Json, in_list : Bool) -> Json? {
+  match j {
+    Object(m) => {
+      for _, v in m {
+        if v is String(s) && our_command(s) {
+          return None
+        }
+      }
+      let out : Map[String, Json] = Map([])
+      let mut emptied = false
+      for k, v in m {
+        match strip_ours(v, false) {
+          Some(nv) => {
+            let gone = match (v, nv) {
+              (Array(a), Array(b)) => !a.is_empty() && b.is_empty()
+              (Object(a), Object(b)) => !a.is_empty() && b.is_empty()
+              _ => false
+            }
+            if gone {
+              emptied = true
+            } else {
+              out[k] = nv
+            }
+          }
+          None => emptied = true
+        }
+      }
+      // 「{"matcher": "startup", "hooks": [ours]}」 held only our hook.
+      let wrapper = in_list &&
+        emptied &&
+        out.values().all(fn(v) { !(v is Array(_)) && !(v is Object(_)) })
+      if wrapper {
+        None
+      } else {
+        Some(Json::object(out))
+      }
+    }
+    Array(a) => {
+      let out : Array[Json] = []
+      for x in a {
+        match strip_ours(x, true) {
+          Some(y) => out.push(y)
+          None => ()
+        }
+      }
+      Some(Json::array(out))
+    }
+    _ => Some(j)
+  }
+}
+
+///|
+fn pretty(j : Json) -> String {
+  j.stringify(indent=2) + "\n"
+}
+
+///|
+/// Connecting a project whose tool file may already exist: the text to
+/// write. The OpenCode plugin is a file of its own, replaced whole.
+fn bridge_merge(input : Json) -> Json {
+  let app = str(input, "app")
+  let have = str(input, "existing")
+  let config = str(input, "config")
+  if app == "opencode" {
+    return if have.trim() == "" || have.contains(plugin_marker) {
+      engine_reply({ "text": Json::string(config) })
+    } else {
+      engine_reply({ "error": "这个位置已经有一个同名文件，没有改动。" })
+    }
+  }
+  let ours = @json.parse(config) catch { _ => return engine_reply({ "error": "接入配置有误。" }) }
+  if have.trim() == "" {
+    return engine_reply({ "text": Json::string(pretty(ours)) })
+  }
+  let parsed = @json.parse(have) catch {
+    _ => return engine_reply({ "error": "原来的配置文件读不懂（可能写了注释），没有改动。" })
+  }
+  match merge_hooks(parsed, ours) {
+    Some(m) => engine_reply({ "text": Json::string(pretty(m)) })
+    None => engine_reply({ "error": "原来的配置文件格式和预期不一样，没有改动。" })
+  }
+}
+
+///|
+/// Disconnecting: the text left once this program's entries are gone, and
+/// whether nothing else is left (then the file goes).
+fn bridge_unmerge(input : Json) -> Json {
+  let app = str(input, "app")
+  let have = str(input, "existing")
+  let config = str(input, "config")
+  if app == "opencode" {
+    return engine_reply({ "text": "", "empty": Json::boolean(have.contains(plugin_marker)) })
+  }
+  let parsed = @json.parse(have) catch {
+    _ => return engine_reply({ "error": "原来的配置文件读不懂（可能写了注释），没有改动。" })
+  }
+  let ours = @json.parse(config) catch { _ => Json::object(Map([])) }
+  let left = match strip_ours(parsed, false) {
+    Some(j) => j
+    None => Json::object(Map([]))
+  }
+  // Only what this program wrote itself is left, such as 「"version": 1」.
+  let empty = match (left, ours) {
+    (Object(l), Object(o)) =>
+      l.iter().all(fn(kv) { o.get(kv.0) == Some(kv.1) && !(kv.1 is Object(_)) && !(kv.1 is Array(_)) })
+    _ => false
+  }
+  engine_reply({ "text": Json::string(pretty(left)), "empty": Json::boolean(empty) })
+}
+
+///|
+/// Whether the project is connected now: every command of this program's
+/// current configuration is in the file.
+fn bridge_connected(input : Json) -> Json {
+  let app = str(input, "app")
+  let have = str(input, "existing")
+  let config = str(input, "config")
+  if app == "opencode" {
+    return engine_reply({ "connected": Json::boolean(have == config) })
+  }
+  let ours : Array[String] = []
+  let found : Array[String] = []
+  let want = @json.parse(config) catch { _ => Json::null() }
+  let got = @json.parse(have) catch { _ => Json::null() }
+  command_strings(want, ours)
+  command_strings(got, found)
+  engine_reply({
+    "connected": Json::boolean(!ours.is_empty() && ours.all(fn(c) { found.contains(c) })),
+  })
 }
