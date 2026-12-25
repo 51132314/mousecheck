@@ -12832,7 +12832,7 @@ function _M0FP285113231410mousecheck15document__tasks(raw) {
 function _M0FP285113231410mousecheck14fault__request(text) {
   const raw = _M0MPC16string10StringView9to__owned(_M0MPC16string6String12trim_2einner(text, _M0FP285113231410mousecheck14fault__requestN6recordS4266));
   if (raw.length >= 3 && (raw.length <= 62 && !_M0FP285113231410mousecheck2rx(raw, "如果|假如|要是|比如|举例|可能|能不能|应该|会不会|怎么才能|怎么让|只问|查到|先别|不用|不要|这句|这一条|原话|是什么意思|会怎样|的话|是否|怎么办|如何|吗$|[「」“”‘’，,：:；;。\\r\\n]"))) {
-    const s = _M0FP285113231410mousecheck3sub(_M0FP285113231410mousecheck3sub(raw, "^(?:(?:我发现|我这里|我这边|你看|为啥|为什么|怎么|咋|刚刚|刚才|这个|那个|我的|我们|还是|一直|又|总是))+", ""), "(?:为什么|怎么|为啥|咋|那些|这些|一直|总是|还是|突然|又|莫名其妙)", "");
+    const s = _M0FP285113231410mousecheck3sub(_M0FP285113231410mousecheck3sub(raw, "^(?:(?:我发现|我这里|我这边|你看|为啥|为什么|怎么|咋|刚刚|刚才|这个|那个|我的|我们|还是|一直|又|总是|可是|但是|不过|而且|哎|唉|诶|话说|结果|现在|目前|其实))+", ""), "(?:为什么|怎么|为啥|咋|那些|这些|一直|总是|还是|突然|又|莫名其妙)", "");
     if (_M0FP285113231410mousecheck2rx(s, "^(?:的|那条|这条|那句|这句)?(?:也|还)?(?:没|没有)(?:记录|记上|记下来|进待办)$")) {
       return "排查待办漏记";
     }

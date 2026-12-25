@@ -563,3 +563,18 @@ test "everyday work verbs are recorded; praise, progress questions and look-alik
     inspect(record(text), content="")
   }
 }
+
+///|
+test "spoken lead words before a problem stay out of its 排查 title" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  for
+    lead in [
+      "可是", "但是", "不过", "而且", "哎", "唉", "诶", "话说", "结果", "现在", "目前", "其实",
+    ] {
+    inspect(record(lead + "导出按钮点了没反应"), content="排查导出按钮点了没反应")
+  }
+}
