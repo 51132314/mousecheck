@@ -701,6 +701,14 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
     ) {
     return plans
   }
+  // 「演示视频做好了：……我先用程序跑一遍，……再画小窗。」: after a reply
+  // opens by saying the work is done, 我先……再…… tells how it was done.
+  let first = sub(
+    text.trim().to_owned().replace_all(old="**", new=""),
+    "[。！!；;：:\n][\\s\\S]*$",
+    "",
+  )
+  let reported = rx(first, "做好了|改好了|弄好了|搞定了|完成了|已完成|都好了|做完了|改完了|修好了")
   let mut fenced = false
   for raw in text.split("\n") {
     // A quoted sentence that itself speaks as 我 is an example, not a promise;
@@ -719,6 +727,9 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
     }
     for sentence in divide(line, "[。！!；;]") {
       let quote = sentence.trim().to_owned()
+      if reported && rx(quote, "我先.+再") {
+        continue
+      }
       let match_parts = captures(
         quote, "^(?:[-* ]*)([^，,]{0,26}?)我(?:现在|也|还|这就|接下来|稍后|马上|一定|保证|将|会|继续|接着|再|先|负责|答应)+(?:想办法|尝试|尽快|帮你|去|把)?(.{1,96})$",
       )

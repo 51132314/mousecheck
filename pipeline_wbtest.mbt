@@ -634,6 +634,7 @@ test "a question naming the work by a reference records it in its own words, and
   let titles = fn(d : Desk) { d.items.map(fn(i) { str(i, "title") }).join(" | ") }
   inspect(titles(agree("Y1 这两点要做吗？", "可以")), content="做 Y1 这两点")
   inspect(titles(agree("Q 要按上面的改法做吗？", "可以")), content="按上面的改法做 Q")
+  inspect(titles(agree("G1、G2、G3 要按上一条说的改法做吗？", "改吧")), content="按上一条说的改法做 G1、G2、G3")
   let q = agree("Q 要按上面的改法做吗？", "可以")
   ignore(desk_send(q, true, "顺便把导出改成 CSV"))
   ignore(desk_send(q, false, "Q 做好了：「按你说的改」现在也算同意。导出还没改。"))
@@ -756,4 +757,20 @@ test "a question about something going wrong records an investigation" {
   for text in ["为什么要用 CSV", "这个按钮为什么是红的？", "这个怎么改", "你怎么没改", "为什么刚才那句话记下来了"] {
     inspect(record(text), content="")
   }
+}
+
+///|
+test "a question naming codes or another count does not pick from the list above it" {
+  let d = desk()
+  ignore(desk_send(d, false, "**改法 X**\n- 「为什么登录按钮被挡住了」→「排查登录按钮被挡住」\n- 「怎么导出又失败了」→「排查导出失败」\n- 只是问道理的不记。\n\nV1、V2、W、X 这四处，按上面的改法都做吗？"))
+  ignore(desk_send(d, true, "都做"))
+  inspect(d.items.map(fn(i) { str(i, "title") }).join(" | "), content="按上面的改法做 V1、V2、W、X 这四处")
+}
+
+///|
+test "how the work was done, after saying it is done, is no promise" {
+  let d = desk()
+  ignore(desk_send(d, true, "做视频"))
+  ignore(desk_send(d, false, "演示视频做好了：\n\n画面不是我手写的。我先用程序离线把三个场景跑一遍，把每一步记了什么导出来，再按导出的结果画小窗。"))
+  inspect(desk_titles(d), content="做视频:done")
 }

@@ -275,7 +275,7 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     let found = listed_options(text)
     if found.length() >= 2 {
       remember(mem, "options", found.join("\n"), now)
-      remember(mem, "choosing", if offers_choice(text) { "1" } else { "" }, now)
+      remember(mem, "choosing", if offers_choice(text, found.length()) { "1" } else { "" }, now)
     }
     let agreed = asked_actions(text)
     if agreed.length() > 0 {
@@ -758,7 +758,7 @@ fn asked_actions(text : String) -> Array[String] {
 fn referred_action(question : String) -> String {
   let q = sub(question.trim().to_owned(), "\\*\\*", "")
   let q = sub(q, "^(?:那|那么|好|那就)[，,]?\\s*", "")
-  let plan = "(?:照|按|依照|按照)着?(?:上面|这个|那个|刚才|前面|上述|以上|你说|我说)的?(?:修法|方案|改法|做法|办法|思路|步骤|计划)"
+  let plan = "(?:照|按|依照|按照)着?(?:上面|这个|那个|刚才|刚刚|前面|上述|以上|你说|我说|上一条|上条|上一次|上次)(?:说|讲|提|写)?的?(?:修法|方案|改法|做法|办法|思路|步骤|计划)"
   let verb = "(做|改|修|加|弄|处理)"
   // 「要我把这三处都改了吗？」 → 改这三处
   let ba = captures(
@@ -1018,9 +1018,22 @@ fn listed_options(text : String) -> Array[String] {
 /// Whether the question after a list asks the person to choose among its
 /// items: 「选哪个？」「要哪几个？」「A 还是 B？」「这两个都要吗？」「要我两个
 /// 都做吗？」. 「要一起做吗？」 after a list that explains does not.
-fn offers_choice(text : String) -> Bool {
+/// A question that names codes (「V1、W 这两处都做吗？」), or a count that
+/// does not fit the list (「这四处」 after seven lines), is about something
+/// else and picks nothing from it.
+fn offers_choice(text : String, options : Int) -> Bool {
   let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).filter(fn(l) { l != "" }).collect()
   let asking = lines.filter(fn(l) { rx(l, "[？?]|[：:]$") })
+  let elsewhere = asking.any(fn(l) {
+    rx(l, "(?<![A-Za-z0-9])[A-Z][0-9]{0,2}(?![A-Za-z0-9])") ||
+    (
+      match captures(l, "这([一二两三四五六七八九十几]+|[2-9])(?:处|点|项|条|件|个)") {
+        [_, n] => n != "几" && ordinal_value(n) != options
+        _ => false
+      }
+    )
+  })
+  !elsewhere &&
   asking.any(fn(l) {
     rx(
       l, "哪|选|还是|这[两三四五六七八九几]个|[两三四五六七八九几](?:个|项|条|件|样)?都(?:要|做|加|改)(?:吗|么)|都(?:要|做)(?:吗|么)",

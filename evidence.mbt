@@ -812,7 +812,7 @@ fn verb_finished(title : String, clause : String) -> Bool {
     // 「搜索框做好了」「标题弄好了」「说明文档搞定了」: a general verb after the
     // whole thing the task is about.
     if verb == "做" && !task.contains("做") {
-      if task_things(title).contains(thing) {
+      if task_things(title).contains(thing) || generic_head(thing, task) {
         return true
       }
       continue
@@ -833,8 +833,29 @@ fn verb_finished(title : String, clause : String) -> Bool {
     if object.length() >= 2 && thing == object {
       return true
     }
+    // 「演示视频做好了」 for 「做视频画面」: a general verb after a thing whose
+    // last two characters, what it is, appear in the task. Only one open
+    // task may name it, which mark_unique checks.
+    if verb == "做" && generic_head(thing, task) {
+      return true
+    }
   }
   false
+}
+
+///|
+fn generic_head(thing : String, task : String) -> Bool {
+  let chars = thing.to_array()
+  if chars.length() < 2 {
+    return false
+  }
+  let head = String::from_array(chars[chars.length() - 2:].iter().collect())
+  // 「副标题」「主按钮」 name another thing than 「标题」「按钮」.
+  let lead = String::from_array(chars[:chars.length() - 2].iter().collect())
+  !rx(lead, "^[副主子父大小新旧前后上下左右首尾总分内外]$") &&
+  rx(head, "^\\p{Script=Han}{2}$") &&
+  !rx(head, "这个|那个|东西|部分|全部|一下|所有|几个|事情|工作|任务|问题|内容") &&
+  task.contains(head)
 }
 
 ///|

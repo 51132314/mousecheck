@@ -412,3 +412,21 @@ test "an investigation is done when a why is answered or a cause is given with �
     inspect(status_after(title, reply), content="open")
   }
 }
+
+///|
+test "X 做好了 finishes the one open task about what X is" {
+  let statuses = fn(titles : Array[String], reply : String) {
+    let r = advance({
+      "role": "assistant",
+      "text": Json::string(reply),
+      "rows": Json::array(titles.mapi(fn(i, t) -> Json { { "id": Json::string("k" + i.to_string()), "title": Json::string(t), "follow": true } })),
+      "desktop": true,
+    })
+    array_field(r, "rows").map(fn(x) { str(x, "status") }).join(",")
+  }
+  inspect(statuses(["做视频画面", "把导出改成 CSV"], "演示视频做好了：\n- 视频：out/demo.mp4"), content="done,open")
+  // Two tasks name it: neither. Not done, or another thing (副标题): no.
+  inspect(statuses(["做视频画面", "做视频封面"], "演示视频做好了。"), content="open,open")
+  inspect(statuses(["做视频画面"], "演示视频还没做好。"), content="open")
+  inspect(statuses(["把标题改成蓝色", "把导出改成 CSV"], "副标题弄好了。"), content="open,open")
+}
