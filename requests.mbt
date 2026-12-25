@@ -402,12 +402,14 @@ fn plain_request(v : String, tray : Bool) -> String {
 /// verb counts only with a measure after it (「录一段」「跑一遍」「截一张」), so
 /// 「画面有点糊」「截止日期是……」 are not work. Praise (「总结得很好」) and
 /// progress questions (「下载好了吗」) are not work either, nor a verb with
-/// nothing after it (「统一吧」 agrees to a proposal).
+/// nothing after it (「统一吧」 agrees to a proposal), a report of work done
+/// (「配置已写入」「运行了测试」), the word used as a noun (「配置由……保存」)
+/// or a sentence explaining what follows (「启用智能模式后，……」「清空即停用」).
 fn more_work_verbs(name : String) -> Bool {
   rx(
     name, "^(?:部署|上线|推送|提交|合并|打包|编译|回滚|安装|卸载|配置|升级|启用|开启|关掉|接入|同步|迁移|备份|重启|清空|下载|替换|运行|分析|总结|处理|回复|美化|简化|对齐|统一|压缩|翻译|排序|重做|重新\\p{Script=Han}|(?:录|拍|画|截|跑|试)(?:一|两|几|三)(?:段|张|个|遍|下|份|次|幅|版))(?=.)",
   ) &&
   !rx(
-    name, "[？?]|吗$|呢$|了没|好了|完了|^.{1,4}得(?:很|挺|真|不错|太|好|还|非常|蛮|可以)|^\\p{Script=Han}{2}的|(?:挺好|不错|很好|真好|真棒)(?:的|啊|呀)?$",
+    name, "[？?]|吗$|呢$|了没|好了|完了|^.{1,4}得(?:很|挺|真|不错|太|好|还|非常|蛮|可以)|^\\p{Script=Han}{2}(?:的|由|是|在|会|已|都|也|还|就|不|没|和|与)|已|^\\p{Script=Han}{2}(?:了|过)|后[，,]|即|(?:挺好|不错|很好|真好|真棒)(?:的|啊|呀)?$",
   )
 }
