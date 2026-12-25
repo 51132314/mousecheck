@@ -14,6 +14,22 @@ fn remember(mem : Map[String, Json], key : String, value : String, at : Double) 
 }
 
 ///|
+/// Read a remembered value and leave it for later turns (code definitions
+/// last across replies).
+fn peek(mem : Map[String, Json], key : String, now : Double) -> String {
+  match mem.get(key) {
+    Some(e) => {
+      let at = match prop(e, "at") {
+        Number(n, ..) => n
+        _ => 0.0
+      }
+      if now - at < memory_life * 6.0 { str(e, "v") } else { "" }
+    }
+    None => ""
+  }
+}
+
+///|
 /// Take a remembered value out of the memory; stale values come back empty.
 fn recall(mem : Map[String, Json], key : String, now : Double) -> (String, Double) {
   let entry = mem.get(key)
@@ -278,6 +294,46 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   // 「都做」 picks every listed option only when the reply asks to choose
   // among them; after a list that only explains, it agrees to what was asked.
   let all_of_list = listed != "" && choosing == "1"
+  let per_code = if user { per_code_reply(text, mem, now) } else { [] }
+  // The person's last message, for a correction of it in this one.
+  let (said_before, _) = recall(mem, "last_user", now)
+  if user {
+    remember(mem, "last_user", text, now)
+  }
+  // 「也不是说不算没做完 就是不要催」 corrects the message before it:
+  // 「你给出方案不算没做完吧？」 becomes 「给出方案不要催」. An open task made
+  // from that message is renamed; otherwise the corrected wish is recorded.
+  if user {
+    match correction_of(said_before, text) {
+      Some(title) => {
+        let was = list.filter(fn(t) { is_open(t) && !t.manual && !t.held && t.original.contains(said_before) && said_before != "" })
+        let ops : Array[Json] = if was.length() == 1 {
+          [
+            {
+              "op": "update",
+              "id": Json::string(was[0].id),
+              "title": Json::string(title),
+              "original": Json::string(was[0].original + "\n" + text),
+              "sign": Json::string(flat_key(title)),
+            },
+          ]
+        } else {
+          simulate_add(list, title, title)
+          [add_op(title, title, said_before + "\n" + text)]
+        }
+        return {
+          "handled": true,
+          "subject": "",
+          "ops": Json::array(ops),
+          "aimTitles": [Json::string(title)],
+          "watching": "add",
+          "returned": true,
+          "save": true,
+        }
+      }
+      None => ()
+    }
+  }
   if !user {
     let found = listed_options(text)
     if found.length() >= 2 {
@@ -288,10 +344,32 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     // reply without any clears them.
     remember(mem, "problems", found_problems(text).join("\n"), now)
     remember(mem, "problems_from", proposal_context(text), now)
-    let agreed = asked_actions(text)
-    if agreed.length() > 0 {
+    let labels = parse_labels(peek(mem, "code_labels", now))
+    for pair in code_definitions(text) {
+      labels[pair.0] = pair.1
+    }
+    remember(mem, "code_labels", labels_json(labels), now)
+    let asked_codes = closing_codes(text).filter(fn(c) { labels.contains(c) })
+    remember(mem, "asked_codes", asked_codes.join(","), now)
+    let agreed = asked_actions(text, labels~)
+    if agreed.length() > 0 || asked_codes.length() > 0 {
       remember(mem, "asked", agreed.join("\n"), now)
       remember(mem, "asked_from", proposal_context(text), now)
+    }
+  } else if per_code.length() > 0 {
+    // 「k1：每条分开记 l：……也加进去 m：……另外一部分通过 没提到的通过」
+    let titles = per_code
+    for title in titles {
+      simulate_add(list, title, title)
+    }
+    return {
+      "handled": true,
+      "subject": "",
+      "ops": Json::array(titles.map(fn(t) { add_op(t, t, with_context(asked_from)) })),
+      "aimTitles": Json::array(titles.map(Json::string)),
+      "watching": "add",
+      "returned": true,
+      "save": true,
     }
   } else if asked != "" &&
     (
@@ -359,10 +437,21 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   })
   let kind = str(intent, "kind")
   let mut subject = ""
+  // What the assistant's reply was about (「搜索框加好了」 → 搜索框), for a
+  // 「这个」 in the person's next message.
+  let (reply_thing, _) = recall(mem, "reply_thing", now)
+  if !user {
+    remember(mem, "reply_thing", thing_of_reply(text), now)
+  } else if reply_thing != "" && rx(text, "这个|那个|它") {
+    subject = reply_thing
+  }
   if kind != "filler" {
     let (prior, _) = recall(mem, "object", now)
     if !user && prior != "" {
       subject = prior
+    }
+    if user && subject != "" {
+      remember(mem, "object", subject, now)
     }
     if str(intent, "subject") != "" {
       remember(mem, "object", str(intent, "subject"), now)
@@ -715,6 +804,12 @@ fn closing_questions(text : String) -> Array[String] {
       }
     }
   }
+  // 「……要按改法做吗？哪几处不做或要改，直接说。」: an invitation to answer
+  // after the question does not end the asking.
+  while sentences.length() > 1 &&
+    rx(sentences[sentences.length() - 1], "^.{0,24}(?:直接说|告诉我|说一声|随时说|跟我说)[。！!～~]*$") {
+    ignore(sentences.pop())
+  }
   let out : Array[String] = []
   for i = sentences.length() - 1; i >= 0; i = i - 1 {
     if !rx(sentences[i], "[？?]$") {
@@ -731,7 +826,7 @@ fn closing_questions(text : String) -> Array[String] {
 /// vague (「要我开始吗？」), the thing the reply recommends stands in:
 /// 「我建议先做「统一顺序」」, or a bold or quoted item just before the question.
 /// Nothing else is guessed.
-fn asked_actions(text : String) -> Array[String] {
+fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Array[String] {
   let questions = closing_questions(text)
   if questions.is_empty() {
     return conditional_offer(text)
@@ -755,7 +850,7 @@ fn asked_actions(text : String) -> Array[String] {
     "" => ""
     r => r
   }
-  let each = if refer != "" { each_referred(text, last, refer) } else { [] }
+  let each = if refer != "" { each_referred(text, last, refer, labels~) } else { [] }
   if each.length() > 0 {
     return each
   }
@@ -808,7 +903,7 @@ fn proposal_context(text : String) -> String {
 /// two records each item (「修「打字音和提示音都加好了」」); codes defined in
 /// the reply (「**K1（标题写清楚）**：……」) record 「K1：标题写清楚」. [] when
 /// the list or a definition is missing.
-fn each_referred(text : String, question : String, refer : String) -> Array[String] {
+fn each_referred(text : String, question : String, refer : String, labels? : Map[String, String] = Map([])) -> Array[String] {
   let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).collect()
   let codes = referred_keys(refer).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") })
   if codes.length() > 0 {
@@ -830,6 +925,8 @@ fn each_referred(text : String, question : String, refer : String) -> Array[Stri
         }
       }
       let label = label.trim(chars=" ：:").to_owned()
+      // Defined in an earlier reply.
+      let label = if label.length() < 2 { labels.get(code).unwrap_or("") } else { label }
       if label.length() < 2 {
         return []
       }
@@ -911,7 +1008,7 @@ fn conditional_offer(text : String) -> Array[String] {
 fn referred_action(question : String) -> String {
   let q = sub(question.trim().to_owned(), "\\*\\*", "")
   let q = sub(q, "^(?:那|那么|好|那就)[，,]?\\s*", "")
-  let plan = "(?:照|按|依照|按照)着?(?:上面|这个|那个|刚才|刚刚|前面|上述|以上|你说|我说|上一条|上条|上一次|上次)(?:说|讲|提|写)?的?(?:修法|方案|改法|做法|办法|思路|步骤|计划)"
+  let plan = "(?:照|按|依照|按照)着?(?:(?:上面|这个|那个|刚才|刚刚|前面|上述|以上|你说|我说|上一条|上条|上一次|上次)(?:说|讲|提|写)?的?)?(?:修法|方案|改法|做法|办法|思路|步骤|计划)"
   let verb = "(做|改|修|加|弄|处理)"
   // 「要我把这三处都改了吗？」 → 改这三处
   let ba = captures(
@@ -1303,4 +1400,197 @@ fn pick_options(text : String, options : Array[String]) -> Array[String]? {
     return Some(options)
   }
   None
+}
+
+///|
+/// Codes a reply defines in bold, with their short label:
+/// 「- **K1（标题写清楚）**：……」 gives (K1, 标题写清楚); 「**改法 Q**：「按你说的
+/// 改」也算同意。」 gives (Q, 「按你说的改」也算同意).
+fn code_definitions(text : String) -> Array[(String, String)] {
+  let out : Array[(String, String)] = []
+  let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).filter(fn(l) { l != "" }).collect()
+  for i, raw in lines {
+    let m = captures(
+      raw, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?([A-Z][0-9]{0,2})(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
+    )
+    if m.length() > 3 {
+      let named = captures(m[2], "[（(]([^）)]{2,24})[）)]")
+      // 「**改法 L**」 alone: the line after it says what it is.
+      let rest = if m[3].trim() == "" && i + 1 < lines.length() {
+        sub(lines[i + 1], "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
+      } else {
+        m[3]
+      }
+      let label = if named.length() > 1 {
+        named[1]
+      } else {
+        sub(sub(rest.replace_all(old="**", new=""), "[。；;].*$", ""), "[，,].*$", "")
+      }
+      let label = label.trim(chars=" ：:").to_owned()
+      if label.length() >= 2 {
+        let short = if label.length() > 30 { String::from_array(label.to_array()[:29].iter().collect()) + "…" } else { label }
+        out.push((m[1], short))
+      }
+    }
+  }
+  out
+}
+
+///|
+fn parse_labels(json : String) -> Map[String, String] {
+  let out : Map[String, String] = Map([])
+  if json == "" {
+    return out
+  }
+  let data = @json.parse(json) catch { _ => return out }
+  match data {
+    Json::Object(obj) =>
+      for k, v in obj {
+        match v {
+          Json::String(s) => out[k] = s
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+fn labels_json(labels : Map[String, String]) -> String {
+  let obj : Map[String, Json] = Map([])
+  for k, v in labels {
+    obj[k] = Json::string(v)
+  }
+  Json::object(obj).stringify()
+}
+
+///|
+/// The codes in the reply's closing question (「K1、K2、L、M，要按上面的改法
+/// 都做吗？」).
+fn closing_codes(text : String) -> Array[String] {
+  let questions = closing_questions(text)
+  let out : Array[String] = []
+  for q in questions {
+    for x in divide(q, "[^A-Za-z0-9]+") {
+      if rx(x, "^[A-Z][0-9]{0,2}$") && !out.contains(x) {
+        out.push(x)
+      }
+    }
+  }
+  out
+}
+
+///|
+extern "js" fn code_segments(s : String) -> String =
+  #| (s) => { const re = /(?<![A-Za-z0-9])([A-Za-z][0-9]{0,2})\s*[：:]/gu; const out = []; let m, last = null;
+  #|   while ((m = re.exec(s))) { if (last) last[1] = s.slice(last[2], m.index); last = [m[1].toUpperCase(), '', re.lastIndex]; out.push(last) }
+  #|   if (last) last[1] = s.slice(last[2]); return JSON.stringify(out.map(x => [x[0], x[1].trim()])) }
+
+///|
+/// A reply that answers the asked codes one by one: each code's part decides
+/// for that code. Agreed, or given a short instruction of its own, it is
+/// recorded (「K1：标题写清楚（每条分开记）」, 「M：……（部分通过）」); asked about
+/// or argued over, it waits. 「没提到的通过」 agrees to the codes not named.
+fn per_code_reply(text : String, mem : Map[String, Json], now : Double) -> Array[String] {
+  let (asked, _) = recall(mem, "asked_codes", now)
+  let labels = parse_labels(peek(mem, "code_labels", now))
+  let codes = if asked == "" { [] } else { asked.split(",").map(fn(c) { c.to_owned() }).collect() }
+  if codes.is_empty() {
+    return []
+  }
+  let parts : Array[(String, String)] = []
+  let data = @json.parse(code_segments(text)) catch { _ => return [] }
+  match data {
+    Json::Array(list) =>
+      for item in list {
+        match item {
+          Json::Array([Json::String(c), Json::String(body)]) =>
+            if codes.contains(c) || labels.contains(c) {
+              parts.push((c, body))
+            }
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  if parts.is_empty() {
+    return []
+  }
+  let rest_agreed = rx(text, "没提到的(?:都)?通过|其他(?:的)?(?:都)?通过|剩下的(?:都)?通过|其余(?:的)?(?:都)?通过|没说的(?:都)?通过")
+  let out : Array[String] = []
+  let named : Array[String] = []
+  for part in parts {
+    let (code, raw) = part
+    named.push(code)
+    let body = sub(raw, "没提到的(?:都)?通过|其他(?:的)?(?:都)?通过|剩下的(?:都)?通过|其余(?:的)?(?:都)?通过|没说的(?:都)?通过", "").trim().to_owned()
+    let label = labels.get(code).unwrap_or("")
+    let head = if label != "" { code + "：" + label } else { code }
+    let partial = rx(body, "一部分通过|部分通过")
+    let pieces : Array[String] = []
+    for p in divide(body, "[\\s。！!；;]+") {
+      let p = p.trim(chars=" ，,").to_owned()
+      if p != "" && !rx(p, "[？?]|吗$|怎么|为什么|为啥|是不是|会不会|能不能|吧$|部分通过|^通过$") {
+        pieces.push(p)
+      }
+    }
+    let instruction = pieces.join(" ")
+    let arguing = rx(body, "我觉得|应该|想到|问题|才是|根本|但是|可是|不过")
+    if partial {
+      out.push(head + "（部分通过）")
+    } else if rx(body, "^(?:通过|可以|没问题|就这样|做吧|好的?|行)[。！! ]*$") {
+      out.push(head)
+    } else if instruction != "" && instruction.length() <= 24 && !arguing {
+      out.push(head + "（" + instruction + "）")
+    }
+  }
+  if rest_agreed {
+    for code in codes {
+      if !named.contains(code) {
+        let label = labels.get(code).unwrap_or("")
+        out.push(if label != "" { code + "：" + label } else { code })
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 「也不是说 A，就是 B」「不是 A，是 B」「我的意思是 B」 against the message
+/// before: A replaced by B there, as a wish. None when A is not in it, so a
+/// bare B (「不要催」) is never recorded alone.
+fn correction_of(before : String, text : String) -> String? {
+  if before == "" {
+    return None
+  }
+  let t = text.trim(chars=" 。！!").to_owned()
+  let m = captures(t, "^(?:也|其实|我)?(?:不是说|不是)(.{1,24}?)[，,\\s]+(?:就是|而是|是|我是说)(.{1,24})$")
+  if m.length() < 3 {
+    return None
+  }
+  let a = sub(m[1].trim().to_owned(), "(?:了|啊|吧)+$", "")
+  let b = sub(m[2].trim().to_owned(), "(?:吧|啊|呀|了)+$", "")
+  if a.length() < 2 || b.length() < 1 || !before.contains(a) {
+    return None
+  }
+  let fixed = sub(
+    sub(before.replace(old=a, new=b).trim().to_owned(), "^(?:你|我|那|就|那就)+", ""),
+    "(?:吧|吗|么|呢)?[？?。！!]*$",
+    "",
+  )
+  if han_count(fixed) < 3 { None } else { Some(fixed) }
+}
+
+///|
+/// The thing a reply opens by reporting on: 「搜索框加好了，放在右上角。」 →
+/// 搜索框; 「我把导出改成了 CSV」 → 导出. "" when it opens otherwise.
+fn thing_of_reply(text : String) -> String {
+  let first = sub(text.trim().to_owned().replace_all(old="**", new=""), "[。！!；;\\n][\\s\\S]*$", "")
+  let first = sub(first, "^(?:我|现在|刚才|已经)+", "")
+  let m = captures(
+    first, "^([\\p{Script=Han}A-Za-z0-9]{2,10}?)(?:也|都)?(?:已经|已)?(?:加好了|加上了|做好了|改好了|修好了|删掉了|删好了|放上去了|放进去了|搞定了|弄好了|换好了|改成了|换成了)",
+  )
+  let n = captures(first, "^(?:把|将)([\\p{Script=Han}A-Za-z0-9]{2,10}?)(?:加上了|改成了|换成了|删掉了|放上去了|放进去了)")
+  let thing = if m.length() > 1 { m[1] } else if n.length() > 1 { n[1] } else { "" }
+  if rx(thing, "^(?:这个|那个|它|都|全部|这些|那些)$") { "" } else { thing }
 }

@@ -105,8 +105,21 @@ fn plan_question(text : String) -> Bool {
   if !rx(last, "[？?]\\s*$") {
     return false
   }
-  rx(last, "改法|方案|修法|做法|按上面|按这个|按上一条|这样改|这么改") ||
-  lines.any(fn(l) { rx(l, "^(?:#{1,6}\\s*)?\\*{0,2}\\s*改法\\s*[A-Z]?[0-9]*") })
+  if rx(last, "改法|方案|修法|做法|按上面|按这个|按上一条|这样改|这么改") ||
+    lines.any(fn(l) { rx(l, "^(?:#{1,6}\\s*)?\\*{0,2}\\s*改法\\s*[A-Z]?[0-9]*") }) {
+    return true
+  }
+  // 「K1、L 要做吗？」 with K1 and L defined in bold in the reply.
+  let codes : Array[String] = []
+  for x in divide(last, "[^A-Za-z0-9]+") {
+    if rx(x, "^[A-Z][0-9]{0,2}$") {
+      codes.push(x)
+    }
+  }
+  codes.length() > 0 &&
+  codes.all(fn(c) {
+    lines.any(fn(l) { rx(l, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" + c + "(?![A-Za-z0-9])") })
+  })
 }
 
 ///|
@@ -364,6 +377,7 @@ fn split_results(rows : Array[Row], text : String) -> String {
         r.task.state == "待办" &&
         (
           stops_doing(r.task.title, done_words(s)) ||
+          check_answered(r.task.title, s) ||
           check_passed(r.task.title, done_words(s)) ||
           repair_settled(r.task.title, done_words(s)) ||
           result_described(r.task.title, s)
@@ -371,6 +385,40 @@ fn split_results(rows : Array[Row], text : String) -> String {
       }) {
       lines.push(s)
       continue
+    }
+    // 「K1、K2 做好了……L、M 还没做」: a done clause naming other work than
+    // the clauses that are not done counts on its own.
+    let clauses : Array[String] = []
+    for c in divide(s, "[，,；;：:]|…+") {
+      if c.trim() != "" {
+        clauses.push(c.trim().to_owned())
+      }
+    }
+    let done_clause = fn(c : String) {
+      valid_result(c) && !pending_line(c) && rx(done_words(c), "做好了|改好了|修好了|加好了|完成了|已完成|已经|已")
+    }
+    let open_clause = fn(c : String) { pending_line(c) || !valid_result(c) }
+    let named = fn(c : String) -> Array[String] {
+      let codes : Array[String] = []
+      for x in divide(c, "[^A-Za-z0-9]+") {
+        if rx(x, "^[A-Z][0-9]{0,2}$") {
+          codes.push(x)
+        }
+      }
+      codes
+    }
+    if clauses.length() >= 2 && clauses.any(open_clause) && clauses.any(done_clause) {
+      let kept = clauses.filter(fn(c) {
+        done_clause(c) &&
+        !named(c).is_empty() &&
+        !clauses.any(fn(o) { open_clause(o) && named(o).any(fn(k) { named(c).contains(k) }) })
+      })
+      if !kept.is_empty() {
+        for c in kept {
+          lines.push(c)
+        }
+        continue
+      }
     }
     // Retain the affirmative clause only when both clauses refer to
     // distinct known tasks. Never discard a qualification about the same work.
@@ -868,6 +916,16 @@ fn advance(input : Json) -> Json {
       }
     }
   }
+  // Work the person agreed to from an earlier plan (「L：……」「按上面的改法
+  // 做……」「修「……」」), still open.
+  let approved_left = rows
+    .filter(fn(r) {
+      r.task.state == "待办" &&
+      r.follow &&
+      !r.held &&
+      rx(r.task.title, "^[A-Z][0-9]{0,2}：|^(?:照|按|依照|按照)|^(?:修|改|做|加|删|弄|处理)「|^做 [A-Z]")
+    })
+    .map(fn(r) { r.task.title })
   let needs_correction = focus.length() > 0 ||
     (
       unclear &&
@@ -884,7 +942,7 @@ fn advance(input : Json) -> Json {
     (!focused || needs_correction) {
     if sent || flag(input, "continued") {
       decision = "once"
-    } else if flag(input, "wait") || hold_reason(text) || plan_question(text) {
+    } else if flag(input, "wait") || hold_reason(text) || (plan_question(text) && approved_left.is_empty()) {
       decision = "wait"
     } else if flag(input, "notify", fallback=true) && text != "" {
       decision = "block"
@@ -898,6 +956,9 @@ fn advance(input : Json) -> Json {
         "[别漏了·收工核对] " +
         issue +
         " 请对照最新要求，实际纠正或补做并核对结果，不能只道歉或承诺。若已修好，指出对应结果。仅限已获授权、仍可执行的原任务，暂停、取消、受阻或待批准时不要执行。一项做完要接着做其他仍未完成、已获授权的事项，不能只汇报一项就停下。全部做完并核对后，才能说整件事完成。若只剩需要用户批准或只有用户知道的信息，先做完其他能独立完成的部分，再写明还剩哪些事、卡在哪里、下一步是什么。"
+      } else if plan_question(text) {
+        // A new plan waits for the person; work already agreed does not.
+        reminder_for(approved_left)
       } else {
         reminder_for(left)
       }

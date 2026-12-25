@@ -166,6 +166,18 @@ fn mark_unique(
 }
 
 ///|
+/// Like mark_unique, for work named explicitly (codes, quoted items): every
+/// task the sentence names is finished, however many.
+fn mark_named(rows : Array[Row], proof : String, select : (String) -> Bool, manual~ : Bool = false) -> Unit {
+  for r in rows {
+    if r.task.state == "待办" && !r.held && (!r.manual || manual) && select(r.task.title) {
+      r.task.state = "完成"
+      r.task.proof = proof
+    }
+  }
+}
+
+///|
 /// A list needs an explicit summary and evidence for each part of a compound
 /// task. Evidence cannot be reused for an unrelated task sharing a keyword.
 fn grouped_results(rows : Array[Row], text : String) -> Unit {
@@ -488,6 +500,8 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     if mark_unique(rows, proof, fn(t) { stops_doing(t, s) }) {
       continue
     }
+    // 「K1、K2 做好了：……」 names its work before the colon.
+    mark_named(rows, proof, fn(t) { reference_head(t, s) }, manual~)
     // Checks and repairs carry their own words (没有问题、没反应), so they
     // are read before the general negation screen.
     ignore(
@@ -495,7 +509,7 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
         check_passed(t, s) ||
         repair_settled(t, s) ||
         result_described(t, s) ||
-        reference_head(t, s)
+        check_answered(t, s)
       }),
     )
     if s.length() > 220 ||
@@ -532,7 +546,7 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
         // A part cut from 「A、B 都做好了」 is read strictly.
         ignore(mark_unique(rows, proof, fn(t) { verb_finished(t, clause, loose=s == said) }))
       }
-      ignore(mark_unique(rows, proof, fn(t) { reference_done(t, s) }))
+      mark_named(rows, proof, fn(t) { reference_done(t, s) }, manual~)
       ignore(mark_unique(rows, proof, fn(t) { beautified(t, s) || added_like(t, s) }))
     }
     let parts = divide(s, "[，,]|并且|同时|以及|、|和")
@@ -1027,7 +1041,7 @@ fn joint_parts(line : String) -> Array[String] {
   let items : Array[String] = []
   for x in divide(m[1], separator) {
     let item = x.trim(chars=" ，,").to_owned()
-    if item.length() >= 2 {
+    if item.length() >= 2 || rx(item, "^[A-Z][0-9]{0,2}$") {
       items.push(item)
     }
   }
@@ -1077,4 +1091,25 @@ fn added_like(title : String, line : String) -> Bool {
     if c.length() < 2 { "" } else { String::from_array(c[c.length() - 2:].iter().collect()) }
   }
   tail(got) != "" && tail(got) == tail(wanted) && !rx(tail(got), "^(?:一下|一个|东西|部分)$")
+}
+
+///|
+/// 「核对：有没有把GIF放上去」 is done when a sentence names GIF and says
+/// whether it was put up: 「GIF 已经放上去了」 or 「GIF 没放，因为……」.
+fn check_answered(title : String, line : String) -> Bool {
+  let a = captures(title, "^核对：有没有把(.+?)(放上去|放进去|放上|放进|传上去|上传|推送|发布|提交|删掉|删了|加上|加进去|改掉|装上|关掉|打开)$")
+  let b = captures(title, "^核对：(.+?)有没有(上传|推送|发布|提交|加|改|做|修|删|放)(?:好|完)$")
+  let (thing, verb) = if a.length() > 2 {
+    (a[1], a[2])
+  } else if b.length() > 2 {
+    (b[1], b[2])
+  } else {
+    return false
+  }
+  let core = if rx(verb, "^(?:上传|推送|发布|提交)") { verb[:2].to_owned() } else { verb[:1].to_owned() }
+  let flat = sub(flat_key(line), "的", "")
+  flat.contains(sub(flat_key(thing), "的", "")) &&
+  rx(line, core) &&
+  rx(line, "已经|已|了|没|没有|还没|未|不") &&
+  !rx(line, "[？?]|吗(?=[，,。！!]|$)|如果|假如|可能|也许|应该")
 }

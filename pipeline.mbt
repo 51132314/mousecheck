@@ -243,8 +243,31 @@ fn local_user(flow : Flow) -> Unit {
   if text == "" {
     return
   }
+  // 「这个删掉」「把这个关掉」 after a reply about the search box mean the
+  // search box. 「这个按钮」 names its own thing and stays.
+  let topic = if flow.subject is String(s) { s } else { str(input, "subject") }
+  let text = if topic != "" && han_count(topic) >= 2 && topic.length() <= 16 {
+    sub(
+      text, "(这个|那个|它)(?=(?:删|改|去掉|放|加|换|关|打开|弄|修|做|发|传|推|拿|挪|移|撤|装|补|调|吧|[，,。！!？?\\s]|$))",
+      topic,
+    )
+  } else {
+    text
+  }
+  // 「你没把这个放上去吧？」 doubts a particular thing: a check is recorded.
+  // Any other whole question to the assistant is no request.
+  match doubt_check(text) {
+    Some(title) => {
+      add_task(flow, title, text, "本机规则", original=flow.text)
+      return
+    }
+    None => ()
+  }
+  if question_to_assistant(text) {
+    return
+  }
   // 「问话和通过都别记」: a change the program should make is work to do.
-  if !(smart && flag(input, "customGuide")) {
+  if !(smart && flag(input, "customGuide")) && !whole_question(text) {
     for p in message_pieces(text) {
       if prohibition(p) is Some(("change", title, _)) {
         add_task(flow, title, p, "本机规则")
@@ -425,6 +448,54 @@ fn with_topic(piece : String, topic : String, subject : String) -> String? {
   let verb = captures(p, "^(放大|缩小|调大|调小|精简|简化|删掉|去掉)(主体|整体|内容|文字|字体|字|界面|页面)(.*)$")
   if verb.length() > 3 {
     return Some(verb[1] + topic + verb[2] + verb[3])
+  }
+  None
+}
+
+///|
+/// A message asking something as a whole: it ends with 为什么 / 为啥 / 吗 / ？,
+/// or opens with 怎么 / 为什么.
+fn whole_question(text : String) -> Bool {
+  rx(text.trim().to_owned(), "(?:为什么|为啥|怎么回事)[？?]?\\s*$|^(?:怎么|为什么|为啥|咋)|(?:吗|么)[？?]?\\s*$|[？?]\\s*$")
+}
+
+///|
+/// A whole question to the assistant (「你给出方案不算没做完吧？」), not a polite
+/// request (「能不能……？」), a problem (「为什么……没记」, 「……为什么」) or a
+/// doubt about one thing, which are read elsewhere.
+fn question_to_assistant(text : String) -> Bool {
+  let t = text.trim().to_owned()
+  // 「做吧」「先到这里吧」 are not questions; a question mark, 吗, or 「你……吧」 is.
+  rx(t, "[？?]\\s*$|(?:吗|么)\\s*$|^你.{2,30}吧$") &&
+  // 「你能帮我做一个吗」「我想要……」 ask politely for work.
+  !rx(t, "^(?:请|麻烦|帮我)|能不能|可不可以|能否|可以.{0,20}吗|要不要帮|你能|能帮|帮我|我想要|我想|麻烦你|请你|为什么|为啥|怎么|咋") &&
+  !rx(t, "\\n")
+}
+
+///|
+/// 「你没把GIF放上去吧？」 → 「核对：有没有把GIF放上去」; 「上传做好了吗？」 →
+/// 「核对：上传有没有做好」. The person may want it done or want it not done:
+/// either way the assistant is to say how things are.
+fn doubt_check(text : String) -> String? {
+  let t = text.trim(chars=" 。！!").to_owned()
+  let a = captures(
+    t, "^(?:你)?(?:没|没有|是不是没|是不是|有没有)(?:把)?(.{1,20}?)(放上去|放进去|放上|放进|传上去|上传|推送|发布|提交|删掉|删了|加上|加进去|改掉|装上|关掉|打开)(?:了)?(?:吧|吗|么)?[？?]?$",
+  )
+  if a.length() > 2 {
+    let thing = a[1].trim().to_owned()
+    if thing.length() >= 1 && !rx(thing, "^[我你]|[，,。；;！!]") {
+      return Some("核对：有没有把" + thing + sub(a[2], "了$", ""))
+    }
+  }
+  let b = captures(t, "^(.{1,20}?)(上传|推送|发布|提交|加|改|做|修|删|放)(好|完)?了(?:吗|没|没有|么)[？?]?$")
+  if b.length() > 3 {
+    let thing = sub(b[1].trim().to_owned(), "^(?:你|那)?(?:把)?", "")
+    // 「这个改了吗」 asks how things stand, naming nothing; 「……。这个改了吗」
+    // carries another sentence in front.
+    if thing.length() >= 2 &&
+      !rx(thing, "^(?:都|全部|它|这个|那个|这些|那些)$|[，,。；;！!]|(?:这个|那个|它)$") {
+      return Some("核对：" + thing + "有没有" + b[2] + (if b[3] == "" { "好" } else { b[3] }))
+    }
   }
   None
 }
@@ -964,6 +1035,9 @@ fn first_user_pass(flow : Flow) -> Json {
     return finish(flow, "skip")
   }
   if !smart || !custom_guide {
+    // A whole question (「……都记下来了 为什么」) quotes its 别 / 不要; it sets
+    // no rule and takes nothing back.
+    let asked = whole_question(text)
     // 「别把按钮改成红色 要蓝的」「按钮不要红色，要蓝色」: a change of mind.
     match correction(text) {
       Some((thing, was, wanted)) => {
@@ -974,7 +1048,7 @@ fn first_user_pass(flow : Flow) -> Json {
       }
       None => ()
     }
-    let rules = message_pieces(text).filter_map(fn(p) {
+    let rules = message_pieces(if asked { "" } else { text }).filter_map(fn(p) {
       match prohibition(p) {
         Some(("restraint", verb, object)) => Some((verb, object))
         _ => None

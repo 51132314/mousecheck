@@ -869,3 +869,85 @@ test "talking about a task is not a new task; a plan waiting for a yes is not st
   inspect(desk_send(d, false, "**改法 K**\n- **K1（标题写清楚）**：标题带上每一条的开头。\n\nK1 要按上面的改法做吗？"), content="")
   assert_true(desk_send(d, false, "导出我看了一下。要我继续吗？").contains("把导出改成 CSV"))
 }
+
+///|
+test "questions to the assistant, doubts as checks, corrections of the last message, why at the end, and 这个" {
+  let titles = fn(d : Desk) { d.items.map(fn(i) { str(i, "title") + (if flag(i, "done") { ":done" } else { "" }) }).join(" | ") }
+  let d = desk()
+  ignore(desk_send(d, true, "你给出方案不算没做完吧？"))
+  inspect(titles(d), content="")
+  ignore(desk_send(d, true, "也不是说不算没做完 就是不要催"))
+  inspect(titles(d), content="给出方案不要催")
+  let why = desk()
+  ignore(desk_send(why, true, "刚才给出方案……那一条 和 不要催 都记下来了 为什么"))
+  inspect(titles(why), content="排查给出方案那一条和不要催都记下来")
+  let up = desk()
+  ignore(desk_send(up, true, "你没把GIF放上去吧？"))
+  inspect(titles(up), content="核对：有没有把GIF放上去")
+  ignore(desk_send(up, false, "GIF 已经放上去了，在 README 开头。"))
+  inspect(titles(up), content="核对：有没有把GIF放上去:done")
+  let secret = desk()
+  ignore(desk_send(secret, true, "你没把密码放上去吧？"))
+  ignore(desk_send(secret, false, "没有，密码没放上去，只放了截图。"))
+  inspect(titles(secret), content="核对：有没有把密码放上去:done")
+  let upload = desk()
+  ignore(desk_send(upload, true, "上传做好了吗？"))
+  inspect(titles(upload), content="核对：上传有没有做好")
+  for q in ["改好了吗？", "要我把导出改成 CSV 吗？"] {
+    let v = desk()
+    ignore(desk_send(v, true, q))
+    inspect(titles(v), content="")
+  }
+  let polite = desk()
+  ignore(desk_send(polite, true, "能不能把导出改成 CSV？"))
+  inspect(titles(polite), content="把导出改成 CSV")
+  // 「这个」 is the thing the reply was about, or stays.
+  let it = desk()
+  ignore(desk_send(it, true, "给首页加一个搜索框"))
+  ignore(desk_send(it, false, "搜索框加好了，放在右上角。"))
+  ignore(desk_send(it, true, "这个删掉"))
+  inspect(titles(it), content="给首页加一个搜索框:done | 搜索框删掉")
+  let bare = desk()
+  ignore(desk_send(bare, true, "这个删掉"))
+  inspect(titles(bare), content="这个删掉")
+  let button = desk()
+  ignore(desk_send(button, true, "这个按钮 能不能改成蓝色"))
+  inspect(titles(button), content="这个按钮改成蓝色")
+}
+
+///|
+test "a reply answering codes one by one, with labels from earlier replies" {
+  let d = desk()
+  ignore(desk_send(d, false, "**改法 K**\n- **K1（标题写清楚）**：标题带上每一条的开头。\n- **K2（展开能看到我当时说的）**：附上提议。\n\nK1、K2 要按上面的改法做吗？"))
+  ignore(desk_send(d, true, "先等等"))
+  ignore(desk_send(d, false, "**改法 M（给出方案时不催）**\n- 问句里有改法就不催。\n- **N1**：问我的话不记。\n- **N3**：为什么结尾的不算指令。\n\nK1、K2、M、N1、N3，要按上一条说的改法都做吗？哪几处不做或要改，直接说。"))
+  ignore(desk_send(d, true, "k1：每条分开记 不要挤到一起 “这个”怎么修 m：你怎么知道这些是代号 另外一部分通过 n1：会漏吗？ n3：为啥类结尾应该是排查类吧 没提到的通过"))
+  inspect(
+    d.items.map(fn(i) { str(i, "title") }).join(" | "),
+    content="K1：标题写清楚（每条分开记 不要挤到一起） | M：给出方案时不催（部分通过） | K2：展开能看到我当时说的",
+  )
+  // 「都做」 to codes defined across replies records each, with its label.
+  let all = desk()
+  ignore(desk_send(all, false, "- **R1（几个代号都勾）**：……"))
+  ignore(desk_send(all, true, "嗯"))
+  ignore(desk_send(all, false, "- **R2（前半句照算）**：……\n\nR1、R2，要按改法做吗？哪几处不做或要改，直接说。"))
+  ignore(desk_send(all, true, "都做"))
+  inspect(all.items.map(fn(i) { str(i, "title") }).join(" | "), content="R1：几个代号都勾 | R2：前半句照算")
+}
+
+///|
+test "several codes done in one report, a done clause before a not-done one, and agreed work still reminded" {
+  let run = fn(report : String) {
+    let d = desk()
+    ignore(desk_send(d, false, "**改法**\n- **K1（每条分开记）**：……\n- **K2（展开能看到提议）**：……\n- **L（评论待办不记）**：……\n- **M（给出方案时不催）**：……\n\nK1、K2、L、M 要按上面的改法做吗？"))
+    ignore(desk_send(d, true, "都做"))
+    let reply = desk_send(d, false, report)
+    (d.items.map(fn(i) { if flag(i, "done") { "✔" } else { "○" } }).join(""), reply)
+  }
+  let (one, r1) = run("K1、K2、L、M 都做好了：……\n\n**改法 O**\n- **O（逐条回复）**：……\n\nO 要按上面的改法做吗？")
+  inspect(one, content="✔✔✔✔")
+  inspect(r1, content="")
+  let (two, r2) = run("K1、K2 做好了：……L、M 还没做。\n\n**改法 O**\n- **O（逐条回复）**：……\n\nO 要按上面的改法做吗？")
+  inspect(two, content="✔✔○○")
+  assert_true(r2.contains("L：评论待办不记") && r2.contains("M：给出方案时不催") && !r2.contains("K1"))
+}

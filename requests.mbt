@@ -10,7 +10,7 @@ fn brief(text : String) -> String {
     .to_owned()
   let name = sub(
     sub(
-      simple, "^(?:我想要|我想|我们可以|能不能|能否|麻烦|再|也|还|请|你再|你|另外|顺手|帮忙|同时|希望|记得|就|需要|然后|给我|请你|要|帮我|把这个|这个)+",
+      simple, "^(?:我想要|我想|我们可以|能不能|能否|麻烦|再|也|还|请|你再|你|另外|顺手|帮忙|同时|希望|记得|就|需要|然后|给我|请你|要|帮我)+",
       "",
     ),
     "(?:可以吗|好吗|行吗|吧|一下|一下子)$",
@@ -64,7 +64,7 @@ fn context_request(s : String) -> String {
     return ""
   }
   let m = captures(
-    s, "^(?:为什么|怎么|这个|那个)?([\\u4e00-\\u9fa5A-Za-z0-9]{0,18}?(?:弹窗|弹框|对话框|窗口|按钮|菜单|标题栏|图标|列表|页面|搜索框|提示框|面板))(?:看起来|显得|长得|这么|那么|有点|太|很|真|不好看|难看|丑|显眼|突兀|奇怪|大|小|了|啊|呢|的)*[，,。？?！! \\t]+(?:请|帮我|把它|能不能)*(?:改成|改为|换成|调整为)([^。；;？?\\n]{2,40})[。！!？?]?$",
+    s, "^(?:为什么|怎么)?((?:这个|那个)?[\\u4e00-\\u9fa5A-Za-z0-9]{0,18}?(?:弹窗|弹框|对话框|窗口|按钮|菜单|标题栏|图标|列表|页面|搜索框|提示框|面板))(?:看起来|显得|长得|这么|那么|有点|太|很|真|不好看|难看|丑|显眼|突兀|奇怪|大|小|了|啊|呢|的)*[，,。？?！! \\t]+(?:请|帮我|把它|能不能)*(?:改成|改为|换成|调整为)([^。；;？?\\n]{2,40})[。！!？?]?$",
   )
   if m.length() == 0 {
     return ""
@@ -297,6 +297,15 @@ fn reported_or_example(piece : String) -> Bool {
 /// CSV」「这个怎么改」), or about the assistant (「你怎么没改」), is not one.
 fn problem_question(v : String) -> String {
   let q = v.trim(chars=" ？?！!。啊呀呢吧").to_owned()
+  // 「刚才给出方案……那一条 和 不要催 都记下来了 为什么」: what happened, then
+  // why: an investigation of it.
+  let why = captures(q, "^(.{3,60}?)\\s*(?:为什么|为啥)$")
+  if why.length() > 1 && !rx(why[1], "^(?:为什么|为啥|怎么)") {
+    let what = sub(sub(sub(why[1], "^(?:刚才|刚刚|可是|但是)+", ""), "…+|\\s+|[「」“”\"]", ""), "(?:了|呢|啊)+$", "")
+    if han_count(what) >= 3 {
+      return "排查" + what
+    }
+  }
   // 「它怎么不勾」「怎么又不记了」 ask about the window: the titles those
   // problems already have.
   let clause = divide(q, "\\s+|吗|[。！!；;]")
@@ -387,9 +396,10 @@ fn plain_request(v : String, tray : Bool) -> String {
     v, "^([\\p{Script=Han}A-Za-z0-9 ._-]{2,20}?)(?:也|都)?(放进去|放上去|放进|加上|加进去|删掉|去掉|换掉|补上|推上去|传上去|发出去|装上|关掉|撤掉|挪走|移走|拿掉)(?:吧|啊|呀)?$",
   )
   if first.length() > 2 &&
+    // 「这个删掉」 keeps its 这个 when nothing tells what it is.
     !rx(
       first[1].trim().to_owned(),
-      "^(?:这|那|它|这个|那个|这些|那些|这里|那里|都|全部)$|^[我你]|(?:这个|那个|这些|那些|它|这里|那里)$|(?:已经|已)$|\\p{Script=Han}\\s+\\p{Script=Han}",
+      "^(?:都|全部)$|^[我你]|(?:已经|已)$|\\p{Script=Han}\\s+\\p{Script=Han}",
     ) {
     return brief(v)
   }
