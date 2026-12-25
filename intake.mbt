@@ -178,7 +178,9 @@ fn desktop_capture(input : Json) -> Json {
   }
   if numbered_items(t) is Some(items) {
     for item in items {
-      add(brief(item), item)
+      if !reported_or_example(item) {
+        add(brief(item), item)
+      }
     }
     return result
   }
@@ -190,7 +192,9 @@ fn desktop_capture(input : Json) -> Json {
   let pieces = independent(t)
   if pieces.length() > 1 {
     for item in pieces {
-      add(brief(item), item)
+      if !reported_or_example(item) {
+        add(brief(item), item)
+      }
     }
     return result
   }

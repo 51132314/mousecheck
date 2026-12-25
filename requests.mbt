@@ -275,7 +275,28 @@ fn fault_request(text : String) -> String {
 }
 
 ///|
+/// A piece of a user message that reports work done (「做好了」「加好了」
+/// 「搜索框搞定了」「好了」) or only gives examples (「……之类的」「比如……」).
+/// Neither asks for anything.
+fn reported_or_example(piece : String) -> Bool {
+  let p = piece.trim(chars=" 。！!～~").to_owned()
+  // 「确认一下导出完成了」 asks for a check; it does not report.
+  (
+    !rx(p, "^(?:请|帮我|再|你)*(?:确认|检查|看看|看一下|核对|查一下|查查|问一下|测试)") &&
+    rx(
+      p, "(?:做好|加好|改好|弄好|写好|修好|装好|调好|换好|删好|处理好|做完|弄完|改完|写完|加完|搞定|完成)(?:了|啦)$|^好(?:了|啦)$",
+    )
+  ) ||
+  rx(p, "^(?:比如|例如|譬如|举个例子)|(?:之类的?|之类的话|这类话|这样的话|等等)$")
+}
+
+///|
 fn plain_request(v : String, tray : Bool) -> String {
+  // 「加一个导出功能，比如导出成 CSV」: the example clause is not the request.
+  let v = sub(v, "[，,]\\s*(?:比如|例如|譬如|举个例子)[^。；;]*$", "")
+  if reported_or_example(v) {
+    return ""
+  }
   if v.length() < 2 ||
     v.length() > 1500 ||
     v.has_prefix("#") ||

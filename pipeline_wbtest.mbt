@@ -580,3 +580,18 @@ test "spoken lead words before a problem stay out of its 排查 title" {
     inspect(record(lead + "导出按钮点了没反应"), content="排查导出按钮点了没反应")
   }
 }
+
+///|
+test "reports of work done and examples in a user message are not recorded" {
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  for text in ["做好了 加好了 改好了 好了 之类的", "做好了", "好了", "搜索框搞定了", "比如加一个搜索框", "等你改好了"] {
+    inspect(record(text), content="")
+  }
+  inspect(record("加一个导出功能，比如导出成 CSV"), content="加一个导出功能")
+  inspect(record("确认一下导出完成了"), content="确认一下导出完成了")
+  inspect(record("给首页加一个搜索框"), content="给首页加一个搜索框")
+}
