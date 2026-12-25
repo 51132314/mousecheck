@@ -276,7 +276,18 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     if agreed.length() > 0 {
       remember(mem, "asked", agreed.join("\n"), now)
     }
-  } else if asked != "" && (short_yes(text) || leading_yes(text)) {
+  } else if asked != "" &&
+    (
+      short_yes(text) ||
+      leading_yes(text) ||
+      (
+        // 「都做」 picks every listed option when there is a list; otherwise it
+        // agrees to everything asked, when any number it states fits.
+        listed == "" &&
+        all_yes(text) >= 0 &&
+        (all_yes(text) == 0 || all_yes(text) == asked.split("\n").count())
+      )
+    ) {
     // A short yes records what was asked, or what the reply recommended.
     let titles = asked.split("\n").map(fn(t) { t.to_owned() }).collect()
     for title in titles {
@@ -701,9 +712,10 @@ fn asked_actions(text : String) -> Array[String] {
   }
   let concrete : Array[String] = []
   for q in questions {
-    let a = permission_action(q)
-    if a != "" && !concrete.contains(a) {
-      concrete.push(a)
+    for a in split_actions(permission_action(q)) {
+      if !concrete.contains(a) {
+        concrete.push(a)
+      }
     }
   }
   if concrete.length() > 0 {
@@ -724,6 +736,29 @@ fn asked_actions(text : String) -> Array[String] {
     [marked]
   } else {
     []
+  }
+}
+
+///|
+/// 「把导出改成 CSV，再给首页加一个搜索框」 asks for two things, recorded
+/// apart as they are when the person says them. A clause that does not start
+/// with an action (「，文件名带上日期」) stays with the one before it.
+fn split_actions(action : String) -> Array[String] {
+  if action == "" {
+    return []
+  }
+  let verbs = "(?:把|给|在|加|改|删|修|补|做|写|换|调|添加|增加|去掉|检查|测试|更新|整理|发布|推送|上传)"
+  let out : Array[String] = []
+  for part in divide(action, "\\s*(?:[，,；;、]\\s*(?:再|然后|并且|并|顺便|另外|还要|同时|也)?|(?:再|然后|顺便)|和)(?=" + verbs + ")") {
+    let p = part.trim(chars=" ，,。").to_owned()
+    if p.length() >= 2 {
+      out.push(p)
+    }
+  }
+  if out.length() < 2 {
+    [action]
+  } else {
+    out
   }
 }
 
@@ -812,6 +847,22 @@ fn marked_before(text : String, first_question : String) -> String {
 fn leading_yes(text : String) -> Bool {
   let m = captures(text.trim().to_owned(), "^([^\\s，,。！!]+)[\\s，,。！!]+(.+)$")
   m.length() > 2 && short_yes(m[1])
+}
+
+///|
+/// 「都做」「全都做」「两个都做吧」: agreeing to everything asked. Returns the
+/// number stated (0 when none), or -1 when the text is not such a yes.
+fn all_yes(text : String) -> Int {
+  let m = captures(
+    sub(text, "\\s+", ""), "^(?:那|好|行|可以)?[，,]?(?:这|那)?([两三四五六七八九几]|[2-9])?(?:个|件|项|条|样|处)?(?:都|全都|全部|全)(?:做|要|改|弄|办|修|搞|加)(?:吧|了|啊|呀|哈)?[！!。~～]*$",
+  )
+  if m.length() < 2 {
+    -1
+  } else if m[1] == "" || m[1] == "几" {
+    0
+  } else {
+    ordinal_value(m[1])
+  }
 }
 
 ///|

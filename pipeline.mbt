@@ -535,7 +535,7 @@ fn not_a_task(piece : String) -> Bool {
 /// question (「能不能……？」) is kept whole, as the intake keeps it.
 fn task_text(text : String) -> String {
   let whole = text.trim().to_owned()
-  if not_a_task(whole) || short_yes(whole) {
+  if not_a_task(whole) || short_yes(whole) || all_yes(whole) >= 0 {
     return ""
   }
   if asking(whole) {

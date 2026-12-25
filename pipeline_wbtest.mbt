@@ -595,3 +595,25 @@ test "reports of work done and examples in a user message are not recorded" {
   inspect(record("确认一下导出完成了"), content="确认一下导出完成了")
   inspect(record("给首页加一个搜索框"), content="给首页加一个搜索框")
 }
+
+///|
+test "都做 agrees like 可以, and a question asking for two things records two" {
+  let agree = fn(question : String, yes : String) {
+    let d = desk()
+    ignore(desk_send(d, false, question))
+    ignore(desk_send(d, true, yes))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  let q = "要我把导出改成 CSV，再给首页加一个搜索框吗？"
+  for yes in ["可以", "都做", "全都做", "都做吧", "两个都做", "全做"] {
+    inspect(agree(q, yes), content="把导出改成 CSV | 给首页加一个搜索框")
+  }
+  // A number that does not fit names something else.
+  inspect(agree(q, "三个都做"), content="")
+  inspect(agree("要我把导出改成 CSV 吗？", "都做"), content="把导出改成 CSV")
+  // A clause that is not an action stays with the one before it.
+  inspect(agree("要我把导出改成 CSV，文件名带上日期吗？", "可以"), content="把导出改成 CSV，文件名带上日期")
+  // With listed options, 都做 still picks every option.
+  inspect(agree("有两个方案：\n1. 加搜索框\n2. 改导出\n要我两个都做吗？", "都做"), content="加搜索框 | 改导出")
+  inspect(agree("我看了一下。", "都做"), content="")
+}
