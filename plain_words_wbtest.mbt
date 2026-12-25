@@ -316,3 +316,39 @@ let plain_pairs : Array[(String, String, Bool)] = [
   ("把重要的按钮改成蓝色", "重要的按钮已经改成蓝色了。", true),
   ("把不同的按钮改成一样的颜色", "不同的按钮已经改成一样的颜色了。", true),
 ]
+
+///|
+test "a question followed by its scope or the next step still asks; ranges are spelled out" {
+  let text = "**改法**\n- **B1**：「别」在「错」后面。\n- **B2（最要紧）**：不要钱。\n- **B3**：别动的。\n\n要我按上面的改法修 B1 到 B3 和 T1 吗？T6 用第三版加补充，T8 也一起做。修完我打第 27 轮的包给你跑自检。"
+  let labels : Map[String, String] = Map([("T1", "长期规矩不记"), ("T6", "看上一条回复"), ("T8", "叮嘱过还改了")])
+  inspect(closing_codes(text).join(","), content=(
+    #|B1,B2,B3,T1,T6,T8
+  ))
+  inspect(asked_actions(text, labels~).join(" | "), content=(
+    #|B1：「别」在「错」后面 | B2：不要钱 | B3：别动的 | T1：长期规矩不记 | T6：看上一条回复 | T8：叮嘱过还改了
+
+  ))
+}
+
+///|
+test "a status in brackets or a supplement does not rename a code" {
+  let text = "- **T1（重写）**：不看有没有「任何」，看「不要」的是什么。\n- **T6 补充**：判断你是不是刚发了文件。\n- **B4（最要紧）**：地方放在前面的说法。"
+  inspect(code_definitions(text).map(fn(x) { x.0 + "=" + x.1 }).join(" | "), content=(
+    #|T1=不看有没有「任何」 | B4=地方放在前面的说法
+  ))
+}
+
+///|
+test "S1 到 S4 都做好了 ticks the codes between" {
+  inspect(
+    talk([
+      (false, "- **S1**：你修吧\n- **S2**：修吧后面跟着别的话\n- **S3**：冒号后面那句\n- **S4**：你有按照X做吗\n\n要我按改法做 S1 到 S4 吗？"),
+      (true, "都做"),
+      (false, "S1 到 S4 都做好了。"),
+    ]),
+    content=(
+      #|✔S1：你修吧 | ✔S2：修吧后面跟着别的话 | ✔S3：冒号后面那句 | ✔S4：你有按照X做吗
+
+    ),
+  )
+}

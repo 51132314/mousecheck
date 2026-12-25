@@ -104,3 +104,8 @@ extern "js" fn all_matches(s : String, pattern : String) -> FixedArray[String] =
 /// ignored; [] when it is not there.
 extern "js" fn around(s : String, needle : String) -> FixedArray[String] =
   #| (s, needle) => { const i = s.toLowerCase().indexOf(needle.toLowerCase()); return i < 0 || !needle ? [] : [s.slice(0, i), s.slice(i + needle.length)] }
+
+///|
+/// 「B1 到 B4」「B1–B4」「T1~T9」 as 「B1、B2、B3、B4」.
+extern "js" fn expand_code_ranges(s : String) -> String =
+  #| (s) => s.replace(/(?<![A-Za-z0-9])([A-Z])([0-9]{1,2})\s*(?:到|至|-|–|—|~|～)\s*\1?([0-9]{1,2})(?![0-9])/gu, (all, l, a, b) => { const x = +a, y = +b; if (!(y > x) || y - x > 20) return all; const out = []; for (let i = x; i <= y; i++) out.push(l + i); return out.join('、') })

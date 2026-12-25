@@ -1074,7 +1074,8 @@ fn bare_done(text : String) -> String? {
 /// must be named, so 「S1 做好了」 does not finish 「做 R、S1 这两处」.
 fn reference_done(title : String, line : String) -> Bool {
   // 「K1：标题写清楚」 is done by 「K1 做好了」; 「修「X」」 by a sentence that
-  // names X and says it is fixed.
+  // names X and says it is fixed. 「S1 到 S4 都做好了」 names S2 and S3 too.
+  let line = expand_code_ranges(line)
   let coded = captures(title, "^([A-Z][0-9]{0,2})：")
   if coded.length() > 1 {
     return rx(line, "(?<![A-Za-z0-9])" + coded[1] + "(?![A-Za-z0-9])") &&

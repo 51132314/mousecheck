@@ -838,6 +838,12 @@ fn permission_action(last : String) -> String {
   )
     .trim(chars=" ，,。")
     .to_owned()
+  // 「按改法做 S1、S2、S3」 names coded work; it is recorded code by code.
+  if rx(
+      title, "^(?:(?:照|按|依照|按照)着?.{0,8}?(?:修法|方案|改法|做法|办法|思路|步骤|计划))?(?:都|全部|一起)?(?:做|改|修|加|弄|处理)\\s*(?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+$",
+    ) {
+    return ""
+  }
   if title.length() < 2 ||
     title.length() > 60 ||
     rx(title, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|^(?:照|按|就)?(?:这|那|上面|下面|以上|上述)[一二两三四五六七八九十几]*(?:点|项|条|处|个|些|样)|(?:这|那|上面|以上|上述)[一二两三四五六七八九十几]+(?:点|项|条|处|个|些)|^把?(?:这些|那些|上面这些|以上)(?:都|全部|一起)?(?:改|做|修|处理|弄)|这么(?:做|办|改)$|^(?:继续|做|改|开始|动手|开工|开干|干|进行|执行|处理|修|弄|搞|接着做|开始做|动手做)(?:吗|吧)?$|哪|什么|怎么|多少|几个") {
@@ -850,6 +856,14 @@ fn permission_action(last : String) -> String {
 /// The questions a reply ends with, last sentence first back to the first
 /// sentence that is not a question.
 fn closing_questions(text : String) -> Array[String] {
+  closing_parts(text).0
+}
+
+///|
+/// The questions a reply ends with, and what follows them only to widen what
+/// is asked (「T6 用第三版加补充，T8 也一起做。」) or to say what comes next
+/// (「修完我打第 27 轮的包给你跑自检。」). Code ranges are spelled out.
+fn closing_parts(text : String) -> (Array[String], Array[String]) {
   let sentences : Array[String] = []
   for line in text.split("\n") {
     for piece in divide(line.trim().to_owned(), "(?<=[。！!？?；;])") {
@@ -865,14 +879,39 @@ fn closing_questions(text : String) -> Array[String] {
     rx(sentences[sentences.length() - 1], "^.{0,24}(?:直接说|告诉我|说一声|随时说|跟我说)[。！!～~]*$") {
     ignore(sentences.pop())
   }
+  // At most three sentences after the questions: what else the questions
+  // cover, or what happens once they are answered.
+  let scope : Array[String] = []
+  let mut back = 0
+  while back < 3 && sentences.length() > 1 {
+    let last = sentences[sentences.length() - 1]
+    if rx(last, "[？?]$") {
+      break
+    }
+    let widens = rx(last, "(?<![A-Za-z0-9])[A-Z][0-9]{0,2}(?![A-Za-z0-9])") && last.length() <= 60
+    let next = rx(
+      last, "^(?:修完|改完|做完|弄完|写完|做好|改好|修好|完成|通过|自检通过|测试通过|然后|之后|接着|到时|等你)",
+    )
+    if !(widens || next) {
+      break
+    }
+    if widens {
+      scope.insert(0, expand_code_ranges(last))
+    }
+    ignore(sentences.pop())
+    back = back + 1
+  }
   let out : Array[String] = []
   for i = sentences.length() - 1; i >= 0; i = i - 1 {
     if !rx(sentences[i], "[？?]$") {
       break
     }
-    out.insert(0, sentences[i])
+    out.insert(0, expand_code_ranges(sentences[i]))
   }
-  out
+  if out.is_empty() {
+    return ([], [])
+  }
+  (out, scope)
 }
 
 ///|
@@ -905,7 +944,14 @@ fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Arra
     "" => ""
     r => r
   }
-  let each = if refer != "" { each_referred(text, last, refer, labels~) } else { [] }
+  // Codes named after the question (「T8 也一起做」) are asked too.
+  let widened = if refer != "" && referred_keys(refer).any(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }) {
+    let extra = closing_parts(text).1.map(fn(s) { referred_keys(s).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }).join("、") })
+    refer + " " + extra.filter(fn(e) { e != "" }).join("、")
+  } else {
+    refer
+  }
+  let each = if refer != "" { each_referred(text, last, widened, labels~) } else { [] }
   if each.length() > 0 {
     return each
   }
@@ -969,14 +1015,16 @@ fn each_referred(text : String, question : String, refer : String, labels? : Map
         let m = captures(
           l, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" + code + "(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
         )
-        if m.length() > 2 {
+        if m.length() > 2 && !status_word(sub(m[1], "[（(][^）)]*[）)]", "").trim().to_owned()) {
           let named = captures(m[1], "[（(]([^）)]{2,24})[）)]")
+          let named = if named.length() > 1 && status_word(named[1]) { FixedArray::make(0, "") } else { named }
+          // The last definition in the reply wins (the proposal after the
+          // list of problems).
           label = if named.length() > 1 {
             named[1]
           } else {
             sub(m[2].replace_all(old="**", new=""), "[。；;].*$", "")
           }
-          break
         }
       }
       let label = label.trim(chars=" ：:").to_owned()
@@ -1072,6 +1120,13 @@ fn referred_action(question : String) -> String {
   if ba.length() > 2 {
     let object = ba[1].trim().to_owned()
     return if referred_keys(object).is_empty() { "" } else { ba[2] + object }
+  }
+  // 「要我按上面的改法修 B1、B2 和 T1 吗？」 → 修 B1、B2 和 T1
+  let coded = captures(
+    q, "^(?:要我|需要我|要不要我?|要不我)?(?:(?:照|按|依照|按照)着?.{0,16}?)?" + verb + "\\s*((?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+)(?:都|也|一起|全部)?(?:吗|么)[？?]$",
+  )
+  if coded.length() > 2 && !referred_keys(coded[2]).is_empty() {
+    return coded[1] + " " + coded[2].trim(chars=" 、，,").to_owned()
   }
   // 「要我按这三点改吗？」 → 按这三点改; 「要我按上面的改法改吗？」 → 按上面的改法改
   let by = captures(
@@ -1477,8 +1532,11 @@ fn code_definitions(text : String) -> Array[(String, String)] {
     let m = captures(
       raw, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?([A-Z][0-9]{0,2})(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
     )
-    if m.length() > 3 {
+    // 「**T6 补充**：……」 adds to T6; it does not rename it.
+    if m.length() > 3 && !status_word(sub(m[2], "[（(][^）)]*[）)]", "").trim().to_owned()) {
       let named = captures(m[2], "[（(]([^）)]{2,24})[）)]")
+      // 「**T1（重写）**」: the brackets say how it changed, not what it is.
+      let named = if named.length() > 1 && status_word(named[1]) { FixedArray::make(0, "") } else { named }
       // 「**改法 L**」 alone: the line after it says what it is.
       let rest = if m[3].trim() == "" && i + 1 < lines.length() {
         sub(lines[i + 1], "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
@@ -1506,7 +1564,12 @@ fn code_definitions(text : String) -> Array[(String, String)] {
       if d.length() < 4 {
         break
       }
+      if status_word(sub(d[2], "[（(][^）)]*[）)]", "").trim().to_owned()) {
+        tail = d[3]
+        continue
+      }
       let named = captures(d[2], "[（(]([^）)]{2,24})[）)]")
+      let named = if named.length() > 1 && status_word(named[1]) { FixedArray::make(0, "") } else { named }
       let label = if named.length() > 1 {
         named[1]
       } else {
@@ -1521,6 +1584,15 @@ fn code_definitions(text : String) -> Array[(String, String)] {
     }
   }
   out
+}
+
+///|
+/// 「重写」「第三版」「可选」「补充」: how a proposal changed or how much it
+/// matters, not what it is.
+fn status_word(s : String) -> Bool {
+  rx(
+    s.trim().to_owned(), "^(?:重写|改写|再改|再收紧|收紧|第[一二三四五六七八九十0-9]+版|新版|可选|必做|补充|追加|再补充|部分通过|通过|已改|待批|修订|更新|新增|备选|推荐|建议|再改一版|最要紧|要紧|重要|最重要|优先|紧急|顺带)$",
+  )
 }
 
 ///|
@@ -1556,9 +1628,9 @@ fn labels_json(labels : Map[String, String]) -> String {
 /// The codes in the reply's closing question (「K1、K2、L、M，要按上面的改法
 /// 都做吗？」).
 fn closing_codes(text : String) -> Array[String] {
-  let questions = closing_questions(text)
+  let (questions, scope) = closing_parts(text)
   let out : Array[String] = []
-  for q in questions {
+  for q in questions + scope {
     for x in divide(q, "[^A-Za-z0-9]+") {
       if rx(x, "^[A-Z][0-9]{0,2}$") && !out.contains(x) {
         out.push(x)
