@@ -381,6 +381,7 @@ fn split_results(rows : Array[Row], text : String) -> String {
           stops_doing(r.task.title, done_words(s)) ||
           absence_done(r.task.title, s) ||
           revert_done(r.task.title, s) ||
+          label_done(r.task.title, s) ||
           check_answered(r.task.title, s) ||
           check_passed(r.task.title, done_words(s)) ||
           repair_settled(r.task.title, done_words(s)) ||

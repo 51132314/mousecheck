@@ -397,3 +397,20 @@ test "codes listed under a done report are ticked one by one" {
     #|○B1：错别字 | ○B2：不要钱 | ○B3：别动的
   ))
 }
+
+///|
+test "a coded task is ticked by most of what it is about, when only one fits" {
+  let plan = "**改法**\n- **K1**：首页的按钮改成蓝色。\n- **K2**：设置页的按钮改成蓝色。\n\n要我按上面的改法改 K1 和 K2 吗？"
+  let out : Array[String] = []
+  for report in ["首页的按钮改成蓝色了。", "首页按钮现在是蓝的了。", "按钮都改成蓝色了。", "设置页按钮也是蓝的了。", "首页按钮还没改成蓝色。", "我明白首页按钮要改成蓝色了。"] {
+    out.push(report + " " + talk([(false, plan), (true, "可以"), (false, report)]))
+  }
+  inspect(out.join("\n"), content=(
+    #|首页的按钮改成蓝色了。 ✔K1：首页的按钮改成蓝色 | ○K2：设置页的按钮改成蓝色
+    #|首页按钮现在是蓝的了。 ✔K1：首页的按钮改成蓝色 | ○K2：设置页的按钮改成蓝色
+    #|按钮都改成蓝色了。 ○K1：首页的按钮改成蓝色 | ○K2：设置页的按钮改成蓝色
+    #|设置页按钮也是蓝的了。 ○K1：首页的按钮改成蓝色 | ✔K2：设置页的按钮改成蓝色
+    #|首页按钮还没改成蓝色。 ○K1：首页的按钮改成蓝色 | ○K2：设置页的按钮改成蓝色
+    #|我明白首页按钮要改成蓝色了。 ○K1：首页的按钮改成蓝色 | ○K2：设置页的按钮改成蓝色
+  ))
+}

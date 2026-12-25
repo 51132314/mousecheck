@@ -438,6 +438,41 @@ fn absence_done(title : String, line : String) -> Bool {
 }
 
 ///|
+/// The words that say what a coded task is about: its description without
+/// punctuation, 的 / 了 and the like, and the action words (改成, 加上 …).
+/// 「首页的按钮改成蓝色」 → 「首页按钮蓝色」.
+fn label_keys(label : String) -> String {
+  let t = sub(label, "…$", "")
+  let t = sub(t, "改成|改为|换成|变成|调成|设成|设置成|修改|加上|添加|增加|删掉|删除|去掉|修复|不当|当成", "")
+  let t = sub(t, "[^\\p{Script=Han}A-Za-z0-9]", "")
+  sub(t, "[的了是在把将和与及或也都就还会要个一这那些着过吗呢吧啊被让给]", "")
+}
+
+///|
+/// 「K1：首页的按钮改成蓝色」 is done by a sentence that names no code but has
+/// most of what it is about and says it is done: 「首页按钮现在是蓝的了」.
+/// Only one open task may fit (mark_unique); 「按钮都改成蓝色了」 fits neither
+/// K1 nor K2 well enough and ticks nothing.
+fn label_done(title : String, line : String) -> Bool {
+  let m = captures(title, "^[A-Z][0-9]{0,2}：(.+)$")
+  if m.length() < 2 ||
+    rx(line, "(?<![A-Za-z0-9])[A-Z][0-9]{0,2}(?![A-Za-z0-9])") ||
+    !rx(line, "做好了|改好了|修好了|完成了|弄好了|加好了|搞定了|好了|已经|不再|不会再|现在.{0,24}了|了[。！!～~]*$") ||
+    rx(
+      line, "还没|尚未|还未|没做|没改|一半|部分|等你|待确认|如果|假如|比如|例如|打算|准备|计划|下一步|明白|知道|收到|了解|需要|应该|要改|要换|会改|会换|得改|[?？]|吗(?:[。！!]|$)",
+    ) {
+    return false
+  }
+  let keys = label_keys(m[1]).to_array()
+  if keys.length() < 3 {
+    return false
+  }
+  let said = flat_key(line)
+  let hit = keys.filter(fn(c) { said.contains_char(c) }).length()
+  hit >= 3 && hit * 4 >= keys.length() * 3
+}
+
+///|
 /// 「撤回对 a.txt 的修改」 is done when the reply says the file was put back or
 /// never changed; 「恢复 a.txt」 when it says the file is back.
 fn revert_done(title : String, line : String) -> Bool {
@@ -547,7 +582,7 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     let proof = said
     let s = done_words(s)
     if mark_unique(rows, proof, fn(t) {
-        stops_doing(t, s) || absence_done(t, proof) || revert_done(t, proof)
+        stops_doing(t, s) || absence_done(t, proof) || revert_done(t, proof) || label_done(t, proof)
       }) {
       continue
     }
