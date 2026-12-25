@@ -12,6 +12,10 @@
 
 **[在浏览器里试试](https://51132314.github.io/mousecheck/)**：不用安装，打开就能看别漏了怎么记、怎么拦、怎么打勾。页面里运行的是同一份 MoonBit 引擎，全部在浏览器里计算，不联网。
 
+![演示：你交代了两件事，AI 说「做好了」其实只做了一件，别漏了把漏掉的那件挑出来，提醒它补上](docs/demo.gif)
+
+演示里的对话是示例；小窗里的记录、提醒和打勾，都是别漏了程序离线跑出来的实际判断。
+
 ## 下载与使用
 
 [下载 mousecheck v0.9.3 完整包](https://github.com/51132314/mousecheck/releases/download/v0.9.3/mousecheck.zip)
@@ -249,6 +253,8 @@ node check.cjs demo.txt --strict
 | [Node.js](https://nodejs.org/) | 运行 MoonBit 编译出的引擎，由用户自行安装，不随包分发 | MIT |
 | .NET Framework 4.8 与 WPF | Windows 自带的运行库，不随包分发 | Windows 系统组件 |
 | [Codex 官方命令说明](https://learn.chatgpt.com/docs/cli/reference#codex-queue) | 按文档中的排队命令实现 Codex 催办 | 文档参考，未复制代码 |
+| [得意黑 Smiley Sans](https://github.com/atelier-anchor/smiley-sans) | 演示 GIF 的标题和字幕字体，只出现在图片里，不随包分发 | SIL OFL 1.1 |
+| [思源黑体 Noto Sans CJK](https://github.com/notofonts/noto-cjk) | 演示 GIF 的界面文字，只出现在图片里，不随包分发 | SIL OFL 1.1 |
 
 未移植或复制其他项目的代码。部分收工核对规则参考了作者此前自用的 Codex 收工审核脚本的思路，该脚本由作者自行编写，未公开，也不在本仓库中。
 
