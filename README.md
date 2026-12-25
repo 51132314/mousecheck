@@ -18,7 +18,7 @@
 
 ## 下载与使用
 
-[下载 mousecheck v0.9.3 完整包](https://github.com/51132314/mousecheck/releases/download/v0.9.3/mousecheck.zip)
+[下载 mousecheck v1.0.0 完整包](https://github.com/51132314/mousecheck/releases/download/v1.0.0/mousecheck.zip)
 
 1. 在 Windows 10 / 11 上将 Node.js 20 或更新版本安装到默认位置。解压，双击「别漏了.exe」。
 2. 点「接入编程工具」，选择开发工具和项目。普通模式可直接使用，智能模式需要先配置模型。普通模式目前只认中文，中文里夹英文名词没问题；英文对话请用智能模式。接入范围见下方表格。
