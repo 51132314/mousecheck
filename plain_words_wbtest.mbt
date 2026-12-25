@@ -414,3 +414,39 @@ test "a coded task is ticked by most of what it is about, when only one fits" {
     #|我明白首页按钮要改成蓝色了。 ○K1：首页的按钮改成蓝色 | ○K2：设置页的按钮改成蓝色
   ))
 }
+
+///|
+test "a promise that only points at a list adds nothing" {
+  let out : Array[String] = []
+  for t in ["发布时我会做这几件事：", "我会做下面这些事：", "我会处理以下几项：", "我会做如下修改：", "我会改以下按钮的颜色。"] {
+    out.push(t + " " + talk([(true, "好"), (false, t + "\n1. 推送提交\n2. 发布")]))
+  }
+  inspect(out.join("\n"), content=(
+    #|发布时我会做这几件事： 
+    #|我会做下面这些事： 
+    #|我会处理以下几项： 
+    #|我会做如下修改： 
+    #|我会改以下按钮的颜色。 ○改以下按钮的颜色
+  ))
+}
+
+///|
+test "questions without 我 and 「X 要一起挂上吗」 are asked too" {
+  let reply = "1.0 准备好了。\n\n要按上面这样推送并发布 v1.0.0 吗？演示视频（2.3 MB）要一起挂在发布页上吗？"
+  inspect(talk([(false, reply), (true, "可以")]), content=(
+    #|○推送并发布 v1.0.0 | ○演示视频一起挂在发布页上
+  ))
+  let out : Array[String] = []
+  for q in ["这样要改吗？", "要把导出改成 CSV 吗？", "截图要一起放进 README 吗？", "你要一起挂上吗？"] {
+    out.push(q + " " + talk([(false, "说明写好了。\n\n" + q), (true, "可以")]))
+  }
+  inspect(out.join("\n"), content=(
+    #|这样要改吗？ 
+    #|要把导出改成 CSV 吗？ ○把导出改成 CSV
+    #|截图要一起放进 README 吗？ ○截图一起放进 README
+    #|你要一起挂上吗？ 
+  ))
+  inspect(talk([(false, "**改法 V1**\n- 选项目就能接上。\n\n要按 V1 把接入改成选项目就能用吗？"), (true, "改吧"), (false, "V1 改好了。")]), content=(
+    #|✔按 V1 把接入改成选项目就能用
+  ))
+}

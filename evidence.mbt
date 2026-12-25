@@ -1127,7 +1127,12 @@ fn reference_done(title : String, line : String) -> Bool {
     title, "^(?:(?:照|按|依照|按照)着?.{0,8}?(?:修法|方案|改法|做法|办法|思路|步骤|计划))?(?:做|改|修|加|弄|处理)\\s*(.+)$",
   )
   if m.length() < 2 {
-    return false
+    // 「按 V1 把接入改成选项目就能用」 is done by 「V1 改好了」.
+    let codes = referred_keys(title).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") })
+    return !codes.is_empty() &&
+      codes.all(fn(k) { rx(line, "(?<![A-Za-z0-9])" + k + "(?![A-Za-z0-9])") }) &&
+      rx(line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好") &&
+      !rx(line, "一半|部分|还差|还剩|只(?:做|改|修)")
   }
   let keys = referred_keys(m[1])
   // 「这两处」 also names 「R、S1 这两处」 when the report counts them.

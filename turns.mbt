@@ -823,11 +823,13 @@ fn kept_watch(input : Json) -> Json {
 ///|
 /// The action one question asks permission for, or "" when it is vague.
 fn permission_action(last : String) -> String {
+  // 「要按上面这样推送并发布 v1.0.0 吗？」「要把导出改成 CSV 吗？」 ask too,
+  // without 我.
   let m = captures(
-    last, "(?:要我|要不要我?|需要我|要不我)(.{2,80}?)(?:吗|么)?[？?]\\s*$",
+    last, "(?:要我|要不要我?|需要我|要不我|^要(?=按|照|把|给|在|先|再|一起|顺便))(.{2,80}?)(?:吗|么)?[？?]\\s*$",
   )
   if m.length() < 2 {
-    return ""
+    return thing_question(last)
   }
   // 「README 里那一节，要不要也补上这批说法？」: the place before the question
   // says where; it stays in the title.
@@ -857,11 +859,21 @@ fn permission_action(last : String) -> String {
     title, "^(?:照|按|就|依照|按照)?着?(?:上面|这个|那个|刚才|前面|你说的|我说的|上述|以上|这样|那样)的?(?:修法|方案|改法|做法|办法|思路|说的|讲的|步骤|计划)?来?[，,、]\\s*",
     "",
   )
+  // 「按上面这样推送并发布 v1.0.0」: the reference names no work, the action
+  // after it does.
+  let title = sub(
+    title, "^(?:照|按|就|依照|按照)着?(?:上面|刚才|前面|上述|以上)?(?:这样|那样|说的|列的|写的)?的?(?:修法|方案|改法|做法|办法|思路|步骤|计划)?来?\\s*(?=(?:推送|发布|提交|打包|上传|部署|合并|更新|改|修|做|加|删|写|装|挂|发|放))",
+    "",
+  )
     .trim(chars=" ，,。")
     .to_owned()
-  // 「按改法做 S1、S2、S3」 names coded work; it is recorded code by code.
+  // 「按改法做 S1、S2、S3」「按 W2、W3 修」 name coded work and nothing else;
+  // it is recorded code by code.
   if rx(
       title, "^(?:(?:照|按|依照|按照)着?.{0,8}?(?:修法|方案|改法|做法|办法|思路|步骤|计划))?(?:都|全部|一起)?(?:做|改|修|加|弄|处理)\\s*(?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+$",
+    ) ||
+    rx(
+      title, "^(?:照|按|依照|按照)?着?\\s*(?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+(?:都|全部|一起)?(?:做|改|修|加|弄|处理)?$",
     ) {
     return ""
   }
@@ -876,6 +888,25 @@ fn permission_action(last : String) -> String {
     return ""
   }
   title
+}
+
+///|
+/// 「演示视频（2.3 MB）要一起挂在发布页上吗？」: a question whether a named
+/// thing should be put somewhere, sent or added, as the work it asks about
+/// (「演示视频一起挂在发布页上」). 「这样要改吗？」 names nothing and is "".
+fn thing_question(q : String) -> String {
+  let t = sub(sub(q.trim().to_owned(), "\\*\\*", ""), "[（(][^）)]*[）)]", "")
+  let m = captures(
+    t, "^(.{2,24}?)\\s*(?:也|还)?(?:要|需要)((?:一起|也|顺便|同时|一并)?(?:挂|放|加|发|推|上传|附上|附|带上|提交|装|写进|放进|贴)[^？?，,]{0,30}?)(?:吗|么)[？?]\\s*$",
+  )
+  if m.length() < 3 {
+    return ""
+  }
+  let thing = m[1].trim(chars=" ，,").to_owned()
+  if rx(thing, "^(?:这样|那样|这个|那个|它|这|那|是否|要不要)$|[我你？?]|^(?:那|那么|好|另外|还有|然后|如果)") {
+    return ""
+  }
+  thing + m[2].trim().to_owned()
 }
 
 ///|
@@ -1182,7 +1213,7 @@ fn referred_action(question : String) -> String {
   let verb = "(做|改|修|加|弄|处理)"
   // 「要我把这三处都改了吗？」 → 改这三处
   let ba = captures(
-    q, "^(?:要我|需要我|要不要我?|要不我)?把(.{1,30}?)(?:都|全部|全|一起)?" + verb + "(?:了|掉|好|一下)?(?:吗|么)[？?]$",
+    q, "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?把(.{1,30}?)(?:都|全部|全|一起)?" + verb + "(?:了|掉|好|一下)?(?:吗|么)[？?]$",
   )
   if ba.length() > 2 {
     let object = ba[1].trim().to_owned()
@@ -1190,14 +1221,14 @@ fn referred_action(question : String) -> String {
   }
   // 「要我按上面的改法修 B1、B2 和 T1 吗？」 → 修 B1、B2 和 T1
   let coded = captures(
-    q, "^(?:要我|需要我|要不要我?|要不我)?(?:(?:照|按|依照|按照)着?.{0,16}?)?" + verb + "\\s*((?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+)(?:都|也|一起|全部)?(?:吗|么)[？?]$",
+    q, "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?(?:(?:照|按|依照|按照)着?.{0,16}?)?" + verb + "\\s*((?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+)(?:都|也|一起|全部)?(?:吗|么)[？?]$",
   )
   if coded.length() > 2 && !referred_keys(coded[2]).is_empty() {
     return coded[1] + " " + coded[2].trim(chars=" 、，,").to_owned()
   }
   // 「要我按这三点改吗？」 → 按这三点改; 「要我按上面的改法改吗？」 → 按上面的改法改
   let by = captures(
-    q, "^(?:要我|需要我|要不要我?|要不我)?((?:照|按|依照|按照)着?.{1,16}?)(?:都|全部|一起)?" + verb + "(?:吗|么)[？?]$",
+    q, "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?((?:照|按|依照|按照)着?.{1,16}?)(?:都|全部|一起)?" + verb + "(?:吗|么)[？?]$",
   )
   if by.length() > 2 {
     let how = by[1].trim().to_owned()
