@@ -289,17 +289,51 @@ fn cause_stated(text : String) -> String {
     .filter(fn(l) { l != "" })
     .collect()
   let sentences : Array[String] = []
+  let mut fenced = false
   for line in lines {
-    for piece in divide(line, "(?<=[。！!；;])") {
-      if piece.trim() != "" {
-        sentences.push(piece.trim().to_owned())
+    if line.has_prefix("\u0060\u0060\u0060") || line.has_prefix("~~~") {
+      fenced = !fenced
+      continue
+    }
+    if fenced || line.has_prefix(">") {
+      continue
+    }
+    for piece in divide(line, "(?<=[。！!；;？?])") {
+      let p = piece.trim().to_owned()
+      // Examples and suppositions state no cause.
+      if p != "" && !rx(p, "比如|例如|举例|示例|假如|如果|假设") {
+        sentences.push(p)
       }
     }
   }
   let unsure = "还没|没有找到|没找到|未找到|不清楚|不确定|可能|也许|大概|似乎|好像|应该是|估计|猜|疑似|怀疑|吗(?=[\\s。！!，,]|$)|[?？]"
+  // An explanation that commits to what happened: no guess and no plan.
+  let explains = fn(t : String) {
+    han_count(t) >= 6 &&
+    !rx(t, unsure) &&
+    !rx(t, "准备|打算|将会|我会|下一步|计划|还在查|没查到|查不到")
+  }
   for i, s in sentences {
+    // 「为什么又没记」 as a heading or a sentence, answered right after it.
+    if rx(s, "为什么|为啥|怎么会") &&
+      !rx(s, "吗|么(?=[？?]|$)|可能|也许|要不要|要我|需要我|查查|查一下|看看") &&
+      i + 1 < sentences.length() {
+      let next = sub(sentences[i + 1], "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
+      if explains(next) {
+        return s + " " + next
+      }
+    }
     if rx(s, unsure) {
       continue
+    }
+    // 「没记上是因为单字母代号被漏掉了」: a cause given with 因为 / 由于 that
+    // names something going wrong.
+    let because = captures(s, "(?:是因为|因为|由于)(.+)$")
+    if because.length() > 1 &&
+      han_count(because[1]) >= 6 &&
+      explains(s) &&
+      rx(because[1], "没|漏|错|不|无法|失败|问题|缺|少|只(?:认|看|有|要)|太") {
+      return s
     }
     let m = captures(
       s, "(?:找到|查明|查清|查到|定位到)(?:了)?(?:原因|根源|问题所在)了?[：:，,。]?\\s*(.*)$|(?:原因|根源)(?:找到|查明|查清)了[：:，,。]?\\s*(.*)$|(?:原因是|原因在于|是因为|问题出在|根源是|根源在于)(.+)$",
@@ -535,7 +569,12 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     }
   }
   if !custom {
-    let proof = cause_stated(usable)
+    // The whole reply is read for the cause: a cause often quotes the
+    // person (「你说的……」) or says what did not happen.
+    let proof = match cause_stated(usable) {
+      "" => cause_stated(str(input, "text"))
+      p => p
+    }
     if proof != "" {
       match diagnosed(rows, proof) {
         Some(r) => {

@@ -392,3 +392,23 @@ test "a miss made good in the same sentence is done" {
   }
   inspect(status_after("给首页加一个搜索框", "搜索框刚才忘了加，现在去加。"), content="open")
 }
+
+///|
+test "an investigation is done when a why is answered or a cause is given with 因为" {
+  let title = "排查待办漏记"
+  for
+    reply in [
+      "**你那句「可以」为什么又没记**\n- 我问的是「Q 要按上面的改法做吗？」，代号「Q」只有一个字母。\n- 我做 P 的时候要求代号至少两个字，结果单字母的漏掉了。",
+      "为什么没划掉？「排查」这类待办要说出原因才勾，程序只认几种说法。",
+      "没记上是因为单字母代号被漏掉了。", "这条没记，是由于程序不认「按你说的改」。",
+    ] {
+    inspect(status_after(title, reply), content="done")
+  }
+  for
+    reply in [
+      "可能是因为单字母代号被漏掉了。", "为什么没记？我还在查。", "要不要我查查为什么？",
+      "因为你说了可以，所以我先改了。", "为什么没记？下一步我会去看代码。",
+    ] {
+    inspect(status_after(title, reply), content="open")
+  }
+}
