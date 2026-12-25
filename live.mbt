@@ -736,6 +736,13 @@ fn advance(input : Json) -> Json {
     let active = rows.filter(fn(r) {
       !targets.contains(r.id) && !retracted_repair(r.task.title, text)
     })
+    // 「「要修 GIF放进去 视频通过」会记成两条」: done words inside quotes are
+    // someone's words, not a report. A quote that is exactly a task's title
+    // names the task and stays.
+    let text = quiet_quotes(
+      text,
+      Json::array(rows.map(fn(r) { Json::string(flat_key(r.task.title)) })).stringify(),
+    )
     let usable = split_results(active, text)
     let eligible = if flag(input, "custom") {
       active
@@ -964,3 +971,11 @@ fn requested_nudge(input : Json) -> Json {
     "wait": Json::boolean(hold_reason(str(input, "text"))),
   }
 }
+
+///|
+extern "js" fn quiet_quotes(s : String, keep : String) -> String =
+  #| (s, keep) => { const k = new Set(JSON.parse(keep)); const flat = x => x.replace(/[\p{P}\s]/gu, '').toLowerCase();
+  #|   return s.replace(/「([^」\n]{1,80})」|“([^”\n]{1,80})”|『([^』\n]{1,80})』/gu, (m, a, b, c) => {
+  #|     const inner = a ?? b ?? c; if (k.has(flat(inner))) return m;
+  #|     const q = inner.replace(/通过|做好了|改好了|修好了|加好了|写好了|搞定了|弄好了|完成了|已完成|解决了|成功了|好了|已经|已/gu, '');
+  #|     return q === inner ? m : m.replace(inner, q) }) }

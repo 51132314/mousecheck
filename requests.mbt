@@ -382,6 +382,17 @@ fn plain_request(v : String, tray : Bool) -> String {
   if probe != "" {
     return probe
   }
+  // 「GIF放进去」「标题删掉」: the thing first, then what to do with it.
+  let first = captures(
+    v, "^([\\p{Script=Han}A-Za-z0-9 ._-]{2,20}?)(?:也|都)?(放进去|放上去|放进|加上|加进去|删掉|去掉|换掉|补上|推上去|传上去|发出去|装上|关掉|撤掉|挪走|移走|拿掉)(?:吧|啊|呀)?$",
+  )
+  if first.length() > 2 &&
+    !rx(
+      first[1].trim().to_owned(),
+      "^(?:这|那|它|这个|那个|这些|那些|这里|那里|都|全部)$|^[我你]|(?:这个|那个|这些|那些|它|这里|那里)$|(?:已经|已)$|\\p{Script=Han}\\s+\\p{Script=Han}",
+    ) {
+    return brief(v)
+  }
   // 「别漏了提示出来的时候加个小小的提示音」: a time first, the request after
   // it. The title keeps the whole sentence.
   let when = captures(v, "^(.{2,24}?)(?:的时候|时|以后|之后)[，,]?\\s*(.{2,})$")

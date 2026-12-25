@@ -38,7 +38,7 @@ fn recall(mem : Map[String, Json], key : String, now : Double) -> (String, Doubl
 fn is_bare_action(line : String) -> Bool {
   rx(
     line.trim().to_owned(),
-    "^(?:(?:那|就|你|赶紧|快|直接|现在|继续|帮我|先|去|给我|请|赶快|赶忙|再|接着)\\s*)*(?:做|弄|改|加|搞|修|处理|优化|安排)(?:一下|一个|起来|下)?[吧呀啦啊哦呢嘛！!。 ]*$",
+    "^(?:(?:那|就|你|赶紧|快|直接|现在|继续|帮我|先|去|给我|请|赶快|赶忙|再|接着|要)\\s*)*(?:做|弄|改|加|搞|修|处理|优化|安排)(?:一下|一个|起来|下)?[吧呀啦啊哦呢嘛！!。 ]*$",
   )
 }
 
@@ -268,6 +268,7 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   let (listed, _) = recall(mem, "options", now)
   let (choosing, _) = recall(mem, "choosing", now)
   let (asked, _) = recall(mem, "asked", now)
+  let (problems, _) = recall(mem, "problems", now)
   // 「都做」 picks every listed option only when the reply asks to choose
   // among them; after a list that only explains, it agrees to what was asked.
   let all_of_list = listed != "" && choosing == "1"
@@ -277,13 +278,16 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
       remember(mem, "options", found.join("\n"), now)
       remember(mem, "choosing", if offers_choice(text, found.length()) { "1" } else { "" }, now)
     }
+    // Problems the reply found are what a bare 「修」 next refers to; a new
+    // reply without any clears them.
+    remember(mem, "problems", found_problems(text).join("\n"), now)
     let agreed = asked_actions(text)
     if agreed.length() > 0 {
       remember(mem, "asked", agreed.join("\n"), now)
     }
   } else if asked != "" &&
     (
-      short_yes(text) ||
+      bare_yes(text) ||
       leading_yes(text) ||
       (
         // 「都做」 picks every listed option when there is a list; otherwise it
@@ -414,6 +418,12 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   }
   let titles = strings(intent, "titles")
   let titles = if titles.is_empty() && bare && offered != "" { [offered] } else { titles }
+  // 「刚才核对时发现一个问题：……」 then 「修」: each problem becomes a repair.
+  let titles = if titles.is_empty() && bare && problems != "" {
+    problems.split("\n").map(fn(t) { t.to_owned() }).collect()
+  } else {
+    titles
+  }
   let active = flag(input, "active")
   for title in titles {
     // Keep the actual short reply for display, but deduplicate by its resolved subject.
@@ -713,7 +723,7 @@ fn closing_questions(text : String) -> Array[String] {
 fn asked_actions(text : String) -> Array[String] {
   let questions = closing_questions(text)
   if questions.is_empty() {
-    return []
+    return conditional_offer(text)
   }
   let concrete : Array[String] = []
   for q in questions {
@@ -748,6 +758,22 @@ fn asked_actions(text : String) -> Array[String] {
   } else {
     []
   }
+}
+
+///|
+/// 「这两处要修的话，我再写改法给你看。」 offers to do something without asking:
+/// the thing it names, as work to do (「修这两处」).
+fn conditional_offer(text : String) -> Array[String] {
+  for s in captures_all_sentences(text) {
+    let m = captures(s, "^(.{1,30}?)(?:要|需要|想)?(修|改|做|加|删)的话[，,]?\\s*我(?:再|就|会)")
+    if m.length() > 2 {
+      let object = sub(m[1], "^(?:那|如果|要是)", "").trim(chars=" ，,").to_owned()
+      if object.length() >= 2 && !rx(object, "^(?:这个|那个|它|这样|那样)$|[我你]") {
+        return [m[2] + object]
+      }
+    }
+  }
+  []
 }
 
 ///|
@@ -925,7 +951,61 @@ fn marked_before(text : String, first_question : String) -> String {
 /// 「可以 网页解释文字太多了吧」: a yes first, then more to read.
 fn leading_yes(text : String) -> Bool {
   let m = captures(text.trim().to_owned(), "^([^\\s，,。！!]+)[\\s，,。！!]+(.+)$")
-  m.length() > 2 && short_yes(m[1])
+  m.length() > 2 && bare_yes(m[1])
+}
+
+///|
+/// A yes, or a bare 「修」「要改」「做吧」 that agrees to the work just
+/// mentioned without naming it.
+fn bare_yes(text : String) -> Bool {
+  short_yes(text) ||
+  rx(
+    text.trim().to_owned(), "^(?:那|就|那就|好|行)?[，, ]*(?:要|就|赶紧|快|直接|现在|帮我|先|去|给我|请|再|接着)*(?:修|改|做|弄|搞)(?:一下|下|好)?[吧呀啦啊哦！!。~～ ]*$",
+  )
+}
+
+///|
+/// Problems a reply reports having found, as repairs: 「发现一个问题：单字母
+/// 代号被漏掉了」 gives 「修复单字母代号被漏掉」. A list after 「发现几个问题：」
+/// gives one each. None when the reply says there is none, guesses or asks.
+fn found_problems(text : String) -> Array[String] {
+  let out : Array[String] = []
+  let repair = fn(p : String) {
+    let p = sub(sub(p.trim().to_owned().replace_all(old="**", new=""), "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", ""), "[，,；;。！!].*$", "")
+    let p = sub(sub(p, "^(?:就是|是|那就是)", ""), "(?:了|的问题)$", "").trim().to_owned()
+    if han_count(p) >= 3 && p.length() <= 30 && !out.contains("修复" + p) {
+      out.push("修复" + p)
+    }
+  }
+  let mut listing = false
+  for raw in text.split("\n") {
+    let line = raw.trim().to_owned()
+    if listing {
+      if rx(line, "^(?:[-*•]\\s+|\\d{1,2}[.、)）]\\s*)") {
+        repair(line)
+        continue
+      }
+      if line != "" {
+        listing = false
+      }
+    }
+    for s in divide(line, "(?<=[。！!；;])") {
+      if rx(s, "没(?:有)?(?:发现|什么|任何)?(?:问题|毛病|bug)|没问题|不是问题|如果|假如|比如|可能|也许|吗|[？?]") {
+        continue
+      }
+      if rx(s, "(?:发现|查到|看到|注意到|还有)(?:了)?(?:两|三|几|一些)个?(?:小)?(?:问题|毛病|bug)[：:]\\s*$") {
+        listing = true
+        continue
+      }
+      let m = captures(
+        s, "(?:发现|查到|看到|注意到)(?:了)?(?:一个|个|一处)?(?:小)?(?:问题|毛病|bug|漏洞)[：:，,]\\s*(.{2,60})|(?:有|还有)(?:一个|个|一处)(?:小)?(?:问题|毛病|bug)[：:，,]\\s*(.{2,60})|问题(?:出)?在于?[：:]?\\s*(.{2,60})",
+      )
+      if m.length() > 3 {
+        repair(m[1] + m[2] + m[3])
+      }
+    }
+  }
+  out
 }
 
 ///|

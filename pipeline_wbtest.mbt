@@ -805,3 +805,33 @@ test "the window's feedback check: natural requests and natural evidence" {
   ignore(desk_send(d, false, "管理窗口已经改成圆角。标题右键菜单已换成鼠尾草绿。"))
   inspect(d.items.filter(fn(i) { flag(i, "done") }).length(), content="2")
 }
+
+///|
+test "a bare 修 / 改 refers to what the reply offered or found; pieces that are requests stay apart" {
+  let after = fn(reply : String, said : String) {
+    let d = desk()
+    ignore(desk_send(d, false, reply))
+    ignore(desk_send(d, true, said))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  inspect(after("按 I 改完，会记成两条。这两处要修的话，我再写改法给你看。", "要修 GIF放进去 视频通过"), content="修这两处 | GIF放进去")
+  inspect(after("我刚才核对的时候发现一个问题：单字母代号被漏掉了，所以没记上。", "修"), content="修复单字母代号被漏掉")
+  inspect(after("我核对了一遍，发现几个问题：\n- 导出按钮点了没反应\n- 标题被挡住了\n你看要不要处理。", "修吧"), content="修复导出按钮点了没反应 | 修复标题被挡住")
+  inspect(after("要我把导出改成 CSV 吗？", "改"), content="把导出改成 CSV")
+  // Nothing found or offered: nothing to record.
+  inspect(after("我核对了一遍，没发现问题。", "修"), content="")
+  inspect(after("今天先到这里。", "修"), content="")
+  let record = fn(text : String) {
+    let d = desk()
+    ignore(desk_send(d, true, text))
+    d.items.map(fn(i) { str(i, "title") }).join(" | ")
+  }
+  // The thing first, then what to do with it.
+  inspect(record("GIF放进去"), content="GIF放进去")
+  inspect(record("标题删掉"), content="标题删掉")
+  inspect(record("GIF放进去了"), content="")
+  // Each piece a request: apart. An approval among them is left out.
+  inspect(record("修复登录 再加个搜索框"), content="修复登录 | 加搜索框")
+  inspect(record("GIF放进去 视频通过"), content="GIF放进去")
+  inspect(record("把标题改成蓝色 字体加粗"), content="把标题改成蓝色 字体加粗")
+}

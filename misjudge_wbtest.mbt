@@ -455,3 +455,14 @@ test "A 和 B 都加好了 reports each; 美化 X and 加 X close by what change
     content="open,open",
   )
 }
+
+///|
+test "done words inside quotes are someone's words, not a report" {
+  inspect(
+    status_after("修，GIF放进去", "按 I 改完，「要修 GIF放进去 视频通过」会记成两条：「修这两处」「GIF放进去」，「视频通过」不记。"),
+    content="open",
+  )
+  // A quote that is exactly the task's title names it.
+  inspect(status_after("让测试全部通过", "「让测试全部通过」做好了。"), content="done")
+  inspect(status_after("把导出改成 CSV", "「把导出改成 CSV」已经做好了。"), content="done")
+}

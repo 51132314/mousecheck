@@ -255,7 +255,46 @@ fn desktop_capture(input : Json) -> Json {
       }
       continue
     }
+    // 「修复登录 再加个搜索框」: when every piece between spaces or commas is a
+    // request of its own, each is recorded apart. Otherwise the pieces stay
+    // together, so 「这个按钮 能不能改成蓝色」 keeps what it is about.
+    let groups = request_pieces(v, tray)
+    if groups.length() > 1 {
+      for g in groups {
+        add(plain_request(g, tray), g)
+      }
+      continue
+    }
     add(plain_request(v, tray), v)
   }
   result
+}
+
+///|
+extern "js" fn split_keep(s : String, pattern : String) -> FixedArray[String] =
+  #| (s, pattern) => s.split(new RegExp('(' + pattern + ')', 'u'))
+
+///|
+/// The pieces of one part when each is a request by itself; [] otherwise.
+fn request_pieces(v : String, tray : Bool) -> Array[String] {
+  let segs = split_keep(v.trim().to_owned(), "[\\s，,]+")
+  if segs.length() < 3 {
+    return []
+  }
+  let pieces : Array[String] = []
+  for i, seg in segs {
+    if i % 2 == 0 && seg.trim() != "" {
+      pieces.push(seg.trim().to_owned())
+    }
+  }
+  // A piece telling what went wrong or how things are (「导出失败」「记录和
+  // 忽略有相同的短语」) is no request, even when it opens with a verb.
+  if pieces.length() < 2 ||
+    pieces.any(fn(p) {
+      plain_request(p, tray) == "" ||
+      rx(p, "(?:失败|报错|出错|错误|异常|不了|不显示|没反应|打不开|没用|有问题)了?$|有(?:相同|重复)|是一样")
+    }) {
+    return []
+  }
+  pieces
 }

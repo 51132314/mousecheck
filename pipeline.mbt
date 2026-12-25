@@ -256,6 +256,26 @@ fn local_user(flow : Flow) -> Unit {
       (smart && flag(input, "customGuide")) ||
       (!smart && (edited || flag(input, "editedIgnore")))
     ) {
+    // 「修复登录 再加个搜索框」: pieces that are each a request are read one by
+    // one, before the whole message could be taken as one.
+    let groups = request_pieces(text, false)
+    if groups.length() > 1 {
+      for g in groups {
+        let plan = desktop_capture({
+          "text": Json::string(g),
+          "rows": core_rows(flow.list),
+          "smart": Json::boolean(smart),
+          "words": prop(input, "words"),
+          "ignore": prop(input, "ignore"),
+          "defaults": prop(input, "defaults"),
+        })
+        let ops = plan_ops({ "plan": prop(plan, "rows"), "rows": core_rows(flow.list), "writer": "本机规则" })
+        for op in array_field(ops, "ops") {
+          apply_op(flow, op)
+        }
+      }
+      return
+    }
     let out = capture({ "text": Json::string(text), "rows": core_rows(flow.list) })
     if flag(out, "changed") {
       for op in array_field(out, "ops") {
@@ -612,7 +632,7 @@ fn not_a_task(piece : String) -> Bool {
   rx(p, "会不会|会[^，。,]{0,30}(?:吗|么|呢)[？?]?$") ||
   rx(p, "^那[^，。,]{0,30}呢[？?]?$") ||
   rx(
-    p, "^(?!确保|让|使|保证|要|请|帮我|需要|必须|得|直到|直至)[^，。,]{0,40}通过(?:了|啦|吧)?[。！!～~]*$",
+    p, "^(?!确保|让|使|保证|要|请|帮我|需要|必须|得|直到|直至)[^，。,\\s]{0,40}通过(?:了|啦|吧)?[。！!～~]*$",
   )
 }
 
@@ -622,7 +642,7 @@ fn not_a_task(piece : String) -> Bool {
 /// question (「能不能……？」) is kept whole, as the intake keeps it.
 fn task_text(text : String) -> String {
   let whole = text.trim().to_owned()
-  if not_a_task(whole) || short_yes(whole) || all_yes(whole) >= 0 {
+  if not_a_task(whole) || bare_yes(whole) || all_yes(whole) >= 0 {
     return ""
   }
   if asking(whole) {
@@ -636,7 +656,7 @@ fn task_text(text : String) -> String {
   }
   let kept : Array[String] = []
   for i, p in pieces {
-    if not_a_task(p) || (i == 0 && short_yes(p)) {
+    if not_a_task(p) || (i == 0 && bare_yes(p)) {
       continue
     }
     kept.push(p)
