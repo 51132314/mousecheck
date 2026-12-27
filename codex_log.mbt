@@ -49,8 +49,16 @@ fn codex_event(input : Json) -> Json {
     "continued": "1",
     "scope": Json::string(str(input, "scope")),
     "at": Json::string(at),
-    "hook_event_name": Json::string(if user { "UserPromptSubmit" } else { "Stop" }),
+    "hook_event_name": Json::string(
+      if user {
+        "UserPromptSubmit"
+      } else {
+        "Stop"
+      },
+    ),
   }
-  event[if user { "prompt" } else { "last_assistant_message" }] = Json::string(body)
+  event[if user { "prompt" } else { "last_assistant_message" }] = Json::string(
+    body,
+  )
   { "engine": "mousecheck/moonbit", "event": Json::object(event) }
 }

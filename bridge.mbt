@@ -30,7 +30,9 @@ fn bridge_config(input : Json) -> Json {
   let app = str(input, "app")
   let exe = str(input, "exe")
   if rx(exe, unsafe_path) {
-    return engine_reply({ "error": "请将程序放在不含特殊符号的路径。" })
+    return engine_reply({
+      "error": "请将程序放在不含特殊符号的路径。",
+    })
   }
   if app == "opencode" {
     return engine_reply({ "template": Json::string(opencode_plugin) })
@@ -62,7 +64,13 @@ fn bridge_config(input : Json) -> Json {
             {
               "type": "command",
               "command": Json::string("\"" + exe + "\"" + tail),
-              "timeout": Json::number(if app == "gemini" { 50000.0 } else { 50.0 }),
+              "timeout": Json::number(
+                if app == "gemini" {
+                  50000.0
+                } else {
+                  50.0
+                },
+              ),
             },
           ],
         },
@@ -82,7 +90,9 @@ fn project_config(input : Json) -> Json {
   let google = flag(input, "google")
   let exe = str(input, "exe")
   if rx(exe, unsafe_path) {
-    return engine_reply({ "error": "请把小窗放在名称不含特殊符号的目录。" })
+    return engine_reply({
+      "error": "请把小窗放在名称不含特殊符号的目录。",
+    })
   }
   let command = "powershell.exe -NoProfile -NonInteractive -Command \"& '" +
     exe +
@@ -209,7 +219,7 @@ fn convert_event(input : Json) -> Json {
   }
   if app == "copilot" &&
     (
-      (e.get("stopHookActive") is Some(True)) ||
+      e.get("stopHookActive") is Some(True) ||
       (
         text_field(event, "stop_reason") != "" &&
         text_field(event, "stop_reason") != "end_turn"
@@ -244,8 +254,16 @@ fn convert_event(input : Json) -> Json {
     return fail
   }
   e["session_id"] = Json::string("link/" + app + "/" + id)
-  e["hook_event_name"] = Json::string(if user { "UserPromptSubmit" } else { "Stop" })
-  e[if user { "prompt" } else { "last_assistant_message" }] = Json::string(value)
+  e["hook_event_name"] = Json::string(
+    if user {
+      "UserPromptSubmit"
+    } else {
+      "Stop"
+    },
+  )
+  e[if user { "prompt" } else { "last_assistant_message" }] = Json::string(
+    value,
+  )
   engine_reply({ "ok": true, "event": Json::object(e) })
 }
 
@@ -275,8 +293,14 @@ fn our_command(s : String) -> Bool {
 fn command_strings(j : Json, out : Array[String]) -> Unit {
   match j {
     String(s) => if our_command(s) { out.push(s) }
-    Array(a) => for x in a { command_strings(x, out) }
-    Object(m) => for _, v in m { command_strings(v, out) }
+    Array(a) =>
+      for x in a {
+        command_strings(x, out)
+      }
+    Object(m) =>
+      for _, v in m {
+        command_strings(v, out)
+      }
     _ => ()
   }
 }
@@ -394,19 +418,29 @@ fn bridge_merge(input : Json) -> Json {
     return if have.trim() == "" || have.contains(plugin_marker) {
       engine_reply({ "text": Json::string(config) })
     } else {
-      engine_reply({ "error": "这个位置已经有一个同名文件，没有改动。" })
+      engine_reply({
+        "error": "这个位置已经有一个同名文件，没有改动。",
+      })
     }
   }
-  let ours = @json.parse(config) catch { _ => return engine_reply({ "error": "接入配置有误。" }) }
+  let ours = @json.parse(config) catch {
+    _ => return engine_reply({ "error": "接入配置有误。" })
+  }
   if have.trim() == "" {
     return engine_reply({ "text": Json::string(pretty(ours)) })
   }
   let parsed = @json.parse(have) catch {
-    _ => return engine_reply({ "error": "原来的配置文件读不懂（可能写了注释），没有改动。" })
+    _ =>
+      return engine_reply({
+        "error": "原来的配置文件读不懂（可能写了注释），没有改动。",
+      })
   }
   match merge_hooks(parsed, ours) {
     Some(m) => engine_reply({ "text": Json::string(pretty(m)) })
-    None => engine_reply({ "error": "原来的配置文件格式和预期不一样，没有改动。" })
+    None =>
+      engine_reply({
+        "error": "原来的配置文件格式和预期不一样，没有改动。",
+      })
   }
 }
 
@@ -418,10 +452,16 @@ fn bridge_unmerge(input : Json) -> Json {
   let have = str(input, "existing")
   let config = str(input, "config")
   if app == "opencode" {
-    return engine_reply({ "text": "", "empty": Json::boolean(have.contains(plugin_marker)) })
+    return engine_reply({
+      "text": "",
+      "empty": Json::boolean(have.contains(plugin_marker)),
+    })
   }
   let parsed = @json.parse(have) catch {
-    _ => return engine_reply({ "error": "原来的配置文件读不懂（可能写了注释），没有改动。" })
+    _ =>
+      return engine_reply({
+        "error": "原来的配置文件读不懂（可能写了注释），没有改动。",
+      })
   }
   let ours = @json.parse(config) catch { _ => Json::object(Map([])) }
   let left = match strip_ours(parsed, false) {
@@ -431,10 +471,17 @@ fn bridge_unmerge(input : Json) -> Json {
   // Only what this program wrote itself is left, such as 「"version": 1」.
   let empty = match (left, ours) {
     (Object(l), Object(o)) =>
-      l.iter().all(fn(kv) { o.get(kv.0) == Some(kv.1) && !(kv.1 is Object(_)) && !(kv.1 is Array(_)) })
+      l
+      .iter()
+      .all(fn(kv) {
+        o.get(kv.0) == Some(kv.1) && !(kv.1 is Object(_)) && !(kv.1 is Array(_))
+      })
     _ => false
   }
-  engine_reply({ "text": Json::string(pretty(left)), "empty": Json::boolean(empty) })
+  engine_reply({
+    "text": Json::string(pretty(left)),
+    "empty": Json::boolean(empty),
+  })
 }
 
 ///|
@@ -454,6 +501,8 @@ fn bridge_connected(input : Json) -> Json {
   command_strings(want, ours)
   command_strings(got, found)
   engine_reply({
-    "connected": Json::boolean(!ours.is_empty() && ours.all(fn(c) { found.contains(c) })),
+    "connected": Json::boolean(
+      !ours.is_empty() && ours.all(fn(c) { found.contains(c) }),
+    ),
   })
 }

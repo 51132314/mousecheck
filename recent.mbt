@@ -21,7 +21,10 @@ fn recent_projects(input : Json) -> Json {
       "claude" => {
         let j = @json.parse(t) catch { _ => continue }
         match prop(j, "projects") {
-          Object(m) => for k, _ in m { push(k) }
+          Object(m) =>
+            for k, _ in m {
+              push(k)
+            }
           _ => ()
         }
       }
@@ -79,7 +82,8 @@ fn key_string(j : Json, key : String) -> String? {
 /// files.
 fn windows_folder(p : String) -> String {
   let t = sub(p.trim().to_owned().replace_all(old="/", new="\\"), "\\\\+$", "")
-  if rx(t, "\\.code-workspace$") || !rx(t, "^(?:[A-Za-z]:\\\\[^\\\\]|\\\\\\\\[^\\\\]+\\\\)") {
+  if rx(t, "\\.code-workspace$") ||
+    !rx(t, "^(?:[A-Za-z]:\\\\[^\\\\]|\\\\\\\\[^\\\\]+\\\\)") {
     ""
   } else {
     t

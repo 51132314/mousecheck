@@ -38,7 +38,13 @@ pub fn hook(raw : String, previous : String, now : Double) -> String {
   }
   // The same handling as the Windows window (desk.mbt, pipeline.mbt).
   let d = desk_from_state(state)
-  let reason = desk_send(d, user, text, again=flag(event, "stop_hook_active"), now~)
+  let reason = desk_send(
+    d,
+    user,
+    text,
+    again=flag(event, "stop_hook_active"),
+    now~,
+  )
   let result : Json = if reason != "" && !user {
     { "decision": "block", "reason": Json::string(reason) }
   } else {

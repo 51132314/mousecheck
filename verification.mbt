@@ -470,7 +470,8 @@ fn admission_kind(s : String) -> String {
 fn admission_key(title : String) -> String {
   // 「给首页加一个搜索框」 is about 「搜索框」: 「搜索框刚才忘了加」 names it.
   let add = captures(
-    flat_key(title), "^(?:给|在|为)(.{1,12}?)(?:加上|添加|增加|加|补上)(?:一个|一些|个|上)?(.{2,20})$",
+    flat_key(title),
+    "^(?:给|在|为)(.{1,12}?)(?:加上|添加|增加|加|补上)(?:一个|一些|个|上)?(.{2,20})$",
   )
   if add.length() > 2 {
     return add[2]
@@ -708,12 +709,18 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
     "[。！!；;：:\n][\\s\\S]*$",
     "",
   )
-  let reported = rx(first, "做好了|改好了|弄好了|搞定了|完成了|已完成|都好了|做完了|改完了|修好了")
+  let reported = rx(
+    first, "做好了|改好了|弄好了|搞定了|完成了|已完成|都好了|做完了|改完了|修好了",
+  )
   let mut fenced = false
   for raw in text.split("\n") {
     // A quoted sentence that itself speaks as 我 is an example, not a promise;
     // quoted names such as 「导出」 stay part of the sentence.
-    let line = sub(raw.trim().to_owned(), "「[^」]*我[^」]*」|『[^』]*我[^』]*』", "")
+    let line = sub(
+      raw.trim().to_owned(),
+      "「[^」]*我[^」]*」|『[^』]*我[^』]*』",
+      "",
+    )
     if line.has_prefix("\u0060\u0060\u0060") || line.has_prefix("~~~") {
       fenced = !fenced
       continue
@@ -757,7 +764,9 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
         // 「我先核对了一遍标题的样式」 reports work already done. 「我会把标题改了」
         // and 「……，再改标题」 are still promises.
         if rx(s, "^(?!把|将)[\\p{Script=Han}]{1,4}(?:了|过)") &&
-          !rx(quote, "我(?:会|将|马上|这就|接下来|稍后|一定|保证|负责|答应|去)") {
+          !rx(
+            quote, "我(?:会|将|马上|这就|接下来|稍后|一定|保证|负责|答应|去)",
+          ) {
           continue
         }
         let front = match_parts[1].trim(chars=" ，,：:").to_owned()

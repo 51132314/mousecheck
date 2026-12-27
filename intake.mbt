@@ -56,7 +56,9 @@ fn stop_kind(text : String) -> String {
 /// A whole message that asks rather than tells.
 fn asking(t : String) -> Bool {
   rx(t, "[？?]\\s*$") ||
-  rx(t, "^(?:能不能|能否|可不可以|可以不可以|是不是|是否|要不要|怎么|为什么|为啥|咋|有没有)")
+  rx(
+    t, "^(?:能不能|能否|可不可以|可以不可以|是不是|是否|要不要|怎么|为什么|为啥|咋|有没有)",
+  )
 }
 
 ///|
@@ -230,7 +232,9 @@ fn desktop_capture(input : Json) -> Json {
       v, "^(?:请|帮我)?(?:把|将)?(.{2,90}?)(?:改成|换成|改为|换为)(.{1,90})$",
     )
     // 「别把按钮改成红色」 is not a rename.
-    if swap.length() > 0 && !rx(v, "^(?:别|不要)") && find_edit(rows, swap[1], true) is Some(row) {
+    if swap.length() > 0 &&
+      !rx(v, "^(?:别|不要)") &&
+      find_edit(rows, swap[1], true) is Some(row) {
       let name = if row.task.title.contains(swap[1]) {
         row.task.title.replace_all(old=swap[1], new=swap[2])
       } else {
@@ -292,9 +296,13 @@ fn request_pieces(v : String, tray : Bool) -> Array[String] {
   if pieces.length() < 2 ||
     pieces.any(fn(p) {
       plain_request(p, tray) == "" ||
-      rx(p, "(?:失败|报错|出错|错误|异常|不了|不显示|没反应|打不开|没用|有问题)了?$|有(?:相同|重复)|是一样") ||
+      rx(
+        p, "(?:失败|报错|出错|错误|异常|不了|不显示|没反应|打不开|没用|有问题)了?$|有(?:相同|重复)|是一样",
+      ) ||
       // 「……这条也没进待办」 points back at the piece before it.
-      rx(p, "^(?:这|那)(?:一)?(?:条|句)|(?:没|没有)(?:进待办|记录|记上|记下来|记住|记)(?:啊|呀|了)?$|漏记")
+      rx(
+        p, "^(?:这|那)(?:一)?(?:条|句)|(?:没|没有)(?:进待办|记录|记上|记下来|记住|记)(?:啊|呀|了)?$|漏记",
+      )
     }) {
     return []
   }

@@ -39,7 +39,10 @@ fn typed_by_person(entry : Json) -> Bool {
 
 ///|
 fn claude_record(input : Json) -> Json {
-  let lines = str(input, "text").split("\n").map(fn(l) { l.to_owned() }).collect()
+  let lines = str(input, "text")
+    .split("\n")
+    .map(fn(l) { l.to_owned() })
+    .collect()
   // A record read from the middle starts with a partial line.
   let start = if flag(input, "partial") { 1 } else { 0 }
   let mut custom = ""
@@ -79,10 +82,7 @@ fn claude_record(input : Json) -> Json {
           reply.clear()
         }
       }
-      _ =>
-        if typed_by_person(entry) {
-          reply.clear()
-        }
+      _ => if typed_by_person(entry) { reply.clear() }
     }
   }
   let title = if custom != "" {

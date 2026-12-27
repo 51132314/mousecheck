@@ -9,7 +9,12 @@
 let memory_life : Double = 600000.0
 
 ///|
-fn remember(mem : Map[String, Json], key : String, value : String, at : Double) -> Unit {
+fn remember(
+  mem : Map[String, Json],
+  key : String,
+  value : String,
+  at : Double,
+) -> Unit {
   mem[key] = { "v": Json::string(value), "at": Json::number(at) }
 }
 
@@ -23,7 +28,11 @@ fn peek(mem : Map[String, Json], key : String, now : Double) -> String {
         Number(n, ..) => n
         _ => 0.0
       }
-      if now - at < memory_life * 6.0 { str(e, "v") } else { "" }
+      if now - at < memory_life * 6.0 {
+        str(e, "v")
+      } else {
+        ""
+      }
     }
     None => ""
   }
@@ -31,7 +40,11 @@ fn peek(mem : Map[String, Json], key : String, now : Double) -> String {
 
 ///|
 /// Take a remembered value out of the memory; stale values come back empty.
-fn recall(mem : Map[String, Json], key : String, now : Double) -> (String, Double) {
+fn recall(
+  mem : Map[String, Json],
+  key : String,
+  now : Double,
+) -> (String, Double) {
   let entry = mem.get(key)
   mem.remove(key)
   match entry {
@@ -119,7 +132,11 @@ fn simulate_add(list : Array[Item], title : String, raw : String) -> Unit {
       "closed": Json::boolean(a.cancelled || a.done),
     }
   })
-  let verdict = admit({ "title": Json::string(title), "raw": Json::string(raw), "existing": Json::array(existing) })
+  let verdict = admit({
+    "title": Json::string(title),
+    "raw": Json::string(raw),
+    "existing": Json::array(existing),
+  })
   let named = str(verdict, "title")
   match str(verdict, "action") {
     "reopen" =>
@@ -166,7 +183,12 @@ fn ignored_by_rule(input : Json, text : String) -> Bool {
 
 ///|
 /// A missing record, a feature request or "默认开启/关闭" after one.
-fn feature_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[Item]) -> Json? {
+fn feature_turn(
+  input : Json,
+  mem : Map[String, Json],
+  now : Double,
+  list : Array[Item],
+) -> Json? {
   let text = str(input, "text")
   let smart = flag(input, "smart")
   // The previous feature is used at most once, even when nothing matches.
@@ -191,8 +213,19 @@ fn feature_turn(input : Json, mem : Map[String, Json], now : Double, list : Arra
     let open = list.any(fn(t) { t.title == bug && is_open(t) })
     return Some({
       "handled": true,
-      "ops": [{ "op": "add", "title": Json::string(bug), "raw": Json::string(text), "writer": "本机规则" }],
-      "watching": if open { "add" } else { "" },
+      "ops": [
+        {
+          "op": "add",
+          "title": Json::string(bug),
+          "raw": Json::string(text),
+          "writer": "本机规则",
+        },
+      ],
+      "watching": if open {
+        "add"
+      } else {
+        ""
+      },
       "returned": Json::boolean(open),
       "save": true,
     })
@@ -212,8 +245,16 @@ fn feature_turn(input : Json, mem : Map[String, Json], now : Double, list : Arra
       if found.length() > 0 {
         let task = if pid != "" { found[0] } else { found[found.length() - 1] }
         let title = sub(task.title, "（默认(?:开启|关闭)）$", "") +
-          (if rx(s, "关闭|关掉|禁用") { "（默认关闭）" } else { "（默认开启）" })
-        let original = sub(task.original, "\\n默认(?:开启|打开|启用|关闭|关掉|禁用)[\\s\\S]*$", "") +
+          (if rx(s, "关闭|关掉|禁用") {
+            "（默认关闭）"
+          } else {
+            "（默认开启）"
+          })
+        let original = sub(
+            task.original,
+            "\\n默认(?:开启|打开|启用|关闭|关掉|禁用)[\\s\\S]*$",
+            "",
+          ) +
           "\n" +
           text
         mem["feature"] = {
@@ -238,7 +279,8 @@ fn feature_turn(input : Json, mem : Map[String, Json], now : Double, list : Arra
     return Some({ "handled": true })
   }
   let feature = str(seen, "feature")
-  if (smart && feature != "每条待办可单独开关自动跟进") || feature == "" {
+  if (smart && feature != "每条待办可单独开关自动跟进") ||
+    feature == "" {
     return None
   }
   let before = list.map(fn(i) { i.id })
@@ -251,13 +293,28 @@ fn feature_turn(input : Json, mem : Map[String, Json], now : Double, list : Arra
     if rx(feature, "启用|开关|开启|模式|自动|是否|提醒|选项") {
       // A task added just now has no id yet; it is found again by title.
       let id = if before.contains(last.id) { last.id } else { "" }
-      mem["feature"] = { "v": Json::string(feature), "id": Json::string(id), "at": Json::number(now) }
+      mem["feature"] = {
+        "v": Json::string(feature),
+        "id": Json::string(id),
+        "at": Json::number(now),
+      }
     }
   }
   Some({
     "handled": true,
-    "ops": [{ "op": "add", "title": Json::string(feature), "raw": Json::string(text), "writer": "本机规则" }],
-    "watching": if found.length() > 0 { "add" } else { "" },
+    "ops": [
+      {
+        "op": "add",
+        "title": Json::string(feature),
+        "raw": Json::string(text),
+        "writer": "本机规则",
+      },
+    ],
+    "watching": if found.length() > 0 {
+      "add"
+    } else {
+      ""
+    },
     "returned": Json::boolean(found.length() > 0),
     "save": true,
   })
@@ -265,7 +322,12 @@ fn feature_turn(input : Json, mem : Map[String, Json], now : Double, list : Arra
 
 ///|
 /// A short reply resolved against the remembered offer, topic or fault.
-fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[Item]) -> Json {
+fn short_turn(
+  input : Json,
+  mem : Map[String, Json],
+  now : Double,
+  list : Array[Item],
+) -> Json {
   let user = flag(input, "user")
   let text = str(input, "text")
   let smart = flag(input, "smart")
@@ -289,7 +351,11 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   let (asked_from, _) = recall(mem, "asked_from", now)
   // What the work was, as the assistant put it, kept with the person's yes.
   let with_context = fn(from : String) {
-    if from == "" { text } else { "AI：" + from + "\n你：" + text }
+    if from == "" {
+      text
+    } else {
+      "AI：" + from + "\n你：" + text
+    }
   }
   // 「都做」 picks every listed option only when the reply asks to choose
   // among them; after a list that only explains, it agrees to what was asked.
@@ -300,7 +366,11 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   // The person's last message, for a correction of it in this one.
   // Taken only when the person speaks: the assistant's reply in between
   // leaves it for the correction.
-  let (said_before, _) = if user { recall(mem, "last_user", now) } else { ("", 0.0) }
+  let (said_before, _) = if user {
+    recall(mem, "last_user", now)
+  } else {
+    ("", 0.0)
+  }
   if user {
     remember(mem, "last_user", text, now)
   }
@@ -311,13 +381,29 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   if user &&
     said_before != "" &&
     flat_key(said_before) == flat_key(text) &&
-    rx(text.trim().to_owned(), "^(?:也|其实|我)?(?:不是说|不是).{1,24}?[，,\\s]+(?:就是|而是|是|我是说)") {
-    return { "handled": true, "subject": "", "ops": [], "watching": "", "returned": true, "save": true }
+    rx(
+      text.trim().to_owned(),
+      "^(?:也|其实|我)?(?:不是说|不是).{1,24}?[，,\\s]+(?:就是|而是|是|我是说)",
+    ) {
+    return {
+      "handled": true,
+      "subject": "",
+      "ops": [],
+      "watching": "",
+      "returned": true,
+      "save": true,
+    }
   }
   if user {
     match correction_of(said_before, text) {
       Some(title) => {
-        let was = list.filter(fn(t) { is_open(t) && !t.manual && !t.held && t.original.contains(said_before) && said_before != "" })
+        let was = list.filter(fn(t) {
+          is_open(t) &&
+          !t.manual &&
+          !t.held &&
+          t.original.contains(said_before) &&
+          said_before != ""
+        })
         let ops : Array[Json] = if was.length() == 1 {
           [
             {
@@ -349,7 +435,16 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     let found = listed_options(text)
     if found.length() >= 2 {
       remember(mem, "options", found.join("\n"), now)
-      remember(mem, "choosing", if offers_choice(text, found.length()) { "1" } else { "" }, now)
+      remember(
+        mem,
+        "choosing",
+        if offers_choice(text, found.length()) {
+          "1"
+        } else {
+          ""
+        },
+        now,
+      )
     }
     // Problems the reply found are what a bare 「修」 next refers to; a new
     // reply without any clears them.
@@ -377,7 +472,9 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     return {
       "handled": false,
       "subject": "",
-      "ops": Json::array(titles.map(fn(t) { add_op(t, t, with_context(problems_from)) })),
+      "ops": Json::array(
+        titles.map(fn(t) { add_op(t, t, with_context(problems_from)) }),
+      ),
       "aimTitles": Json::array(titles.map(Json::string)),
       "watching": "add",
       "returned": true,
@@ -392,7 +489,9 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     return {
       "handled": true,
       "subject": "",
-      "ops": Json::array(titles.map(fn(t) { add_op(t, t, with_context(asked_from)) })),
+      "ops": Json::array(
+        titles.map(fn(t) { add_op(t, t, with_context(asked_from)) }),
+      ),
       "aimTitles": Json::array(titles.map(Json::string)),
       "watching": "add",
       "returned": true,
@@ -403,8 +502,8 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
       bare_yes(yes) ||
       leading_yes(yes) ||
       (
-        // 「都做」 picks every listed option when there is a list; otherwise it
-        // agrees to everything asked, when any number it states fits.
+      // 「都做」 picks every listed option when there is a list; otherwise it
+      // agrees to everything asked, when any number it states fits.
         !all_of_list &&
         all_yes(yes) >= 0 &&
         (all_yes(yes) == 0 || all_yes(yes) == asked.split("\n").count())
@@ -418,14 +517,20 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     return {
       "handled": false,
       "subject": "",
-      "ops": Json::array(titles.map(fn(t) { add_op(t, t, with_context(asked_from)) })),
+      "ops": Json::array(
+        titles.map(fn(t) { add_op(t, t, with_context(asked_from)) }),
+      ),
       "aimTitles": Json::array(titles.map(Json::string)),
       "watching": "add",
       "returned": true,
       "save": true,
     }
   } else if listed != "" && (all_of_list || all_yes(yes) < 0) {
-    match pick_options(yes, listed.split("\n").map(fn(s) { s.to_owned() }).collect()) {
+    match
+      pick_options(
+        yes,
+        listed.split("\n").map(fn(s) { s.to_owned() }).collect(),
+      ) {
       Some(chosen) if chosen.length() > 0 => {
         // A pick adds the chosen options; the rest of the message is still read.
         for title in chosen {
@@ -445,7 +550,13 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     }
   }
   let target = list.filter(fn(t) {
-    recent_key != "" && t.id == recent_key && !t.manual && !t.held && !t.done && !t.cancelled && !t.removed
+    recent_key != "" &&
+    t.id == recent_key &&
+    !t.manual &&
+    !t.held &&
+    !t.done &&
+    !t.cancelled &&
+    !t.removed
   })
   let intent = classify({
     "text": Json::string(text),
@@ -458,7 +569,9 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
       if target.is_empty() {
         []
       } else {
-        list.filter(fn(t) { !t.cancelled && !t.removed }).map(fn(t) { Json::string(t.title) })
+        list
+        .filter(fn(t) { !t.cancelled && !t.removed })
+        .map(fn(t) { Json::string(t.title) })
       },
     ),
   })
@@ -489,7 +602,16 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
   }
   let pending = str(intent, "offer")
   if pending != "" {
-    remember(mem, "proposal", pending, if pending == offered { offered_at } else { now })
+    remember(
+      mem,
+      "proposal",
+      pending,
+      if pending == offered {
+        offered_at
+      } else {
+        now
+      },
+    )
   }
   if !user && pending == "" {
     // A stated cause makes the repair the thing a bare 「修一下」 refers to.
@@ -531,7 +653,8 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     base["returned"] = true
     return Json::object(base)
   }
-  if kind == "defects" && flag(inspect_text({ "text": Json::string(text) }), "specific") {
+  if kind == "defects" &&
+    flag(inspect_text({ "text": Json::string(text) }), "specific") {
     base["handled"] = false
     return Json::object(base)
   }
@@ -541,7 +664,11 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     return Json::object(base)
   }
   let titles = strings(intent, "titles")
-  let titles = if titles.is_empty() && bare && offered != "" { [offered] } else { titles }
+  let titles = if titles.is_empty() && bare && offered != "" {
+    [offered]
+  } else {
+    titles
+  }
   // 「刚才核对时发现一个问题：……」 then 「修」: each problem becomes a repair.
   let from_problems = titles.is_empty() && bare && problems != ""
   let titles = if from_problems {
@@ -555,12 +682,24 @@ fn short_turn(input : Json, mem : Map[String, Json], now : Double, list : Array[
     simulate_add(list, title, title)
   }
   let keep = list.any(fn(t) {
-    followable(t) && !t.held && (titles.contains(t.title) || (titles.is_empty() && active))
+    followable(t) &&
+    !t.held &&
+    (titles.contains(t.title) || (titles.is_empty() && active))
   })
   base["handled"] = true
   base["returned"] = true
   base["ops"] = Json::array(
-    titles.map(fn(t) { add_op(t, t, if from_problems { with_context(problems_from) } else { text }) }),
+    titles.map(fn(t) {
+      add_op(
+        t,
+        t,
+        if from_problems {
+          with_context(problems_from)
+        } else {
+          text
+        },
+      )
+    }),
   )
   base["watching"] = if keep { "add" } else { "remove" }
   if titles.length() > 0 {
@@ -587,9 +726,19 @@ fn repair_after_cause(text : String, list : Array[Item]) -> String {
     is_open(t) && !t.manual && !t.held && investigation(t.title)
   })
   let what = fn(t : Item) {
-    let w = sub(t.title, "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)", "")
+    let w = sub(
+      t.title,
+      "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)",
+      "",
+    )
     // 「查一下按钮为什么被挡住」 → 「按钮被挡住」.
-    sub(sub(w, "^(?:一下)?|为什么|为啥|怎么会|咋会", ""), "(?:的)?原因$", "").trim().to_owned()
+    sub(
+      sub(w, "^(?:一下)?|为什么|为啥|怎么会|咋会", ""),
+      "(?:的)?原因$",
+      "",
+    )
+    .trim()
+    .to_owned()
   }
   let named = probes.filter(fn(t) {
     let w = flat_key(what(t))
@@ -641,7 +790,11 @@ fn turn(input : Json) -> Json {
       }
     _ => ""
   }
-  let files = if user && plain { file_turn(text, said_before, mem, now, list) } else { None }
+  let files = if user && plain {
+    file_turn(text, said_before, mem, now, list)
+  } else {
+    None
+  }
   let result = if files is Some(r) && flag(r, "handled") {
     remember(mem, "last_user", text, now)
     r
@@ -680,9 +833,14 @@ fn turn(input : Json) -> Json {
     _ => if !user && plain { file_reply(text, mem, now, list) } else { [] }
   }
   if extra.length() > 0 {
-    fields["ops"] = Json::array(array_field(Json::object(fields), "ops") + extra)
-    let aims = extra.map(fn(o) { Json::string(str(o, "title")) }).filter(fn(t) { t != Json::string("") })
-    if aims.length() > 0 && !(fields.get("aimTitles") is Some(Array(a)) && a.length() > 0) {
+    fields["ops"] = Json::array(
+      array_field(Json::object(fields), "ops") + extra,
+    )
+    let aims = extra
+      .map(fn(o) { Json::string(str(o, "title")) })
+      .filter(fn(t) { t != Json::string("") })
+    if aims.length() > 0 &&
+      !(fields.get("aimTitles") is Some(Array(a)) && a.length() > 0) {
       fields["aimTitles"] = Json::array(aims)
     }
     fields["watching"] = "add"
@@ -706,7 +864,11 @@ fn remember_edit(input : Json) -> Json {
   let changed = chat_items(input).filter(fn(a) {
     is_open(a) && !a.manual && !a.held && !before.contains(a.id + a.title)
   })
-  let changed = if changed.length() > 2 { changed[:2].to_owned() } else { changed }
+  let changed = if changed.length() > 2 {
+    changed[:2].to_owned()
+  } else {
+    changed
+  }
   mem.remove("fault")
   if changed.length() == 1 {
     remember(mem, "fault", changed[0].id, now)
@@ -724,7 +886,12 @@ fn remember_edit(input : Json) -> Json {
 fn capture(input : Json) -> Json {
   let text = str(input, "text")
   let before = decode_rows(input)
-  let out = advance({ "role": "user", "text": Json::string(text), "rows": prop(input, "rows"), "conservative": true })
+  let out = advance({
+    "role": "user",
+    "text": Json::string(text),
+    "rows": prop(input, "rows"),
+    "conservative": true,
+  })
   if !flag(out, "changed") {
     return { "engine": "mousecheck/moonbit", "changed": false, "ops": [] }
   }
@@ -769,14 +936,23 @@ fn capture(input : Json) -> Json {
 /// wrote or put on hold are never renamed or cancelled.
 fn plan_ops(input : Json) -> Json {
   let rows = decode_rows(input)
-  let writer = if str(input, "writer") == "" { "本机规则" } else { str(input, "writer") }
+  let writer = if str(input, "writer") == "" {
+    "本机规则"
+  } else {
+    str(input, "writer")
+  }
   let ops : Array[Json] = []
   for op in array_field(input, "plan") {
     let title = str(op, "title")
     let source = str(op, "source")
     let action = str(op, "action")
     if action == "add" {
-      ops.push({ "op": "add", "title": Json::string(title), "raw": Json::string(source), "writer": Json::string(writer) })
+      ops.push({
+        "op": "add",
+        "title": Json::string(title),
+        "raw": Json::string(source),
+        "writer": Json::string(writer),
+      })
       continue
     }
     let id = str(op, "id")
@@ -819,7 +995,10 @@ fn kept_watch(input : Json) -> Json {
       !flag(t, "held")
     })
   })
-  { "engine": "mousecheck/moonbit", "keep": Json::array(keep.map(Json::string)) }
+  {
+    "engine": "mousecheck/moonbit",
+    "keep": Json::array(keep.map(Json::string)),
+  }
 }
 
 ///|
@@ -835,18 +1014,28 @@ fn permission_action(last : String) -> String {
   }
   // 「README 里那一节，要不要也补上这批说法？」: the place before the question
   // says where; it stays in the title.
-  let place = captures(last, "^(.{2,40}?)[，,]\\s*(?:要我|要不要我?|需要我|要不我)")
+  let place = captures(
+    last, "^(.{2,40}?)[，,]\\s*(?:要我|要不要我?|需要我|要不我)",
+  )
   let place = if place.length() > 1 {
     let raw = sub(place[1], "\\*\\*", "").trim(chars=" ，,").to_owned()
     // 「README 里「普通模式认得的说法」那一节」 reads 「README「普通模式认得的说法」
     // 一节」; without a quoted name the words stay as they are.
     let p = if raw.contains("「") {
-      sub(sub(raw, "\\s*(?:里|中|上)\\s*(?=「)", ""), "(?:那|这)(?=一?(?:节|段|部分|页|处))", "")
+      sub(
+        sub(raw, "\\s*(?:里|中|上)\\s*(?=「)", ""),
+        "(?:那|这)(?=一?(?:节|段|部分|页|处))",
+        "",
+      )
     } else {
       raw
     }
-    if rx(p, "(?:里|中|上|下|一节|节|一段|部分|页|页面|文件|那里|这里|那边|这边)$") &&
-      !rx(p, "^(?:那|那么|好|好的|另外|还有|然后|如果|假如|这样|那样|按|照|就|对了|顺便|最后)|[我你？?]|的话$|(?:之后|以后)$") {
+    if rx(
+        p, "(?:里|中|上|下|一节|节|一段|部分|页|页面|文件|那里|这里|那边|这边)$",
+      ) &&
+      !rx(
+        p, "^(?:那|那么|好|好的|另外|还有|然后|如果|假如|这样|那样|按|照|就|对了|顺便|最后)|[我你？?]|的话$|(?:之后|以后)$",
+      ) {
       p
     } else {
       ""
@@ -864,9 +1053,9 @@ fn permission_action(last : String) -> String {
   // 「按上面这样推送并发布 v1.0.0」: the reference names no work, the action
   // after it does.
   let title = sub(
-    title, "^(?:照|按|就|依照|按照)着?(?:上面|刚才|前面|上述|以上)?(?:这样|那样|说的|列的|写的)?的?(?:修法|方案|改法|做法|办法|思路|步骤|计划)?来?\\s*(?=(?:推送|发布|提交|打包|上传|部署|合并|更新|改|修|做|加|删|写|装|挂|发|放))",
-    "",
-  )
+      title, "^(?:照|按|就|依照|按照)着?(?:上面|刚才|前面|上述|以上)?(?:这样|那样|说的|列的|写的)?的?(?:修法|方案|改法|做法|办法|思路|步骤|计划)?来?\\s*(?=(?:推送|发布|提交|打包|上传|部署|合并|更新|改|修|做|加|删|写|装|挂|发|放))",
+      "",
+    )
     .trim(chars=" ，,。")
     .to_owned()
   // 「按改法做 S1、S2、S3」「按 W2、W3 修」 name coded work and nothing else;
@@ -885,10 +1074,16 @@ fn permission_action(last : String) -> String {
     title
   }
   // 「演示视频要不要一起挂上？」: the thing before the question is part of it.
-  let subject = captures(sub(sub(last, "\\*\\*", ""), "[（(][^）)]*[）)]", ""), "^([^，,。？?]{2,24}?)\\s*(?:也|还)?(?:要不要|需不需要)")
+  let subject = captures(
+    sub(sub(last, "\\*\\*", ""), "[（(][^）)]*[）)]", ""),
+    "^([^，,。？?]{2,24}?)\\s*(?:也|还)?(?:要不要|需不需要)",
+  )
   let title = if place == "" &&
     subject.length() > 1 &&
-    !rx(subject[1].trim().to_owned(), "^(?:那|那么|好|另外|还有|然后|如果|这样|那样|这个|那个|它|这|那)$|[我你]|^(?:那|那么|好|另外|还有|然后|如果)[，,]?") &&
+    !rx(
+      subject[1].trim().to_owned(),
+      "^(?:那|那么|好|另外|还有|然后|如果|这样|那样|这个|那个|它|这|那)$|[我你]|^(?:那|那么|好|另外|还有|然后|如果)[，,]?",
+    ) &&
     !title.contains(subject[1].trim()) {
     subject[1].trim().to_owned() + title
   } else {
@@ -896,7 +1091,9 @@ fn permission_action(last : String) -> String {
   }
   if title.length() < 2 ||
     title.length() > 60 ||
-    rx(title, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|^(?:照|按|就)?(?:这|那|上面|下面|以上|上述)[一二两三四五六七八九十几]*(?:点|项|条|处|个|些|样)|(?:这|那|上面|以上|上述)[一二两三四五六七八九十几]+(?:点|项|条|处|个|些)|^把?(?:这些|那些|上面这些|以上)(?:都|全部|一起)?(?:改|做|修|处理|弄)|这么(?:做|办|改)$|^(?:继续|做|改|开始|动手|开工|开干|干|进行|执行|处理|修|弄|搞|接着做|开始做|动手做)(?:吗|吧)?$|哪|什么|怎么|多少|几个") {
+    rx(
+      title, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|^(?:照|按|就)?(?:这|那|上面|下面|以上|上述)[一二两三四五六七八九十几]*(?:点|项|条|处|个|些|样)|(?:这|那|上面|以上|上述)[一二两三四五六七八九十几]+(?:点|项|条|处|个|些)|^把?(?:这些|那些|上面这些|以上)(?:都|全部|一起)?(?:改|做|修|处理|弄)|这么(?:做|办|改)$|^(?:继续|做|改|开始|动手|开工|开干|干|进行|执行|处理|修|弄|搞|接着做|开始做|动手做)(?:吗|吧)?$|哪|什么|怎么|多少|几个",
+    ) {
     return ""
   }
   title
@@ -910,7 +1107,10 @@ fn plan_only(q : String) -> Bool {
   let t = sub(q.trim().to_owned(), "\\*\\*", "")
   let plan = "(?:照|按|依照|按照)着?(?:(?:上面|这个|那个|刚才|刚刚|前面|上述|以上|你说|我说|上一条|上条|上次)(?:说|讲|提|写|列)?的?)?(?:修法|方案|改法|做法|办法|思路|步骤|计划)"
   rx(
-    t, "^(?:那|那么|好|那就)?[，,]?\\s*(?:要我|需要我|要不要我?|要不我|要|就)?" + plan + "(?:来|去)?(?:做|改|修|弄|处理|办|来|走)?(?:吗|么|可以吗|行吗|好吗|可不可以|行不行)[？?]?$",
+    t,
+    "^(?:那|那么|好|那就)?[，,]?\\s*(?:要我|需要我|要不要我?|要不我|要|就)?" +
+    plan +
+    "(?:来|去)?(?:做|改|修|弄|处理|办|来|走)?(?:吗|么|可以吗|行吗|好吗|可不可以|行不行)[？?]?$",
   ) &&
   referred_keys(t).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }).is_empty()
 }
@@ -937,13 +1137,28 @@ fn plan_items(text : String, labels : Map[String, String]) -> Array[String] {
     return []
   }
   let clean = fn(s : String) -> String {
-    let t = sub(sub(s.replace_all(old="**", new=""), "^\\s*(?:[-*•]|\\d{1,2}[.、)）])\\s*", ""), "[。；;！!].*$", "")
+    let t = sub(
+        sub(
+          s.replace_all(old="**", new=""),
+          "^\\s*(?:[-*•]|\\d{1,2}[.、)）])\\s*",
+          "",
+        ),
+        "[。；;！!].*$",
+        "",
+      )
       .trim(chars=" ：:，,")
       .to_owned()
-    if t.length() > 30 { String::from_array(t.to_array()[:29].iter().collect()) + "…" } else { t }
+    if t.length() > 30 {
+      String::from_array(t.to_array()[:29].iter().collect()) + "…"
+    } else {
+      t
+    }
   }
   // 「**改法 V1**」: the code's own task.
-  let code = captures(raw[at], "(?<![A-Za-z0-9])([A-Z][0-9]{0,2})(?![A-Za-z0-9])")
+  let code = captures(
+    raw[at],
+    "(?<![A-Za-z0-9])([A-Z][0-9]{0,2})(?![A-Za-z0-9])",
+  )
   if code.length() > 1 {
     return each_referred(text, "", code[1], labels~)
   }
@@ -998,7 +1213,11 @@ fn after_report(text : String) -> String {
 /// thing should be put somewhere, sent or added, as the work it asks about
 /// (「演示视频一起挂在发布页上」). 「这样要改吗？」 names nothing and is "".
 fn thing_question(q : String) -> String {
-  let t = sub(sub(q.trim().to_owned(), "\\*\\*", ""), "[（(][^）)]*[）)]", "")
+  let t = sub(
+    sub(q.trim().to_owned(), "\\*\\*", ""),
+    "[（(][^）)]*[）)]",
+    "",
+  )
   let m = captures(
     t, "^(.{2,24}?)\\s*(?:也|还)?(?:要|需要)((?:一起|也|顺便|同时|一并)?(?:挂|放|加|发|推|上传|附上|附|带上|提交|装|写进|放进|贴)[^？?，,]{0,30}?)(?:吗|么)[？?]\\s*$",
   )
@@ -1006,7 +1225,9 @@ fn thing_question(q : String) -> String {
     return ""
   }
   let thing = m[1].trim(chars=" ，,").to_owned()
-  if rx(thing, "^(?:这样|那样|这个|那个|它|这|那|是否|要不要)$|[我你？?]|^(?:那|那么|好|另外|还有|然后|如果)") {
+  if rx(
+      thing, "^(?:这样|那样|这个|那个|它|这|那|是否|要不要)$|[我你？?]|^(?:那|那么|好|另外|还有|然后|如果)",
+    ) {
     return ""
   }
   thing + m[2].trim().to_owned()
@@ -1036,7 +1257,10 @@ fn closing_parts(text : String) -> (Array[String], Array[String]) {
   // 「……要按改法做吗？哪几处不做或要改，直接说。」: an invitation to answer
   // after the question does not end the asking.
   while sentences.length() > 1 &&
-    rx(sentences[sentences.length() - 1], "^.{0,24}(?:直接说|告诉我|说一声|随时说|跟我说)[。！!～~]*$") {
+        rx(
+          sentences[sentences.length() - 1],
+          "^.{0,24}(?:直接说|告诉我|说一声|随时说|跟我说)[。！!～~]*$",
+        ) {
     ignore(sentences.pop())
   }
   // 「要不要推送并发布 v1.0.0、演示视频要不要一起挂上，到时请一起告诉我。」
@@ -1065,7 +1289,8 @@ fn closing_parts(text : String) -> (Array[String], Array[String]) {
     if rx(last, "[？?]$") {
       break
     }
-    let widens = rx(last, "(?<![A-Za-z0-9])[A-Z][0-9]{0,2}(?![A-Za-z0-9])") && last.length() <= 60
+    let widens = rx(last, "(?<![A-Za-z0-9])[A-Z][0-9]{0,2}(?![A-Za-z0-9])") &&
+      last.length() <= 60
     let next = rx(
       last, "^(?:修完|改完|做完|弄完|写完|做好|改好|修好|完成|通过|自检通过|测试通过|然后|之后|接着|到时|等你)",
     )
@@ -1097,7 +1322,10 @@ fn closing_parts(text : String) -> (Array[String], Array[String]) {
 /// vague (「要我开始吗？」), the thing the reply recommends stands in:
 /// 「我建议先做「统一顺序」」, or a bold or quoted item just before the question.
 /// Nothing else is guessed.
-fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Array[String] {
+fn asked_actions(
+  text : String,
+  labels~ : Map[String, String] = Map([]),
+) -> Array[String] {
   let questions = closing_questions(text)
   if questions.is_empty() {
     return conditional_offer(text)
@@ -1105,7 +1333,9 @@ fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Arra
   // Each question is read on its own: 「U1 要按上面的改法修吗？README 里那一
   // 节，要不要也补上……？」 asks for U1 and for the README.
   let scope_codes = closing_parts(text).1
-    .map(fn(s) { referred_keys(s).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }).join("、") })
+    .map(fn(s) {
+      referred_keys(s).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }).join("、")
+    })
     .filter(fn(e) { e != "" })
     .join("、")
   let concrete : Array[String] = []
@@ -1131,7 +1361,11 @@ fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Arra
     if r == "" || !referred_keys(r).any(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }) {
       continue
     }
-    let widened = if i == questions.length() - 1 && scope_codes != "" { r + " " + scope_codes } else { r }
+    let widened = if i == questions.length() - 1 && scope_codes != "" {
+      r + " " + scope_codes
+    } else {
+      r
+    }
     // A code the record never defined is kept in the question's own words
     // (「按上面的改法修 U1」), as for a single question.
     let each = each_referred(text, q, widened, labels~)
@@ -1159,13 +1393,20 @@ fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Arra
     r => r
   }
   // Codes named after the question (「T8 也一起做」) are asked too.
-  let widened = if refer != "" && referred_keys(refer).any(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }) {
-    let extra = closing_parts(text).1.map(fn(s) { referred_keys(s).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }).join("、") })
+  let widened = if refer != "" &&
+    referred_keys(refer).any(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }) {
+    let extra = closing_parts(text).1.map(fn(s) {
+      referred_keys(s).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }).join("、")
+    })
     refer + " " + extra.filter(fn(e) { e != "" }).join("、")
   } else {
     refer
   }
-  let each = if refer != "" { each_referred(text, last, widened, labels~) } else { [] }
+  let each = if refer != "" {
+    each_referred(text, last, widened, labels~)
+  } else {
+    []
+  }
   if each.length() > 0 {
     return each
   }
@@ -1193,7 +1434,11 @@ fn asked_actions(text : String, labels? : Map[String, String] = Map([])) -> Arra
 /// or a heading to the end, at most 600 characters, for the record of what
 /// was agreed.
 fn proposal_context(text : String) -> String {
-  let paras = text.split("\n\n").map(fn(p) { p.trim().to_owned() }).filter(fn(p) { p != "" }).collect()
+  let paras = text
+    .split("\n\n")
+    .map(fn(p) { p.trim().to_owned() })
+    .filter(fn(p) { p != "" })
+    .collect()
   if paras.is_empty() {
     return ""
   }
@@ -1218,7 +1463,12 @@ fn proposal_context(text : String) -> String {
 /// two records each item (「修「打字音和提示音都加好了」」); codes defined in
 /// the reply (「**K1（标题写清楚）**：……」) record 「K1：标题写清楚」. [] when
 /// the list or a definition is missing.
-fn each_referred(text : String, question : String, refer : String, labels? : Map[String, String] = Map([])) -> Array[String] {
+fn each_referred(
+  text : String,
+  question : String,
+  refer : String,
+  labels~ : Map[String, String] = Map([]),
+) -> Array[String] {
   let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).collect()
   let codes = referred_keys(refer).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") })
   if codes.length() > 0 {
@@ -1227,10 +1477,16 @@ fn each_referred(text : String, question : String, refer : String, labels? : Map
       let mut label = ""
       for n, l in lines {
         let m = captures(
-          l, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" + code + "(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
+          l,
+          "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" +
+          code +
+          "(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
         )
         // 「**A. ……什么都没记。**」: the heading says what it is.
-        let m = if m.length() > 2 && m[2].trim() == "" && heading_label(m[1]) != "" && !rx(m[1], "[（(]") {
+        let m = if m.length() > 2 &&
+          m[2].trim() == "" &&
+          heading_label(m[1]) != "" &&
+          !rx(m[1], "[（(]") {
           FixedArray::from_array([m[0], "", heading_label(m[1])])
         } else {
           m
@@ -1242,13 +1498,26 @@ fn each_referred(text : String, question : String, refer : String, labels? : Map
             next = sub(lines[k], "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
           }
           // As the definitions read it: up to the first comma.
-          FixedArray::from_array([m[0], "", sub(sub(next.replace_all(old="**", new=""), "[。；;].*$", ""), "[，,].*$", "")])
+          FixedArray::from_array([
+            m[0],
+            "",
+            sub(
+              sub(next.replace_all(old="**", new=""), "[。；;].*$", ""),
+              "[，,].*$",
+              "",
+            ),
+          ])
         } else {
           m
         }
-        if m.length() > 2 && !status_word(sub(m[1], "[（(][^）)]*[）)]", "").trim().to_owned()) {
+        if m.length() > 2 &&
+          !status_word(sub(m[1], "[（(][^）)]*[）)]", "").trim().to_owned()) {
           let named = captures(m[1], "[（(]([^）)]{2,24})[）)]")
-          let named = if named.length() > 1 && status_word(named[1]) { FixedArray::make(0, "") } else { named }
+          let named = if named.length() > 1 && status_word(named[1]) {
+            FixedArray::make(0, "")
+          } else {
+            named
+          }
           // The last definition in the reply wins (the proposal after the
           // list of problems).
           label = if named.length() > 1 {
@@ -1260,21 +1529,35 @@ fn each_referred(text : String, question : String, refer : String, labels? : Map
       }
       let label = label.trim(chars=" ：:").to_owned()
       // Defined in an earlier reply.
-      let label = if label.length() < 2 { labels.get(code).unwrap_or("") } else { label }
+      let label = if label.length() < 2 {
+        labels.get(code).unwrap_or("")
+      } else {
+        label
+      }
       if label.length() < 2 {
         return []
       }
-      let short = if label.length() > 30 { String::from_array(label.to_array()[:29].iter().collect()) + "…" } else { label }
+      let short = if label.length() > 30 {
+        String::from_array(label.to_array()[:29].iter().collect()) + "…"
+      } else {
+        label
+      }
       out.push(code + "：" + short)
     }
     return out
   }
-  let count = captures(refer, "这([一二两三四五六七八九十]|[2-9])(?:处|点|项|条|件|个)")
+  let count = captures(
+    refer, "这([一二两三四五六七八九十]|[2-9])(?:处|点|项|条|件|个)",
+  )
   if count.length() < 2 {
     return []
   }
   let n = ordinal_value(count[1])
-  let verb = match captures(sub(refer, "改法|修法|做法|方案", ""), "(修|改|做|加|删|弄|处理)") {
+  let verb = match
+    captures(
+      sub(refer, "改法|修法|做法|方案", ""),
+      "(修|改|做|加|删|弄|处理)",
+    ) {
     [_, v] => v
     _ => return []
   }
@@ -1296,7 +1579,10 @@ fn each_referred(text : String, question : String, refer : String, labels? : Map
       if i - j + 1 == n {
         let out : Array[String] = []
         for k = j; k <= i; k = k + 1 {
-          let body = captures(lines[k], item_rx)[1].replace_all(old="**", new="")
+          let body = captures(lines[k], item_rx)[1].replace_all(
+            old="**",
+            new="",
+          )
           let lead = match captures(body, "^「([^」]{2,40})」") {
             [_, q] => q
             _ => sub(body, "[：:，,。；;].*$", "")
@@ -1322,10 +1608,15 @@ fn each_referred(text : String, question : String, refer : String, labels? : Map
 /// the thing it names, as work to do (「修这两处」).
 fn conditional_offer(text : String) -> Array[String] {
   for s in captures_all_sentences(text) {
-    let m = captures(s, "^(.{1,30}?)(?:要|需要|想)?(修|改|做|加|删)的话[，,]?\\s*我(?:再|就|会)")
+    let m = captures(
+      s, "^(.{1,30}?)(?:要|需要|想)?(修|改|做|加|删)的话[，,]?\\s*我(?:再|就|会)",
+    )
     if m.length() > 2 {
-      let object = sub(m[1], "^(?:那|如果|要是)", "").trim(chars=" ，,").to_owned()
-      if object.length() >= 2 && !rx(object, "^(?:这个|那个|它|这样|那样)$|[我你]") {
+      let object = sub(m[1], "^(?:那|如果|要是)", "")
+        .trim(chars=" ，,")
+        .to_owned()
+      if object.length() >= 2 &&
+        !rx(object, "^(?:这个|那个|它|这样|那样)$|[我你]") {
         let each = each_referred(text, s, m[2] + object)
         return if each.length() > 0 { each } else { [m[2] + object] }
       }
@@ -1346,7 +1637,10 @@ fn referred_action(question : String) -> String {
   let verb = "(做|改|修|加|弄|处理)"
   // 「要我把这三处都改了吗？」 → 改这三处
   let ba = captures(
-    q, "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?把(.{1,30}?)(?:都|全部|全|一起)?" + verb + "(?:了|掉|好|一下)?(?:吗|么)[？?]$",
+    q,
+    "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?把(.{1,30}?)(?:都|全部|全|一起)?" +
+    verb +
+    "(?:了|掉|好|一下)?(?:吗|么)[？?]$",
   )
   if ba.length() > 2 {
     let object = ba[1].trim().to_owned()
@@ -1354,28 +1648,45 @@ fn referred_action(question : String) -> String {
   }
   // 「要我按上面的改法修 B1、B2 和 T1 吗？」 → 修 B1、B2 和 T1
   let coded = captures(
-    q, "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?(?:(?:照|按|依照|按照)着?.{0,16}?)?" + verb + "\\s*((?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+)(?:都|也|一起|全部)?(?:吗|么)[？?]$",
+    q,
+    "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?(?:(?:照|按|依照|按照)着?.{0,16}?)?" +
+    verb +
+    "\\s*((?:[A-Z][0-9]{0,2}[\\s、，,和与及]*)+)(?:都|也|一起|全部)?(?:吗|么)[？?]$",
   )
   if coded.length() > 2 && !referred_keys(coded[2]).is_empty() {
     return coded[1] + " " + coded[2].trim(chars=" 、，,").to_owned()
   }
   // 「要我按这三点改吗？」 → 按这三点改; 「要我按上面的改法改吗？」 → 按上面的改法改
   let by = captures(
-    q, "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?((?:照|按|依照|按照)着?.{1,16}?)(?:都|全部|一起)?" + verb + "(?:吗|么)[？?]$",
+    q,
+    "^(?:要我|需要我|要不要我?|要不我|要(?=按|照|把))?((?:照|按|依照|按照)着?.{1,16}?)(?:都|全部|一起)?" +
+    verb +
+    "(?:吗|么)[？?]$",
   )
   if by.length() > 2 {
     let how = by[1].trim().to_owned()
-    return if rx(how, "^" + plan + "$") || !referred_keys(how).is_empty() { how + by[2] } else { "" }
+    return if rx(how, "^" + plan + "$") || !referred_keys(how).is_empty() {
+      how + by[2]
+    } else {
+      ""
+    }
   }
   // 「Y1 这两点要做吗？」 → 做 Y1 这两点; 「这个老问题要按上面的改法修吗？」 →
   // 按上面的改法修这个老问题
   let m = captures(
-    q, "^(.{1,40}?)[，,]?\\s*(?:要|需要|是否)?(?:我)?\\s*(" + plan + ")?\\s*(?:都|也|一起|全部)?(?:要|需要)?(?:我)?" + verb + "(?:吗|么)[？?]$",
+    q,
+    "^(.{1,40}?)[，,]?\\s*(?:要|需要|是否)?(?:我)?\\s*(" +
+    plan +
+    ")?\\s*(?:都|也|一起|全部)?(?:要|需要)?(?:我)?" +
+    verb +
+    "(?:吗|么)[？?]$",
   )
   if m.length() < 4 {
     return ""
   }
-  let object = sub(m[1], "要(?=和|跟|与)", "").trim(chars=" ，,").to_owned()
+  let object = sub(m[1], "要(?=和|跟|与)", "")
+    .trim(chars=" ，,")
+    .to_owned()
   // A single-letter code (「Q 要做吗？」) names the work as well as a longer one.
   if (object.length() < 2 && !rx(object, "^[A-Z][0-9]{0,2}$")) ||
     rx(object, "^(?:要我|需要我|要不要)") ||
@@ -1419,7 +1730,13 @@ fn split_actions(action : String) -> Array[String] {
   }
   let verbs = "(?:把|给|在|加|改|删|修|补|做|写|换|调|添加|增加|去掉|检查|测试|更新|整理|发布|推送|上传)"
   let out : Array[String] = []
-  for part in divide(action, "\\s*(?:[，,；;、]\\s*(?:再|然后|并且|并|顺便|另外|还要|同时|也)?|(?:再|然后|顺便)|和)(?=" + verbs + ")") {
+  for
+    part in divide(
+      action,
+      "\\s*(?:[，,；;、]\\s*(?:再|然后|并且|并|顺便|另外|还要|同时|也)?|(?:再|然后|顺便)|和)(?=" +
+      verbs +
+      ")",
+    ) {
     let p = part.trim(chars=" ，,。").to_owned()
     if p.length() >= 2 {
       out.push(p)
@@ -1440,11 +1757,15 @@ fn agreed_title(raw : String, quoted : Bool) -> String {
   let t = sub(t, "^(?:先|优先|还是|就)", "")
   if t.length() < 2 ||
     t.length() > 40 ||
-    rx(t, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|^(?:继续|做|改|开始)$|哪|什么|怎么") {
+    rx(
+      t, "^(?:照|按|就)?(?:这个|那个|这样|那样|上面|刚才|你说的)|^(?:继续|做|改|开始)$|哪|什么|怎么",
+    ) {
     return ""
   }
   if !quoted &&
-    !rx(t, "^(?:做|把|改|加|修|换|删|写|用|开始|接着|搬|统一|补|去掉|添加|增加|实现|支持|处理|调整|优化|拆|合并|上传|发布|推送|迁移|重写|整理|检查|测试|更新)") {
+    !rx(
+      t, "^(?:做|把|改|加|修|换|删|写|用|开始|接着|搬|统一|补|去掉|添加|增加|实现|支持|处理|调整|优化|拆|合并|上传|发布|推送|迁移|重写|整理|检查|测试|更新)",
+    ) {
     return ""
   }
   t
@@ -1457,7 +1778,8 @@ fn recommended(text : String) -> String {
   let found = captures_all_sentences(text)
   for i = found.length() - 1; i >= 0; i = i - 1 {
     let m = captures(
-      found[i], "(?<!不)(?:建议|推荐)(?:你|我们)?(?:先|优先|还是|就)?([^：:，,；;（(—。！!？?]{2,60})",
+      found[i],
+      "(?<!不)(?:建议|推荐)(?:你|我们)?(?:先|优先|还是|就)?([^：:，,；;（(—。！!？?]{2,60})",
     )
     if m.length() > 1 {
       let t = agreed_title(m[1], rx(m[1], "[「『“\"]|\\*\\*"))
@@ -1473,7 +1795,11 @@ fn recommended(text : String) -> String {
 fn captures_all_sentences(text : String) -> Array[String] {
   let out : Array[String] = []
   for line in text.split("\n") {
-    for piece in divide(line.trim().to_owned().replace_all(old="**", new="\u0001"), "(?<=[。！!？?；;])") {
+    for
+      piece in divide(
+        line.trim().to_owned().replace_all(old="**", new="\u0001"),
+        "(?<=[。！!？?；;])",
+      ) {
       let p = piece.trim().replace_all(old="\u0001", new="**").to_owned()
       if p != "" {
         out.push(p)
@@ -1501,12 +1827,16 @@ fn marked_before(text : String, first_question : String) -> String {
   if rx(before, "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)") {
     return ""
   }
-  let m = captures(before, "(?:\\*\\*([^*]{2,40})\\*\\*|「([^」]{2,40})」)(?![：:])[^「*]*$")
+  let m = captures(
+    before, "(?:\\*\\*([^*]{2,40})\\*\\*|「([^」]{2,40})」)(?![：:])[^「*]*$",
+  )
   if m.length() < 3 {
     return ""
   }
   let item = m[1] + m[2]
-  if rx(item, "(?:建议|方案|原因|结论|情况|问题|修法|效果|测试|说明)$") {
+  if rx(
+      item, "(?:建议|方案|原因|结论|情况|问题|修法|效果|测试|说明)$",
+    ) {
     return ""
   }
   agreed_title(item, true)
@@ -1515,7 +1845,10 @@ fn marked_before(text : String, first_question : String) -> String {
 ///|
 /// 「可以 网页解释文字太多了吧」: a yes first, then more to read.
 fn leading_yes(text : String) -> Bool {
-  let m = captures(text.trim().to_owned(), "^([^\\s，,。！!]+)[\\s，,。！!]+(.+)$")
+  let m = captures(
+    text.trim().to_owned(),
+    "^([^\\s，,。！!]+)[\\s，,。！!]+(.+)$",
+  )
   m.length() > 2 && bare_yes(m[1])
 }
 
@@ -1525,7 +1858,8 @@ fn leading_yes(text : String) -> Bool {
 fn bare_yes(text : String) -> Bool {
   short_yes(text) ||
   rx(
-    text.trim().to_owned(), "^(?:那|就|那就|好|行)?[，, ]*(?:你|要|就|赶紧|快|直接|现在|帮我|先|去|给我|请|再|接着)*(?:修|改|做|弄|搞)(?:一下|下|好)?[吧呀啦啊哦！!。~～ ]*$",
+    text.trim().to_owned(),
+    "^(?:那|就|那就|好|行)?[，, ]*(?:你|要|就|赶紧|快|直接|现在|帮我|先|去|给我|请|再|接着)*(?:修|改|做|弄|搞)(?:一下|下|好)?[吧呀啦啊哦！!。~～ ]*$",
   )
 }
 
@@ -1536,7 +1870,11 @@ fn bare_yes(text : String) -> Bool {
 fn found_problems(text : String) -> Array[String] {
   let out : Array[String] = []
   let repair = fn(p : String) {
-    let p = sub(p.trim().to_owned().replace_all(old="**", new=""), "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
+    let p = sub(
+      p.trim().to_owned().replace_all(old="**", new=""),
+      "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)",
+      "",
+    )
     // 「还有个小毛病，之前记下了，这次没动：X」: what comes after the colon is
     // the problem, the whole sentence of it.
     let colon = captures(p, "[：:]\\s*(.+)$")
@@ -1545,8 +1883,18 @@ fn found_problems(text : String) -> Array[String] {
     } else {
       sub(p, "[，,；;。！!].*$", "")
     }
-    let p = sub(sub(p, "^(?:就是|是|那就是)", ""), "(?:了|的问题)$", "").trim().to_owned()
-    let p = if p.length() > 30 { String::from_array(p.to_array()[:29].iter().collect()) + "…" } else { p }
+    let p = sub(
+        sub(p, "^(?:就是|是|那就是)", ""),
+        "(?:了|的问题)$",
+        "",
+      )
+      .trim()
+      .to_owned()
+    let p = if p.length() > 30 {
+      String::from_array(p.to_array()[:29].iter().collect()) + "…"
+    } else {
+      p
+    }
     if han_count(p) >= 3 && !out.contains("修复" + p) {
       out.push("修复" + p)
     }
@@ -1564,10 +1912,14 @@ fn found_problems(text : String) -> Array[String] {
       }
     }
     for s in divide(line, "(?<=[。！!；;])") {
-      if rx(s, "没(?:有)?(?:发现|什么|任何)?(?:问题|毛病|bug)|没问题|不是问题|如果|假如|比如|可能|也许|吗|[？?]") {
+      if rx(
+          s, "没(?:有)?(?:发现|什么|任何)?(?:问题|毛病|bug)|没问题|不是问题|如果|假如|比如|可能|也许|吗|[？?]",
+        ) {
         continue
       }
-      if rx(s, "(?:发现|查到|看到|注意到|还有)(?:了)?(?:两|三|几|一些)个?(?:小)?(?:问题|毛病|bug)[：:]\\s*$") {
+      if rx(
+          s, "(?:发现|查到|看到|注意到|还有)(?:了)?(?:两|三|几|一些)个?(?:小)?(?:问题|毛病|bug)[：:]\\s*$",
+        ) {
         listing = true
         continue
       }
@@ -1585,9 +1937,10 @@ fn found_problems(text : String) -> Array[String] {
 ///|
 /// 「都做」「全都做」「两个都做吧」: agreeing to everything asked. Returns the
 /// number stated (0 when none), or -1 when the text is not such a yes.
-fn all_yes(text : String) -> Int {
+fn all_yes(text : String) -> Int32 {
   let m = captures(
-    sub(text, "\\s+", ""), "^(?:那|好|行|可以)?[，,]?(?:这|那)?([两三四五六七八九几]|[2-9])?(?:个|件|项|条|样|处)?(?:都|全都|全部|全)(?:做|要|改|弄|办|修|搞|加)(?:吧|了|啊|呀|哈)?[！!。~～]*$",
+    sub(text, "\\s+", ""),
+    "^(?:那|好|行|可以)?[，,]?(?:这|那)?([两三四五六七八九几]|[2-9])?(?:个|件|项|条|样|处)?(?:都|全都|全部|全)(?:做|要|改|弄|办|修|搞|加)(?:吧|了|啊|呀|哈)?[！!。~～]*$",
   )
   if m.length() < 2 {
     -1
@@ -1603,10 +1956,10 @@ fn all_yes(text : String) -> Int {
 /// is agreed to (刚才的问题、这个、那就、都) does not change the yes.
 fn short_yes(text : String) -> Bool {
   rx(
-    text.trim().to_owned(), "^(?:(?:刚才|刚刚)(?:的|那个|那些)?(?:问题|改法|几处|那个)?|这个|那个|这些|那些|那就|那|都|就)?[，, ]*(?:可以|好|好的|行|嗯|嗯嗯|做吧|改吧|来吧|搞吧|ok|(?:就)?(?:按|照)你说的(?:改|修|弄|做|来|办)?|就这么(?:办|做)|就照这个来|没问题)[吧呀啊啦哈！!。~～ ]*$",
+    text.trim().to_owned(),
+    "^(?:(?:刚才|刚刚)(?:的|那个|那些)?(?:问题|改法|几处|那个)?|这个|那个|这些|那些|那就|那|都|就)?[，, ]*(?:可以|好|好的|行|嗯|嗯嗯|做吧|改吧|来吧|搞吧|ok|(?:就)?(?:按|照)你说的(?:改|修|弄|做|来|办)?|就这么(?:办|做)|就照这个来|没问题)[吧呀啊啦哈！!。~～ ]*$",
   )
 }
-
 
 ///|
 /// The options an assistant reply ends with: the last block of list items
@@ -1653,8 +2006,12 @@ fn listed_options(text : String) -> Array[String] {
     }
     title = sub(title, "\\*\\*|[「」『』]", "")
     title = sub(title, "[（(][^）)]*[）)]", "")
-    title = sub(title, "^(?:要我|要不要|需不需要|是否|请问|你要|要)\\s*", "")
-    title = sub(title, "[，,]?\\s*(?:可以|好|行|对)?(?:吗|呢|么)?[？?]+$", "")
+    title = sub(
+      title, "^(?:要我|要不要|需不需要|是否|请问|你要|要)\\s*", "",
+    )
+    title = sub(
+      title, "[，,]?\\s*(?:可以|好|行|对)?(?:吗|呢|么)?[？?]+$", "",
+    )
     title = sub(title, "(?:吗|呢)$", "")
     title = title.trim(chars=" 　，,。：:；;「」").to_owned()
     if title != "" && title.length() <= 60 {
@@ -1675,17 +2032,22 @@ fn listed_options(text : String) -> Array[String] {
 /// A question that names codes (「V1、W 这两处都做吗？」), or a count that
 /// does not fit the list (「这四处」 after seven lines), is about something
 /// else and picks nothing from it.
-fn offers_choice(text : String, options : Int) -> Bool {
-  let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).filter(fn(l) { l != "" }).collect()
+fn offers_choice(text : String, options : Int32) -> Bool {
+  let lines = text
+    .split("\n")
+    .map(fn(l) { l.trim().to_owned() })
+    .filter(fn(l) { l != "" })
+    .collect()
   let asking = lines.filter(fn(l) { rx(l, "[？?]|[：:]$") })
   let elsewhere = asking.any(fn(l) {
     rx(l, "(?<![A-Za-z0-9])[A-Z][0-9]{0,2}(?![A-Za-z0-9])") ||
-    (
-      match captures(l, "这([一二两三四五六七八九十几]+|[2-9])(?:处|点|项|条|件|个)") {
-        [_, n] => n != "几" && ordinal_value(n) != options
-        _ => false
-      }
-    )
+    (match
+      captures(
+        l, "这([一二两三四五六七八九十几]+|[2-9])(?:处|点|项|条|件|个)",
+      ) {
+      [_, n] => n != "几" && ordinal_value(n) != options
+      _ => false
+    })
   })
   !elsewhere &&
   asking.any(fn(l) {
@@ -1696,7 +2058,7 @@ fn offers_choice(text : String, options : Int) -> Bool {
 }
 
 ///|
-extern "js" fn ordinal_value(s : String) -> Int =
+extern "js" fn ordinal_value(s : String) -> Int32 =
   #| (s) => ({一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10})[s] || parseInt(s,10) || 0
 
 ///|
@@ -1707,10 +2069,12 @@ fn pick_options(text : String, options : Array[String]) -> Array[String]? {
     return None
   }
   let t = sub(text, "\\s+", "")
-  if rx(t, "都(?:不|别)(?:要|做|用|加|改|需要)|都不用了|一个都不") {
+  if rx(
+      t, "都(?:不|别)(?:要|做|用|加|改|需要)|都不用了|一个都不",
+    ) {
     return Some([])
   }
-  let picks : Array[Int] = []
+  let picks : Array[Int32] = []
   let ordinal = "第([一二两三四五六七八九十]|[1-9])(?:个|件|项|条|点)(?=$|[也都就吧呀啊，,。！!、和与跟及]|做|要|加|改|行|可以|选)"
   let mut rest = t
   while true {
@@ -1730,10 +2094,14 @@ fn pick_options(text : String, options : Array[String]) -> Array[String]? {
       None => ""
     }
   }
-  if rx(t, "(?:^|[，,。！!])(?:前一个|第一个)(?:吧)?(?:$|[，,。！!])") && !picks.contains(1) {
+  if rx(
+      t, "(?:^|[，,。！!])(?:前一个|第一个)(?:吧)?(?:$|[，,。！!])",
+    ) &&
+    !picks.contains(1) {
     picks.push(1)
   }
-  if rx(t, "(?:后一个|最后一个|最后那个)") && !picks.contains(options.length()) {
+  if rx(t, "(?:后一个|最后一个|最后那个)") &&
+    !picks.contains(options.length()) {
     picks.push(options.length())
   }
   if picks.length() > 0 {
@@ -1743,7 +2111,11 @@ fn pick_options(text : String, options : Array[String]) -> Array[String]? {
     t, "(?:这|那)?([两三四五六七八九几]|[2-9])?(?:件|个|项|条|样)?(?:都|全都|全部)(?:做|要|加|改|弄|办|装|修|上|搞)(?:吧|了|啊|呀|哈|吧！)?(?=$|[，,。！!~～])",
   )
   if all.length() > 0 {
-    let stated = if all[1] == "" || all[1] == "几" { 0 } else { ordinal_value(all[1]) }
+    let stated = if all[1] == "" || all[1] == "几" {
+      0
+    } else {
+      ordinal_value(all[1])
+    }
     if stated != 0 && stated != options.length() {
       return None
     }
@@ -1758,16 +2130,25 @@ fn pick_options(text : String, options : Array[String]) -> Array[String]? {
 /// 改」也算同意。」 gives (Q, 「按你说的改」也算同意).
 fn code_definitions(text : String) -> Array[(String, String)] {
   let out : Array[(String, String)] = []
-  let lines = text.split("\n").map(fn(l) { l.trim().to_owned() }).filter(fn(l) { l != "" }).collect()
+  let lines = text
+    .split("\n")
+    .map(fn(l) { l.trim().to_owned() })
+    .filter(fn(l) { l != "" })
+    .collect()
   for i, raw in lines {
     let m = captures(
       raw, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?([A-Z][0-9]{0,2})(?![A-Za-z0-9])([^*]*)\\*\\*\\s*[：:]?\\s*(.*)$",
     )
     // 「**T6 补充**：……」 adds to T6; it does not rename it.
-    if m.length() > 3 && !status_word(sub(m[2], "[（(][^）)]*[）)]", "").trim().to_owned()) {
+    if m.length() > 3 &&
+      !status_word(sub(m[2], "[（(][^）)]*[）)]", "").trim().to_owned()) {
       let named = captures(m[2], "[（(]([^）)]{2,24})[）)]")
       // 「**T1（重写）**」: the brackets say how it changed, not what it is.
-      let named = if named.length() > 1 && status_word(named[1]) { FixedArray::make(0, "") } else { named }
+      let named = if named.length() > 1 && status_word(named[1]) {
+        FixedArray::make(0, "")
+      } else {
+        named
+      }
       // 「**改法 L**」 alone: the line after it says what it is. A heading
       // that says something itself (「**A. ……什么都没记。**」) is its own label.
       let heading = if m[3].trim() == "" { heading_label(m[2]) } else { "" }
@@ -1781,11 +2162,19 @@ fn code_definitions(text : String) -> Array[(String, String)] {
       } else if heading != "" {
         heading
       } else {
-        sub(sub(rest.replace_all(old="**", new=""), "[。；;].*$", ""), "[，,].*$", "")
+        sub(
+          sub(rest.replace_all(old="**", new=""), "[。；;].*$", ""),
+          "[，,].*$",
+          "",
+        )
       }
       let label = label.trim(chars=" ：:").to_owned()
       if label.length() >= 2 {
-        let short = if label.length() > 30 { String::from_array(label.to_array()[:29].iter().collect()) + "…" } else { label }
+        let short = if label.length() > 30 {
+          String::from_array(label.to_array()[:29].iter().collect()) + "…"
+        } else {
+          label
+        }
         out.push((m[1], short))
       }
     }
@@ -1804,15 +2193,27 @@ fn code_definitions(text : String) -> Array[(String, String)] {
         continue
       }
       let named = captures(d[2], "[（(]([^）)]{2,24})[）)]")
-      let named = if named.length() > 1 && status_word(named[1]) { FixedArray::make(0, "") } else { named }
+      let named = if named.length() > 1 && status_word(named[1]) {
+        FixedArray::make(0, "")
+      } else {
+        named
+      }
       let label = if named.length() > 1 {
         named[1]
       } else {
-        sub(sub(d[3].replace_all(old="**", new=""), "[。；;].*$", ""), "[，,].*$", "")
+        sub(
+          sub(d[3].replace_all(old="**", new=""), "[。；;].*$", ""),
+          "[，,].*$",
+          "",
+        )
       }
       let label = label.trim(chars=" ：:").to_owned()
       if label.length() >= 2 && !out.any(fn(x) { x.0 == d[1] }) {
-        let short = if label.length() > 30 { String::from_array(label.to_array()[:29].iter().collect()) + "…" } else { label }
+        let short = if label.length() > 30 {
+          String::from_array(label.to_array()[:29].iter().collect()) + "…"
+        } else {
+          label
+        }
         out.push((d[1], short))
       }
       tail = d[3]
@@ -1826,7 +2227,11 @@ fn code_definitions(text : String) -> Array[(String, String)] {
 /// 了，修一下」什么都没记。**」 → 「「手机上登录按钮被挡住了，修一下」什么都没记」.
 /// "" when the heading is only the code (「**改法 U1**」) or a status.
 fn heading_label(inside : String) -> String {
-  let t = sub(sub(inside, "[（(][^）)]*[）)]", ""), "^[\\s.．、:：-]+", "")
+  let t = sub(
+    sub(inside, "[（(][^）)]*[）)]", ""),
+    "^[\\s.．、:：-]+",
+    "",
+  )
   let t = sub(t, "[。；;].*$", "").trim(chars=" 。").to_owned()
   if t.length() < 2 || status_word(t) {
     ""
@@ -1840,7 +2245,8 @@ fn heading_label(inside : String) -> String {
 /// matters, not what it is.
 fn status_word(s : String) -> Bool {
   rx(
-    s.trim().to_owned(), "^(?:重写|改写|再改|再收紧|收紧|第[一二三四五六七八九十0-9]+版|新版|可选|必做|补充|追加|再补充|部分通过|通过|已改|待批|修订|更新|新增|备选|推荐|建议|再改一版|最要紧|要紧|重要|最重要|优先|紧急|顺带)$",
+    s.trim().to_owned(),
+    "^(?:重写|改写|再改|再收紧|收紧|第[一二三四五六七八九十0-9]+版|新版|可选|必做|补充|追加|再补充|部分通过|通过|已改|待批|修订|更新|新增|备选|推荐|建议|再改一版|最要紧|要紧|重要|最重要|优先|紧急|顺带)$",
   )
 }
 
@@ -1900,10 +2306,18 @@ extern "js" fn code_segments(s : String) -> String =
 /// for that code. Agreed, or given a short instruction of its own, it is
 /// recorded (「K1：标题写清楚（每条分开记）」, 「M：……（部分通过）」); asked about
 /// or argued over, it waits. 「没提到的通过」 agrees to the codes not named.
-fn per_code_reply(text : String, mem : Map[String, Json], now : Double) -> Array[String] {
+fn per_code_reply(
+  text : String,
+  mem : Map[String, Json],
+  now : Double,
+) -> Array[String] {
   let (asked, _) = recall(mem, "asked_codes", now)
   let labels = parse_labels(peek(mem, "code_labels", now))
-  let codes = if asked == "" { [] } else { asked.split(",").map(fn(c) { c.to_owned() }).collect() }
+  let codes = if asked == "" {
+    []
+  } else {
+    asked.split(",").map(fn(c) { c.to_owned() }).collect()
+  }
   if codes.is_empty() {
     return []
   }
@@ -1925,28 +2339,42 @@ fn per_code_reply(text : String, mem : Map[String, Json], now : Double) -> Array
   if parts.is_empty() {
     return []
   }
-  let rest_agreed = rx(text, "没提到的(?:都)?通过|其他(?:的)?(?:都)?通过|剩下的(?:都)?通过|其余(?:的)?(?:都)?通过|没说的(?:都)?通过")
+  let rest_agreed = rx(
+    text, "没提到的(?:都)?通过|其他(?:的)?(?:都)?通过|剩下的(?:都)?通过|其余(?:的)?(?:都)?通过|没说的(?:都)?通过",
+  )
   let out : Array[String] = []
   let named : Array[String] = []
   for part in parts {
     let (code, raw) = part
     named.push(code)
-    let body = sub(raw, "没提到的(?:都)?通过|其他(?:的)?(?:都)?通过|剩下的(?:都)?通过|其余(?:的)?(?:都)?通过|没说的(?:都)?通过", "").trim().to_owned()
+    let body = sub(
+        raw, "没提到的(?:都)?通过|其他(?:的)?(?:都)?通过|剩下的(?:都)?通过|其余(?:的)?(?:都)?通过|没说的(?:都)?通过",
+        "",
+      )
+      .trim()
+      .to_owned()
     let label = labels.get(code).unwrap_or("")
     let head = if label != "" { code + "：" + label } else { code }
     let partial = rx(body, "一部分通过|部分通过")
     let pieces : Array[String] = []
     for p in divide(body, "[\\s。！!；;]+") {
       let p = p.trim(chars=" ，,").to_owned()
-      if p != "" && !rx(p, "[？?]|吗$|怎么|为什么|为啥|是不是|会不会|能不能|吧$|部分通过|^通过$") {
+      if p != "" &&
+        !rx(
+          p, "[？?]|吗$|怎么|为什么|为啥|是不是|会不会|能不能|吧$|部分通过|^通过$",
+        ) {
         pieces.push(p)
       }
     }
     let instruction = pieces.join(" ")
-    let arguing = rx(body, "我觉得|应该|想到|问题|才是|根本|但是|可是|不过")
+    let arguing = rx(
+      body, "我觉得|应该|想到|问题|才是|根本|但是|可是|不过",
+    )
     if partial {
       out.push(head + "（部分通过）")
-    } else if rx(body, "^(?:通过|可以|没问题|就这样|做吧|好的?|行)[。！! ]*$") {
+    } else if rx(
+        body, "^(?:通过|可以|没问题|就这样|做吧|好的?|行)[。！! ]*$",
+      ) {
       out.push(head)
     } else if instruction != "" && instruction.length() <= 24 && !arguing {
       out.push(head + "（" + instruction + "）")
@@ -1973,7 +2401,9 @@ fn correction_of(before : String, text : String) -> String? {
     return None
   }
   let t = text.trim(chars=" 。！!").to_owned()
-  let m = captures(t, "^(?:也|其实|我)?(?:不是说|不是)(.{1,24}?)[，,\\s]+(?:就是|而是|是|我是说)(.{1,24})$")
+  let m = captures(
+    t, "^(?:也|其实|我)?(?:不是说|不是)(.{1,24}?)[，,\\s]+(?:就是|而是|是|我是说)(.{1,24})$",
+  )
   if m.length() < 3 {
     return None
   }
@@ -1983,23 +2413,47 @@ fn correction_of(before : String, text : String) -> String? {
     return None
   }
   let fixed = sub(
-    sub(before.replace(old=a, new=b).trim().to_owned(), "^(?:你|我|那|就|那就)+", ""),
+    sub(
+      before.replace(old=a, new=b).trim().to_owned(),
+      "^(?:你|我|那|就|那就)+",
+      "",
+    ),
     "(?:吧|吗|么|呢)?[？?。！!]*$",
     "",
   )
-  if han_count(fixed) < 3 { None } else { Some(fixed) }
+  if han_count(fixed) < 3 {
+    None
+  } else {
+    Some(fixed)
+  }
 }
 
 ///|
 /// The thing a reply opens by reporting on: 「搜索框加好了，放在右上角。」 →
 /// 搜索框; 「我把导出改成了 CSV」 → 导出. "" when it opens otherwise.
 fn thing_of_reply(text : String) -> String {
-  let first = sub(text.trim().to_owned().replace_all(old="**", new=""), "[。！!；;\\n][\\s\\S]*$", "")
+  let first = sub(
+    text.trim().to_owned().replace_all(old="**", new=""),
+    "[。！!；;\\n][\\s\\S]*$",
+    "",
+  )
   let first = sub(first, "^(?:我|现在|刚才|已经)+", "")
   let m = captures(
     first, "^([\\p{Script=Han}A-Za-z0-9]{2,10}?)(?:也|都)?(?:已经|已)?(?:加好了|加上了|做好了|改好了|修好了|删掉了|删好了|放上去了|放进去了|搞定了|弄好了|换好了|改成了|换成了)",
   )
-  let n = captures(first, "^(?:把|将)([\\p{Script=Han}A-Za-z0-9]{2,10}?)(?:加上了|改成了|换成了|删掉了|放上去了|放进去了)")
-  let thing = if m.length() > 1 { m[1] } else if n.length() > 1 { n[1] } else { "" }
-  if rx(thing, "^(?:这个|那个|它|都|全部|这些|那些)$") { "" } else { thing }
+  let n = captures(
+    first, "^(?:把|将)([\\p{Script=Han}A-Za-z0-9]{2,10}?)(?:加上了|改成了|换成了|删掉了|放上去了|放进去了)",
+  )
+  let thing = if m.length() > 1 {
+    m[1]
+  } else if n.length() > 1 {
+    n[1]
+  } else {
+    ""
+  }
+  if rx(thing, "^(?:这个|那个|它|都|全部|这些|那些)$") {
+    ""
+  } else {
+    thing
+  }
 }

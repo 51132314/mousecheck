@@ -225,7 +225,11 @@ fn panel(input : Json) -> Json {
         (flag(tier[0], "cancelled") && count == 0)
       if first_closed {
         let text = if count > 0 && dropped > 0 {
-          "已完成 " + count.to_string() + " 项 · 已取消 " + dropped.to_string() + " 项"
+          "已完成 " +
+          count.to_string() +
+          " 项 · 已取消 " +
+          dropped.to_string() +
+          " 项"
         } else if count > 0 {
           "已完成 " + count.to_string() + " 项"
         } else {
@@ -238,7 +242,9 @@ fn panel(input : Json) -> Json {
           "open": Json::boolean(reveal),
         })
       }
-      if tier.length() > 0 && !flag(tier[0], "done") && !flag(tier[0], "cancelled") {
+      if tier.length() > 0 &&
+        !flag(tier[0], "done") &&
+        !flag(tier[0], "cancelled") {
         ()
       } else if !reveal {
         continue

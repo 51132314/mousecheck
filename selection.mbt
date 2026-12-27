@@ -27,7 +27,11 @@ let tool_prefix = "^(?:Gemini(?: CLI)?|OpenCode|Antigravity|Cursor|Windsurf|Copi
 fn clean_caption(value : String) -> String {
   if value.trim() == "" ||
     value.length() > 150 ||
-    value.iter().any(fn(c) { c.to_int() < 0x20 || (c.to_int() >= 0x7f && c.to_int() <= 0x9f) }) {
+    value
+    .iter()
+    .any(fn(c) {
+      c.to_int() < 0x20 || (c.to_int() >= 0x7f && c.to_int() <= 0x9f)
+    }) {
     return ""
   }
   let t = sub(value.trim().to_owned(), "\\s+", " ")
@@ -64,7 +68,10 @@ fn accept_host(host : String, key : String) -> Bool {
   host != "" &&
   (
     host == key ||
-    (host == "terminal" && (key == "gemini" || key == "opencode" || key == "ag"))
+    (
+      host == "terminal" &&
+      (key == "gemini" || key == "opencode" || key == "ag")
+    )
   )
 }
 
@@ -120,7 +127,9 @@ fn targets(input : Json) -> Array[Target] {
     } else {
       continue
     }
-    if !["cursor", "opencode", "windsurf", "copilot", "gemini", "ag"].contains(key) {
+    if !["cursor", "opencode", "windsurf", "copilot", "gemini", "ag"].contains(
+        key,
+      ) {
       continue
     }
     let id = match sid.rev_find("/") {
@@ -141,7 +150,11 @@ fn targets(input : Json) -> Array[Target] {
 }
 
 ///|
-fn match_target(host : String, rows : Array[Target], labels : Array[String]) -> String {
+fn match_target(
+  host : String,
+  rows : Array[Target],
+  labels : Array[String],
+) -> String {
   let hits : Array[String] = []
   for raw in labels {
     let text = clean_caption(raw)
@@ -195,7 +208,11 @@ fn caption_parts(title : String) -> Array[String] {
 /// editor or the selected Codex sidebar entries when they are needed.
 fn select_chat(input : Json) -> Json {
   let reply = fn(sid : String, next : String) -> Json {
-    { "engine": "mousecheck/moonbit", "sid": Json::string(sid), "next": Json::string(next) }
+    {
+      "engine": "mousecheck/moonbit",
+      "sid": Json::string(sid),
+      "next": Json::string(next),
+    }
   }
   let process = str(input, "process")
   let title = str(input, "title")
@@ -209,7 +226,16 @@ fn select_chat(input : Json) -> Json {
       ""
     }
     let code = resolve_name(term_title(title), true, labels)
-    return reply(if code != "" && other != "" { "" } else if code != "" { code } else { other }, "")
+    return reply(
+      if code != "" && other != "" {
+        ""
+      } else if code != "" {
+        code
+      } else {
+        other
+      },
+      "",
+    )
   }
   if host != "" {
     if !rows.any(fn(t) { accept_host(host, t.key) }) {
@@ -222,15 +248,31 @@ fn select_chat(input : Json) -> Json {
     let picked : Array[String] = []
     for item in items {
       let name = str(item, "name")
-      if (!rx(str(item, "cls"), "chat|conversation|session|agent|composer|thread|cascade") &&
-        !flag(item, "tab")) ||
+      if (
+          !rx(
+            str(item, "cls"),
+            "chat|conversation|session|agent|composer|thread|cascade",
+          ) &&
+          !flag(item, "tab")
+        ) ||
         name.length() > 150 {
         continue
       }
       picked.append(caption_parts(name))
       picked.push(str(item, "aid"))
     }
-    return reply(match_target(host, rows, if picked.is_empty() { caption_parts(title) } else { picked }), "")
+    return reply(
+      match_target(
+        host,
+        rows,
+        if picked.is_empty() {
+          caption_parts(title)
+        } else {
+          picked
+        },
+      ),
+      "",
+    )
   }
   if process == "ChatGPT" || process == "Codex" {
     let names = match prop(input, "names") {
@@ -238,7 +280,15 @@ fn select_chat(input : Json) -> Json {
       _ => return reply("", "codex")
     }
     let found = names.map(fn(n) {
-      resolve_name(if n is String(s) { s.trim().to_owned() } else { "" }, false, labels)
+      resolve_name(
+        if n is String(s) {
+          s.trim().to_owned()
+        } else {
+          ""
+        },
+        false,
+        labels,
+      )
     })
     return reply(if found.length() == 1 { found[0] } else { "" }, "")
   }
@@ -248,7 +298,10 @@ fn select_chat(input : Json) -> Json {
 ///|
 /// A caption received from a tool, cleaned before it is shown.
 fn caption_role(input : Json) -> Json {
-  { "engine": "mousecheck/moonbit", "caption": Json::string(clean_caption(str(input, "text"))) }
+  {
+    "engine": "mousecheck/moonbit",
+    "caption": Json::string(clean_caption(str(input, "text"))),
+  }
 }
 
 ///|
@@ -285,7 +338,8 @@ fn source_label(input : Json) -> Json {
     }
     if named != "" {
       named
-    } else if flag(input, "ticket") || str(input, "indexed").to_lower().has_prefix("codex") {
+    } else if flag(input, "ticket") ||
+      str(input, "indexed").to_lower().has_prefix("codex") {
       "Codex"
     } else {
       "未知"
@@ -295,7 +349,7 @@ fn source_label(input : Json) -> Json {
 }
 
 ///|
-extern "js" fn first_graphemes(s : String, n : Int) -> String =
+extern "js" fn first_graphemes(s : String, n : Int32) -> String =
   #| (s, n) => { const g=[...new Intl.Segmenter().segment(s)].map(x=>x.segment); return g.length>n?g.slice(0,n).join('')+'…':s }
 
 ///|
@@ -330,12 +384,14 @@ fn chat_label(input : Json) -> Json {
   let custom = sub(str(input, "customTitle").trim().to_owned(), "\\s+", " ")
   let index = str(input, "indexName")
   let shared_suffix = if flag(input, "indexShared") {
-    " · " + (if sid.length() > 5 { sid[sid.length() - 5:].to_owned() } else { sid })
+    " · " +
+    (if sid.length() > 5 { sid[sid.length() - 5:].to_owned() } else { sid })
   } else {
     ""
   }
   // A short label from the first task stays fixed once chosen (C# keeps it).
-  let short_name = if str(input, "alias") != "" && str(input, "alias") != "新对话" {
+  let short_name = if str(input, "alias") != "" &&
+    str(input, "alias") != "新对话" {
     str(input, "alias")
   } else if str(input, "firstTitle") == "" {
     "新对话"

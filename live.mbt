@@ -99,7 +99,12 @@ fn hold_reason(text : String) -> Bool {
 /// 「**改法 M**」 that ends with a question) waits for the person: it is not
 /// stopping early. 「要我继续吗？」, naming no plan, still gets a reminder.
 fn plan_question(text : String) -> Bool {
-  let lines = text.trim().split("\n").map(fn(l) { l.trim().to_owned() }).filter(fn(l) { l != "" }).collect()
+  let lines = text
+    .trim()
+    .split("\n")
+    .map(fn(l) { l.trim().to_owned() })
+    .filter(fn(l) { l != "" })
+    .collect()
   if lines.is_empty() {
     return false
   }
@@ -107,8 +112,12 @@ fn plan_question(text : String) -> Bool {
   if !rx(last, "[？?]\\s*$") {
     return false
   }
-  if rx(last, "改法|方案|修法|做法|按上面|按这个|按上一条|这样改|这么改") ||
-    lines.any(fn(l) { rx(l, "^(?:#{1,6}\\s*)?\\*{0,2}\\s*改法\\s*[A-Z]?[0-9]*") }) {
+  if rx(
+      last, "改法|方案|修法|做法|按上面|按这个|按上一条|这样改|这么改",
+    ) ||
+    lines.any(fn(l) {
+      rx(l, "^(?:#{1,6}\\s*)?\\*{0,2}\\s*改法\\s*[A-Z]?[0-9]*")
+    }) {
     return true
   }
   // 「K1、L 要做吗？」 with K1 and L defined in bold in the reply.
@@ -120,7 +129,12 @@ fn plan_question(text : String) -> Bool {
   }
   codes.length() > 0 &&
   codes.all(fn(c) {
-    lines.any(fn(l) { rx(l, "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" + c + "(?![A-Za-z0-9])") })
+    lines.any(fn(l) {
+      rx(
+        l,
+        "^(?:[-*•]\\s*)?\\*\\*\\s*(?:改法\\s*)?" + c + "(?![A-Za-z0-9])",
+      )
+    })
   })
 }
 
@@ -309,8 +323,8 @@ fn accept_hint(
       "找到", "查明", "实现了", "改好", "验证了", "done", "fixed", "passed",
       "写进了", "保存了", "修正了", "恢复了", "加好了", "更新了",
       "修改了", "换成了", "删掉了", "补上了", "启用了", "提交了",
-      "做完了", "恢复正常", "正常了", "正常使用了", "解决了",
-      "弄好了", "弄完了", "搞定了", "写好了", "写完了", "改完了", "加完了",
+      "做完了", "恢复正常", "正常了", "正常使用了", "解决了", "弄好了",
+      "弄完了", "搞定了", "写好了", "写完了", "改完了", "加完了",
       "处理完了",
     ]) {
     return
@@ -368,8 +382,8 @@ fn split_results(rows : Array[Row], text : String) -> String {
       continue
     }
     if has(s, [
-        "比如", "举例", "示例", "用户说", "你说", "例如", "假如", "如果",
-        "假设",
+        "比如", "举例", "示例", "用户说", "你说", "例如", "假如",
+        "如果", "假设",
       ]) {
       continue
     }
@@ -400,7 +414,12 @@ fn split_results(rows : Array[Row], text : String) -> String {
       }
     }
     let done_clause = fn(c : String) {
-      valid_result(c) && !pending_line(c) && rx(done_words(c), "做好了|改好了|修好了|加好了|完成了|已完成|已经|已")
+      valid_result(c) &&
+      !pending_line(c) &&
+      rx(
+        done_words(c),
+        "做好了|改好了|修好了|加好了|完成了|已完成|已经|已",
+      )
     }
     let open_clause = fn(c : String) { pending_line(c) || !valid_result(c) }
     let named = fn(c : String) -> Array[String] {
@@ -412,11 +431,15 @@ fn split_results(rows : Array[Row], text : String) -> String {
       }
       codes
     }
-    if clauses.length() >= 2 && clauses.any(open_clause) && clauses.any(done_clause) {
+    if clauses.length() >= 2 &&
+      clauses.any(open_clause) &&
+      clauses.any(done_clause) {
       let kept = clauses.filter(fn(c) {
         done_clause(c) &&
         !named(c).is_empty() &&
-        !clauses.any(fn(o) { open_clause(o) && named(o).any(fn(k) { named(c).contains(k) }) })
+        !clauses.any(fn(o) {
+          open_clause(o) && named(o).any(fn(k) { named(c).contains(k) })
+        })
       })
       if !kept.is_empty() {
         for c in kept {
@@ -599,7 +622,9 @@ fn advance(input : Json) -> Json {
     "bridge-connected" => return bridge_connected(input)
     "recent-projects" => return recent_projects(input)
     "config-path" =>
-      return engine_reply({ "path": Json::string(config_path(str(input, "app"))) })
+      return engine_reply({
+        "path": Json::string(config_path(str(input, "app"))),
+      })
     "convert" => return convert_event(input)
     "bridge-answer" => return bridge_answer(input)
     "model-data" => return model_data(input)
@@ -935,7 +960,10 @@ fn advance(input : Json) -> Json {
       r.task.state == "待办" &&
       r.follow &&
       !r.held &&
-      rx(r.task.title, "^[A-Z][0-9]{0,2}：|^(?:照|按|依照|按照)|^(?:修|改|做|加|删|弄|处理)「|^做 [A-Z]")
+      rx(
+        r.task.title,
+        "^[A-Z][0-9]{0,2}：|^(?:照|按|依照|按照)|^(?:修|改|做|加|删|弄|处理)「|^做 [A-Z]",
+      )
     })
     .map(fn(r) { r.task.title })
   let needs_correction = focus.length() > 0 ||
@@ -954,7 +982,9 @@ fn advance(input : Json) -> Json {
     (!focused || needs_correction) {
     if sent || flag(input, "continued") {
       decision = "once"
-    } else if flag(input, "wait") || hold_reason(text) || (plan_question(text) && approved_left.is_empty()) {
+    } else if flag(input, "wait") ||
+      hold_reason(text) ||
+      (plan_question(text) && approved_left.is_empty()) {
       decision = "wait"
     } else if flag(input, "notify", fallback=true) && text != "" {
       decision = "block"
@@ -1065,7 +1095,9 @@ fn requested_nudge(input : Json) -> Json {
     "engine": "mousecheck/moonbit",
     "reason": Json::string(reason),
     "ids": Json::array(ids.map(fn(id) { Json::string(id) })),
-    "wait": Json::boolean(hold_reason(str(input, "text")) || plan_question(str(input, "text"))),
+    "wait": Json::boolean(
+      hold_reason(str(input, "text")) || plan_question(str(input, "text")),
+    ),
   }
 }
 

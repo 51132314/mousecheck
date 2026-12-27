@@ -164,7 +164,9 @@ fn symptom(s : String) -> String? {
   }
   // 「修复导出打不开的问题」 already says what to do with the problem: keep
   // its words rather than adding 排查 in front.
-  if rx(name, "^(?:请|帮我|麻烦)*(?:修复|修好|修一下|修正|解决|排查|检查|处理)") {
+  if rx(
+      name, "^(?:请|帮我|麻烦)*(?:修复|修好|修一下|修正|解决|排查|检查|处理)",
+    ) {
     return Some(sub(name, "^(?:请|帮我|麻烦)+", ""))
   }
   if has(name, [

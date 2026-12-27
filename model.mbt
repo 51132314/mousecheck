@@ -53,7 +53,13 @@ fn model_data(input : Json) -> Json {
     })
   }
   let data : Map[String, Json] = {
-    "currentTask": Json::string(if user { "" } else { str(input, "currentTask") }),
+    "currentTask": Json::string(
+      if user {
+        ""
+      } else {
+        str(input, "currentTask")
+      },
+    ),
     "tasks": Json::array(tasks),
     "previous": Json::string(scrub(str(input, "previous"))),
     "role": Json::string(if user { "user" } else { "assistant" }),
@@ -106,7 +112,11 @@ fn model_request(input : Json) -> Json {
 ///|
 /// Accept only a reply whose first choice is a task list in the agreed shape.
 fn model_reply(input : Json) -> Json {
-  let fail : Json = { "engine": "mousecheck/moonbit", "ok": false, "result": "" }
+  let fail : Json = {
+    "engine": "mousecheck/moonbit",
+    "ok": false,
+    "result": "",
+  }
   let envelope = @json.parse(str(input, "envelope")) catch { _ => return fail }
   let choice = match prop(envelope, "choices") {
     Array(a) if a.length() > 0 => a[0]

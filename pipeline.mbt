@@ -90,11 +90,12 @@ fn apply_op(flow : Flow, op : Json) -> Unit {
     if flow.list.length() > before && op is Object(fields) {
       let last = flow.list.length() - 1
       let temp = "new:" + (flow.ops.length() + 1).to_string() + ":"
-      flow.list[last] = { ..flow.list[last], id: temp }
+      flow.list[last] = { ..flow.list[last], id: temp, }
       fields["temp"] = Json::string(temp)
       flow.ops.push(Json::object(fields))
     } else if !flow.ops.any(fn(o) {
-        str(o, "op") == "add" && flat_key(str(o, "title")) == flat_key(str(op, "title"))
+        str(o, "op") == "add" &&
+        flat_key(str(o, "title")) == flat_key(str(op, "title"))
       }) {
       // 「把不要钱的商品标出来」: one message never adds the same task twice.
       flow.ops.push(op)
@@ -109,9 +110,21 @@ fn apply_op(flow : Flow, op : Json) -> Unit {
     }
     flow.list[k] = {
       ..i,
-      title: if prop(op, "title") is String(t) { t } else { i.title },
-      original: if prop(op, "original") is String(o) { o } else { i.original },
-      signature: if prop(op, "sign") is String(g) { g } else { i.signature },
+      title: if prop(op, "title") is String(t) {
+        t
+      } else {
+        i.title
+      },
+      original: if prop(op, "original") is String(o) {
+        o
+      } else {
+        i.original
+      },
+      signature: if prop(op, "sign") is String(g) {
+        g
+      } else {
+        i.signature
+      },
       cancelled: i.cancelled || flag(op, "cancelled"),
       done: i.done || flag(op, "done"),
     }
@@ -140,7 +153,10 @@ fn add_task(
 
 ///|
 fn note(flow : Flow, title : String, detail : String) -> Unit {
-  flow.notes.push({ "title": Json::string(title), "detail": Json::string(detail) })
+  flow.notes.push({
+    "title": Json::string(title),
+    "detail": Json::string(detail),
+  })
 }
 
 ///|
@@ -150,7 +166,9 @@ fn open_keys(list : Array[Item]) -> Array[String] {
 
 ///|
 fn new_open(flow : Flow) -> Array[Item] {
-  flow.list.filter(fn(i) { open_item(i) && !flow.before.contains(i.id + i.title) })
+  flow.list.filter(fn(i) {
+    open_item(i) && !flow.before.contains(i.id + i.title)
+  })
 }
 
 ///|
@@ -177,7 +195,10 @@ fn aim_ids(flow : Flow, ids : Array[String]) -> Unit {
 ///|
 fn aim_titles(flow : Flow, titles : Array[String]) -> Unit {
   flow.aim = { "titles": Json::array(titles.map(Json::string)) }
-  point_at(flow, flow.list.filter(fn(i) { !i.removed && titles.contains(i.title) }))
+  point_at(
+    flow,
+    flow.list.filter(fn(i) { !i.removed && titles.contains(i.title) }),
+  )
 }
 
 ///|
@@ -284,10 +305,8 @@ fn local_user(flow : Flow) -> Unit {
     }
   }
   let edited = flag(input, "edited")
-  if !(
-      (smart && flag(input, "customGuide")) ||
-      (!smart && (edited || flag(input, "editedIgnore")))
-    ) {
+  if !((smart && flag(input, "customGuide")) ||
+    (!smart && (edited || flag(input, "editedIgnore")))) {
     // 「修复登录 再加个搜索框」: pieces that are each a request are read one by
     // one, before the whole message could be taken as one.
     let groups = request_pieces(text, false)
@@ -301,14 +320,21 @@ fn local_user(flow : Flow) -> Unit {
           "ignore": prop(input, "ignore"),
           "defaults": prop(input, "defaults"),
         })
-        let ops = plan_ops({ "plan": prop(plan, "rows"), "rows": core_rows(flow.list), "writer": "本机规则" })
+        let ops = plan_ops({
+          "plan": prop(plan, "rows"),
+          "rows": core_rows(flow.list),
+          "writer": "本机规则",
+        })
         for op in array_field(ops, "ops") {
           apply_op(flow, op)
         }
       }
       return
     }
-    let out = capture({ "text": Json::string(text), "rows": core_rows(flow.list) })
+    let out = capture({
+      "text": Json::string(text),
+      "rows": core_rows(flow.list),
+    })
     if flag(out, "changed") {
       for op in array_field(out, "ops") {
         apply_op(flow, op)
@@ -322,7 +348,11 @@ fn local_user(flow : Flow) -> Unit {
     "smart": Json::boolean(smart),
     "custom": Json::boolean(edited),
     "words": prop(input, "words"),
-    "ignore": if smart && !edited { [] } else { prop(input, "ignore") },
+    "ignore": if smart && !edited {
+      []
+    } else {
+      prop(input, "ignore")
+    },
     "defaults": prop(input, "defaults"),
   })
   let ops = plan_ops({
@@ -347,7 +377,9 @@ fn prohibition(piece : String) -> (String, String, String)? {
   let p = piece.trim(chars=" 。！!～~").to_owned()
   // 「怎么记了一条别给我挤爆了」: a question that quotes a 别 is not one.
   if p == "" ||
-    rx(p, "(?:别|不要|不用|不需要)(?:再)?(?:记|记录|列入)(?:这|那|它|下来|进去)|不要列入待办") ||
+    rx(
+      p, "(?:别|不要|不用|不需要)(?:再)?(?:记|记录|列入)(?:这|那|它|下来|进去)|不要列入待办",
+    ) ||
     rx(p, "^(?:怎么|为什么|为啥|咋)|(?:吗|么)$|[？?]") {
     return None
   }
@@ -355,7 +387,9 @@ fn prohibition(piece : String) -> (String, String, String)? {
     p, "^(.*?)(?<![区特分告类级识辨鉴性差派个错])(?<!要)(?:别|不要|不准|不许)(?!人|的|处|名|漏了|说|急|担心|怕|紧|钱|客气|生气|难过|忘)((?:再|都|也|又)*)(.+)$",
   )
   // 「把别动的那几个文件列出来」: 「别动的」 says which files, it forbids nothing.
-  if rx(p, "(?:把|将|那些|这些|哪些|所有|列出|标出|找出)(?:别|不要)(?:再)?\\p{Script=Han}{1,2}的\\p{Script=Han}") {
+  if rx(
+      p, "(?:把|将|那些|这些|哪些|所有|列出|标出|找出)(?:别|不要)(?:再)?\\p{Script=Han}{1,2}的\\p{Script=Han}",
+    ) {
     return None
   }
   if m.length() < 4 {
@@ -366,28 +400,40 @@ fn prohibition(piece : String) -> (String, String, String)? {
   if act.length() < 1 {
     return None
   }
-  let standing = rx(p, "^(?:你|我们|咱们)?(?:以后|今后|每次|永远|一直|往后|下次|之后|从今以后|从现在起)") ||
+  let standing = rx(
+      p, "^(?:你|我们|咱们)?(?:以后|今后|每次|永远|一直|往后|下次|之后|从今以后|从现在起)",
+    ) ||
     rx(p, "一律|永远|再也|任何时候|无论如何")
   // 「不要出现任何红色按钮」「以后不要自动关闭窗口」 ask the program or the page
   // to behave differently; that stays work to do.
-  let behaves = rx(act, "^(?:再)?(?:出现|显示|弹出|弹|有|变成|变|自动|提醒|催|闪|跳|报错|卡)")
+  let behaves = rx(
+    act, "^(?:再)?(?:出现|显示|弹出|弹|有|变成|变|自动|提醒|催|闪|跳|报错|卡)",
+  )
   // 「不准试图看我电脑里的任何东西」「不要执行、测试或修改任何东西」: a lasting
   // rule about anything at all the assistant might do.
-  let anything = rx(act, "任何(?:东西|文件|代码|内容|信息|操作|改动|地方|事)")
+  let anything = rx(
+    act, "任何(?:东西|文件|代码|内容|信息|操作|改动|地方|事)",
+  )
   let editing = "^(?:改|动|碰|删|换|调|修|弄|做|管|加|写)"
   // 「别给我挤爆了」「别把我的清单搞乱」「别乱动」 tell the assistant to be
   // careful with the person's things.
   if rx(act, "^(?:给我|替我|帮我|把我的?)|^(?:搞|挤|塞|占|乱)") {
-    return Some(("restraint", "", sub(act, "^(?:给我|替我|帮我|把我的?)", "")))
+    return Some(
+      ("restraint", "", sub(act, "^(?:给我|替我|帮我|把我的?)", "")),
+    )
   }
   // 「别把按钮改成红色」 holds back that change: it takes back an open
   // 「把按钮改成红色」 and is not recorded itself.
-  let held = captures(act, "^把(.{1,20}?)(改成|换成|改为|换为|弄成|做成|调成)(.{1,20})$")
+  let held = captures(
+    act, "^把(.{1,20}?)(改成|换成|改为|换为|弄成|做成|调成)(.{1,20})$",
+  )
   if held.length() > 3 {
     return Some(("restraint", "改", held[1] + held[2] + held[3]))
   }
   if ((standing || anything) && !behaves) || rx(act, editing) {
-    let head = sub(head, "^(?:以后|今后|每次|永远|一直|往后|下次|之后)", "")
+    let head = sub(
+      head, "^(?:以后|今后|每次|永远|一直|往后|下次|之后)", "",
+    )
     let object = if head != "" {
       head
     } else {
@@ -407,9 +453,10 @@ fn prohibition(piece : String) -> (String, String, String)? {
 /// a name and before 「把 / 再 / 然后……」, is one.
 fn rule_pieces(text : String) -> Array[String] {
   let out : Array[String] = []
-  for p in divide(
-    text, "[，,；;。！!\\n]+|(?<![A-Za-z0-9._/\\\\-])\\s+(?![A-Za-z0-9._/\\\\-])|\\s+(?=(?:你)?(?:先|千万|可)?(?:别|不要|不准|不许))|(?<=[A-Za-z0-9])\\s+(?=(?:把|给|再|然后|还有|另外|帮我|请|顺便|也|同时)\\p{Script=Han})",
-  ) {
+  for
+    p in divide(
+      text, "[，,；;。！!\\n]+|(?<![A-Za-z0-9._/\\\\-])\\s+(?![A-Za-z0-9._/\\\\-])|\\s+(?=(?:你)?(?:先|千万|可)?(?:别|不要|不准|不许))|(?<=[A-Za-z0-9])\\s+(?=(?:把|给|再|然后|还有|另外|帮我|请|顺便|也|同时)\\p{Script=Han})",
+    ) {
     if p.trim() != "" {
       out.push(p.trim().to_owned())
     }
@@ -438,7 +485,11 @@ fn without_lasting_rules(text : String) -> String {
   if t == text {
     return text
   }
-  sub(sub(t, "([，,；;。！!])[，,；;。！!\\s]+", "$1"), "^[，,；;。！!\\s]+|[，,；;\\s]+$", "")
+  sub(
+    sub(t, "([，,；;。！!])[，,；;。！!\\s]+", "$1"),
+    "^[，,；;。！!\\s]+|[，,；;\\s]+$",
+    "",
+  )
 }
 
 ///|
@@ -446,14 +497,16 @@ fn without_lasting_rules(text : String) -> String {
 /// 「现在太小了」 names no thing and gives nothing.
 fn complaint_task(piece : String) -> (String, String)? {
   let m = captures(
-    piece.trim().to_owned(), "^(.{1,16}?)(?:也|还|都)?(?:太|有点|有些|好|很|真)(多|小|大|长|呆|丑|土|难看)了?(?:吧|啊|呀|哦|啦)?[。！!～~]*$",
+    piece.trim().to_owned(),
+    "^(.{1,16}?)(?:也|还|都)?(?:太|有点|有些|好|很|真)(多|小|大|长|呆|丑|土|难看)了?(?:吧|啊|呀|哦|啦)?[。！!～~]*$",
   )
   // 「标题的字体不好看」「按钮丑丑的」 complain about looks too.
   let m = if m.length() >= 3 {
     m
   } else {
     captures(
-      piece.trim().to_owned(), "^(.{1,16}?)(?:也|还|都)?(?:是)?(不好看|丑丑的|土土的|呆呆的)(?:了)?(?:吧|啊|呀|哦|啦)?[。！!～~]*$",
+      piece.trim().to_owned(),
+      "^(.{1,16}?)(?:也|还|都)?(?:是)?(不好看|丑丑的|土土的|呆呆的)(?:了)?(?:吧|啊|呀|哦|啦)?[。！!～~]*$",
     )
   }
   if m.length() < 3 {
@@ -500,13 +553,19 @@ fn with_topic(piece : String, topic : String, subject : String) -> String? {
   }
   let pronoun = captures(p, "^(.*?把)(它|这个|那个)(.+)$")
   if pronoun.length() > 3 {
-    return Some(pronoun[1] + (if subject != "" { subject } else { topic }) + pronoun[3])
+    return Some(
+      pronoun[1] + (if subject != "" { subject } else { topic }) + pronoun[3],
+    )
   }
-  let part = captures(p, "^(.*?把)(主体|整体|内容|文字|字体|字|界面|页面)(.+)$")
+  let part = captures(
+    p, "^(.*?把)(主体|整体|内容|文字|字体|字|界面|页面)(.+)$",
+  )
   if part.length() > 3 {
     return Some(part[1] + topic + part[2] + part[3])
   }
-  let verb = captures(p, "^(放大|缩小|调大|调小|精简|简化|删掉|去掉)(主体|整体|内容|文字|字体|字|界面|页面)(.*)$")
+  let verb = captures(
+    p, "^(放大|缩小|调大|调小|精简|简化|删掉|去掉)(主体|整体|内容|文字|字体|字|界面|页面)(.*)$",
+  )
   if verb.length() > 3 {
     return Some(verb[1] + topic + verb[2] + verb[3])
   }
@@ -517,7 +576,10 @@ fn with_topic(piece : String, topic : String, subject : String) -> String? {
 /// A message asking something as a whole: it ends with 为什么 / 为啥 / 吗 / ？,
 /// or opens with 怎么 / 为什么.
 fn whole_question(text : String) -> Bool {
-  rx(text.trim().to_owned(), "(?:为什么|为啥|怎么回事)[？?]?\\s*$|^(?:怎么|为什么|为啥|咋)|(?:吗|么)[？?]?\\s*$|[？?]\\s*$")
+  rx(
+    text.trim().to_owned(),
+    "(?:为什么|为啥|怎么回事)[？?]?\\s*$|^(?:怎么|为什么|为啥|咋)|(?:吗|么)[？?]?\\s*$|[？?]\\s*$",
+  )
 }
 
 ///|
@@ -529,7 +591,9 @@ fn question_to_assistant(text : String) -> Bool {
   // 「做吧」「先到这里吧」 are not questions; a question mark, 吗, or 「你……吧」 is.
   rx(t, "[？?]\\s*$|(?:吗|么)\\s*$|^你.{2,30}吧$") &&
   // 「你能帮我做一个吗」「我想要……」 ask politely for work.
-  !rx(t, "^(?:请|麻烦|帮我)|能不能|可不可以|能否|可以.{0,20}吗|要不要帮|你能|能帮|帮我|我想要|我想|麻烦你|请你|为什么|为啥|怎么|咋") &&
+  !rx(
+    t, "^(?:请|麻烦|帮我)|能不能|可不可以|能否|可以.{0,20}吗|要不要帮|你能|能帮|帮我|我想要|我想|麻烦你|请你|为什么|为啥|怎么|咋",
+  ) &&
   !rx(t, "\\n")
 }
 
@@ -548,18 +612,34 @@ fn doubt_check(text : String) -> String? {
       return Some("核对：有没有把" + thing + sub(a[2], "了$", ""))
     }
   }
-  let by = captures(t, "^(?:你)?(?:有没有|有|是不是|没|没有)(?:按照|按|照|遵守)(.{2,20}?)(?:来)?(做|改|写|办|来)?(?:了)?(?:吗|么|吧)?[？?]?$")
+  let by = captures(
+    t, "^(?:你)?(?:有没有|有|是不是|没|没有)(?:按照|按|照|遵守)(.{2,20}?)(?:来)?(做|改|写|办|来)?(?:了)?(?:吗|么|吧)?[？?]?$",
+  )
   if by.length() > 2 && !rx(by[1], "[，,。；;！!]|^[我你]") {
-    return Some("核对：有没有按照" + by[1].trim().to_owned() + (if by[2] == "" { "做" } else { by[2] }))
+    return Some(
+      "核对：有没有按照" +
+      by[1].trim().to_owned() +
+      (if by[2] == "" { "做" } else { by[2] }),
+    )
   }
-  let b = captures(t, "^(.{1,20}?)(上传|推送|发布|提交|加|改|做|修|删|放)(好|完)?了(?:吗|没|没有|么)[？?]?$")
+  let b = captures(
+    t, "^(.{1,20}?)(上传|推送|发布|提交|加|改|做|修|删|放)(好|完)?了(?:吗|没|没有|么)[？?]?$",
+  )
   if b.length() > 3 {
     let thing = sub(b[1].trim().to_owned(), "^(?:你|那)?(?:把)?", "")
     // 「这个改了吗」 asks how things stand, naming nothing; 「……。这个改了吗」
     // carries another sentence in front.
     if thing.length() >= 2 &&
-      !rx(thing, "^(?:都|全部|它|这个|那个|这些|那些)$|[，,。；;！!]|(?:这个|那个|它)$") {
-      return Some("核对：" + thing + "有没有" + b[2] + (if b[3] == "" { "好" } else { b[3] }))
+      !rx(
+        thing, "^(?:都|全部|它|这个|那个|这些|那些)$|[，,。；;！!]|(?:这个|那个|它)$",
+      ) {
+      return Some(
+        "核对：" +
+        thing +
+        "有没有" +
+        b[2] +
+        (if b[3] == "" { "好" } else { b[3] }),
+      )
     }
   }
   None
@@ -572,9 +652,15 @@ fn correction(text : String) -> (String, String, String)? {
   let t = text.trim(chars=" 。！!～~").to_owned()
   let tail = "[，,\\s]+(?:要|改成|换成|用)(.{1,12}?)(?:的)?(?:吧|啊|呀|哦)?$"
   let a = captures(
-    t, "^(?:别|不要)(?:再)?把(.{1,20}?)(?:改成|换成|改为|换为|弄成|做成|调成)(.{1,12}?)" + tail,
+    t,
+    "^(?:别|不要)(?:再)?把(.{1,20}?)(?:改成|换成|改为|换为|弄成|做成|调成)(.{1,12}?)" +
+    tail,
   )
-  let b = captures(t, "^(.{1,20}?)(?:别|不要)(?:用|是|改成|换成|弄成)?(.{1,12}?)" + tail)
+  let b = captures(
+    t,
+    "^(.{1,20}?)(?:别|不要)(?:用|是|改成|换成|弄成)?(.{1,12}?)" +
+    tail,
+  )
   let (thing, was, wanted) = if a.length() > 3 {
     (a[1], a[2], a[3])
   } else if b.length() > 3 {
@@ -592,7 +678,9 @@ fn correction(text : String) -> (String, String, String)? {
     rx(t, "[？?]|吗$") {
     return None
   }
-  let wanted = if was.has_suffix("色") && !wanted.has_suffix("色") && wanted.length() <= 2 {
+  let wanted = if was.has_suffix("色") &&
+    !wanted.has_suffix("色") &&
+    wanted.length() <= 2 {
     wanted + "色"
   } else {
     wanted
@@ -603,16 +691,26 @@ fn correction(text : String) -> (String, String, String)? {
 ///|
 /// The open 「把按钮改成红色」 becomes 「把按钮改成蓝色」. When it was already
 /// done, or never recorded, 「把按钮改成蓝色」 is new work.
-fn apply_correction(flow : Flow, thing : String, was : String, wanted : String) -> Unit {
+fn apply_correction(
+  flow : Flow,
+  thing : String,
+  was : String,
+  wanted : String,
+) -> Unit {
   let title = "把" + thing + "改成" + wanted
   let about = fn(i : Item) {
     let t = flat_key(i.title)
     !i.removed && t.contains(flat_key(thing)) && t.contains(flat_key(was))
   }
-  if flow.list.any(fn(i) { open_item(i) && flat_key(i.title) == flat_key(title) }) {
+  if flow.list.any(fn(i) {
+      open_item(i) && flat_key(i.title) == flat_key(title)
+    }) {
     return
   }
-  match flow.list.search_by(fn(i) { open_item(i) && !i.manual && !i.held && about(i) }) {
+  match
+    flow.list.search_by(fn(i) {
+      open_item(i) && !i.manual && !i.held && about(i)
+    }) {
     Some(n) => {
       let old = flow.list[n]
       apply_op(flow, {
@@ -644,7 +742,11 @@ fn bare_repair(piece : String) -> Bool {
 /// a question or a piece too short to name a problem.
 fn repair_problem(piece : String) -> String? {
   let p = sub(
-    sub(piece.trim(chars=" 。！!～~").to_owned(), "^(?:我发现|发现|你看|现在|这个|那个|然后|而且|还有|另外|又|还是)+", ""),
+    sub(
+      piece.trim(chars=" 。！!～~").to_owned(),
+      "^(?:我发现|发现|你看|现在|这个|那个|然后|而且|还有|另外|又|还是)+",
+      "",
+    ),
     "(?:了|啦|啊|呀|哦|呢|吧)+$",
     "",
   )
@@ -695,7 +797,13 @@ fn reframe(flow : Flow, text : String) -> String {
       match repair_problem(rest[rest.length() - 1]) {
         Some(problem) => {
           let said = rest.pop().unwrap()
-          add_task(flow, "修复" + problem, said + "，" + p, "本机规则", original=flow.text)
+          add_task(
+            flow,
+            "修复" + problem,
+            said + "，" + p,
+            "本机规则",
+            original=flow.text,
+          )
           changed = true
           continue
         }
@@ -714,7 +822,11 @@ fn reframe(flow : Flow, text : String) -> String {
   }
   if changed {
     // 「还有」「另外」 left alone between two requests join them, nothing more.
-    rest.filter(fn(p) { !rx(p, "^(?:还有|另外|顺便|然后|以及|而且|再就是)$") }).join("，")
+    rest
+    .filter(fn(p) {
+      !rx(p, "^(?:还有|另外|顺便|然后|以及|而且|再就是)$")
+    })
+    .join("，")
   } else {
     text
   }
@@ -735,13 +847,19 @@ fn message_pieces(text : String) -> Array[String] {
 /// The open tasks a 「别再改」-style rule takes back: those about its object
 /// doing the same kind of thing, or, with no object, the task just discussed.
 /// 「别再改了」 takes back a change, not an addition; 「别动」 takes back any edit.
-fn restrained(flow : Flow, verb : String, object : String, just : String) -> Array[Item] {
+fn restrained(
+  flow : Flow,
+  verb : String,
+  object : String,
+  just : String,
+) -> Array[Item] {
   let edits = match verb {
     "改" | "换" | "调" => "改|换|调|变|替换"
     "删" => "删|去掉|移除"
     "加" => "加|添加|增加|补"
     "写" => "写|补|加|改"
-    _ => "改|换|调|删|去掉|移除|加|添加|增加|动|修|变|替换|补|写"
+    _ =>
+      "改|换|调|删|去掉|移除|加|添加|增加|动|修|变|替换|补|写"
   }
   flow.list.filter(fn(i) {
     open_item(i) &&
@@ -750,13 +868,11 @@ fn restrained(flow : Flow, verb : String, object : String, just : String) -> Arr
     // 「撤回对 a.txt 的修改」 is what 「不要改 a.txt」 asked for.
     !rx(i.title, "^(?:撤回对 |恢复 )") &&
     rx(i.title, edits) &&
-    (
-      if object != "" {
-        flat_key(i.title).contains(flat_key(object))
-      } else {
-        i.id == just
-      }
-    )
+    (if object != "" {
+      flat_key(i.title).contains(flat_key(object))
+    } else {
+      i.id == just
+    })
   })
 }
 
@@ -816,7 +932,10 @@ fn comments_on_task(list : Array[Item], text : String) -> Bool {
     !i.removed &&
     title.length() >= 2 &&
     t.has_prefix(title) &&
-    rx(t[title.length():].to_owned(), "^(?:说的是|说的|是指|指的是)?(?:啥|什么|哪|看不懂|不知道|不明白|记错|写错|不对|啥意思|什么意思|是啥|是什么)")
+    rx(
+      t[title.length():].to_owned(),
+      "^(?:说的是|说的|是指|指的是)?(?:啥|什么|哪|看不懂|不知道|不明白|记错|写错|不对|啥意思|什么意思|是啥|是什么)",
+    )
   })
 }
 
@@ -827,8 +946,16 @@ fn asks_whether_it_counts(text : String) -> Bool {
   let t = text.trim().to_owned()
   let counts = "(?<![计预打运核清推估换结盘])算(?![法了术账])"
   rx(t, counts + "不" + counts) ||
-  rx(t, "(?:也|还|就|应该|可以)" + counts + "(?:是)?[^，。,]{0,24}吧[？?。！!～~\\s]*$") ||
-  rx(t, counts + "(?:是)?[^，。,]{0,24}(?:吗|么|呢)[？?。！!～~\\s]*$") ||
+  rx(
+    t,
+    "(?:也|还|就|应该|可以)" +
+    counts +
+    "(?:是)?[^，。,]{0,24}吧[？?。！!～~\\s]*$",
+  ) ||
+  rx(
+    t,
+    counts + "(?:是)?[^，。,]{0,24}(?:吗|么|呢)[？?。！!～~\\s]*$",
+  ) ||
   rx(t, "^" + counts + "(?:吗|么)")
 }
 
@@ -843,7 +970,11 @@ fn local_assistant(flow : Flow, advice : Json, mistakes : Json) -> Unit {
   } else {
     flag(input, "edited")
   }
-  let subject = if flow.subject is String(s) { s } else { str(input, "subject") }
+  let subject = if flow.subject is String(s) {
+    s
+  } else {
+    str(input, "subject")
+  }
   let stopped = flag(input, "stopped")
   if !stopped && !custom_review {
     let rows = flow.list.map(fn(i) -> Json {
@@ -862,10 +993,20 @@ fn local_assistant(flow : Flow, advice : Json, mistakes : Json) -> Unit {
         ),
       }
     })
-    let plans = commitments(flow.text, decode_rows({ "rows": Json::array(rows) }), subject)
+    let plans = commitments(
+      flow.text,
+      decode_rows({ "rows": Json::array(rows) }),
+      subject,
+    )
     for p in plans {
       if str(p, "id") == "" {
-        add_task(flow, str(p, "title"), str(p, "title"), "助手承诺", original=str(p, "quote"))
+        add_task(
+          flow,
+          str(p, "title"),
+          str(p, "title"),
+          "助手承诺",
+          original=str(p, "quote"),
+        )
       }
     }
   }
@@ -903,7 +1044,11 @@ fn local_assistant(flow : Flow, advice : Json, mistakes : Json) -> Unit {
     "desktop": true,
     "hints": Json::array(hints),
     "custom": Json::boolean(custom),
-    "completionWords": if custom && !using_model { prop(input, "completionWords") } else { [] },
+    "completionWords": if custom && !using_model {
+      prop(input, "completionWords")
+    } else {
+      []
+    },
     "notify": false,
     "mistakes": mistakes,
     "recentId": Json::string(flow.recent),
@@ -922,7 +1067,9 @@ fn local_assistant(flow : Flow, advice : Json, mistakes : Json) -> Unit {
   }
   let ids = open.map(fn(i) { i.id })
   for r in array_field(state, "rows") {
-    if ids.contains(str(r, "id")) && str(r, "status") == "done" && str(r, "proof") != "" {
+    if ids.contains(str(r, "id")) &&
+      str(r, "status") == "done" &&
+      str(r, "proof") != "" {
       apply_op(flow, {
         "op": "update",
         "id": prop(r, "id"),
@@ -939,7 +1086,10 @@ fn settle(flow : Flow) -> Unit {
   let input = flow.input
   let added = flow.user &&
     flow.list.any(fn(i) {
-      open_item(i) && i.follow && !i.held && !flow.before.contains(i.id + i.title)
+      open_item(i) &&
+      i.follow &&
+      !i.held &&
+      !flow.before.contains(i.id + i.title)
     })
   let p = follow_policy({
     "text": Json::string(flow.text),
@@ -1019,7 +1169,11 @@ fn first_user_pass(flow : Flow) -> Json {
   match str(t, "path") {
     "feature" => return finish(flow, "skip")
     "short" => {
-      if smart && !custom_guide && flow.recent != "" && text.length() <= 240 && !text.contains("\n") {
+      if smart &&
+        !custom_guide &&
+        flow.recent != "" &&
+        text.length() <= 240 &&
+        !text.contains("\n") {
         flow.remember = "用户 " + text
       }
       return finish(flow, "skip")
@@ -1038,7 +1192,9 @@ fn first_user_pass(flow : Flow) -> Json {
       return finish(flow, "skip")
     }
     let low = text.to_lower()
-    let starts = strings(input, "words").any(fn(w) { w != "" && low.has_prefix(w.to_lower()) })
+    let starts = strings(input, "words").any(fn(w) {
+      w != "" && low.has_prefix(w.to_lower())
+    })
     for title in actions {
       if smart || !flag(input, "edited") || starts {
         add_task(flow, title, title, "本机规则")
@@ -1052,7 +1208,9 @@ fn first_user_pass(flow : Flow) -> Json {
     return finish(flow, "skip")
   }
   if (!smart || !custom_guide) &&
-    rx(text, "^(?:都启用|全部启用|都可以|可以|好呀|按第[一二三四五六七八九两0-9]+个)[吧。！! ]*$") {
+    rx(
+      text, "^(?:都启用|全部启用|都可以|可以|好呀|按第[一二三四五六七八九两0-9]+个)[吧。！! ]*$",
+    ) {
     return finish(flow, "skip")
   }
   if (!smart || !custom_guide) && task_text(text) == "" {
@@ -1062,7 +1220,11 @@ fn first_user_pass(flow : Flow) -> Json {
     local_user(flow)
     if flow.list.all(fn(i) { i.removed }) {
       let brief = str(ending, "brief")
-      let short = if brief.length() > 30 { brief[:30].to_owned() } else { brief }
+      let short = if brief.length() > 30 {
+        brief[:30].to_owned()
+      } else {
+        brief
+      }
       add_task(flow, short, text, "本机规则")
     }
     flow.save = true
@@ -1072,7 +1234,9 @@ fn first_user_pass(flow : Flow) -> Json {
   flow.returned_cleared = true
   if flag(ending, "dismiss") {
     let gone = dismissed(decode_rows({ "rows": core_rows(flow.list) }), just)
-    let titles = flow.list.filter(fn(i) { gone.contains(i.id) }).map(fn(i) { i.title })
+    let titles = flow.list
+      .filter(fn(i) { gone.contains(i.id) })
+      .map(fn(i) { i.title })
     for id in gone {
       apply_op(flow, {
         "op": "update",
@@ -1092,9 +1256,15 @@ fn first_user_pass(flow : Flow) -> Json {
   if flag(ending, "stop") {
     flow.watching = false
     if flag(ending, "cancelAll") {
-      let targets = flow.list.filter(fn(i) { !i.done && !i.manual && !i.removed })
+      let targets = flow.list.filter(fn(i) {
+        !i.done && !i.manual && !i.removed
+      })
       for i in targets {
-        apply_op(flow, { "op": "update", "id": Json::string(i.id), "cancelled": true })
+        apply_op(flow, {
+          "op": "update",
+          "id": Json::string(i.id),
+          "cancelled": true,
+        })
       }
       flow.save = true
     }
@@ -1134,7 +1304,11 @@ fn first_user_pass(flow : Flow) -> Json {
               "cancelled": true,
               "proof": Json::string(text),
             })
-            note(flow, "已取消「" + i.title + "」· 其余照常跟进", "")
+            note(
+              flow,
+              "已取消「" + i.title + "」· 其余照常跟进",
+              "",
+            )
           }
         }
       }
@@ -1153,7 +1327,11 @@ fn first_user_pass(flow : Flow) -> Json {
   let choice = flag(input, "choice")
   if (!smart || !custom_guide) && (choice || flag(ending, "local")) {
     local_user(flow)
-    if smart && !choice && text.length() <= 240 && !text.contains("\n") && new_open(flow).length() > 0 {
+    if smart &&
+      !choice &&
+      text.length() <= 240 &&
+      !text.contains("\n") &&
+      new_open(flow).length() > 0 {
       flow.remember = "用户 " + text
     }
   } else if smart && !flag(input, "demo") {
@@ -1209,7 +1387,9 @@ fn model_pass(flow : Flow) -> Json {
     settle(flow)
     return finish(flow, if flow.user { "end" } else { "review" })
   }
-  let answer = @json.parse(strip_fence(str(input, "answer"))) catch { _ => Json::null() }
+  let answer = @json.parse(strip_fence(str(input, "answer"))) catch {
+    _ => Json::null()
+  }
   let changes = prop(answer, "changes")
   if !(changes is Array(_)) {
     // An answer that cannot be read is handled like a failed call.
@@ -1230,22 +1410,40 @@ fn model_pass(flow : Flow) -> Json {
       "changes": changes,
       "rows": core_rows(flow.list),
     })
-    let writer = if str(input, "writer") == "" { "智能模型" } else { str(input, "writer") }
-    let ops = plan_ops({ "plan": prop(plan, "rows"), "rows": core_rows(flow.list), "writer": Json::string(writer) })
+    let writer = if str(input, "writer") == "" {
+      "智能模型"
+    } else {
+      str(input, "writer")
+    }
+    let ops = plan_ops({
+      "plan": prop(plan, "rows"),
+      "rows": core_rows(flow.list),
+      "writer": Json::string(writer),
+    })
     for op in array_field(ops, "ops") {
       apply_op(flow, op)
     }
     let edits = array_field({ "c": changes }, "c")
     if edits.is_empty() {
       flow.intake = "模型未提取待办"
-    } else if edits.any(fn(d) { str(d, "action") == "add" }) && new_open(flow).is_empty() {
+    } else if edits.any(fn(d) { str(d, "action") == "add" }) &&
+      new_open(flow).is_empty() {
       flow.intake = "重复或原话不匹配 · 未新增"
     }
     let quotes = new_open(flow).map(fn(i) { i.original })
     if !custom_guide && quotes.length() > 0 {
-      for part in strings(inspect_text({ "text": Json::string(flow.text) }), "parts") {
+      for
+        part in strings(
+          inspect_text({ "text": Json::string(flow.text) }),
+          "parts",
+        ) {
         if !quotes.any(fn(q) { q.contains(part) || part.contains(q) }) {
-          add_task(flow, str(inspect_text({ "text": Json::string(part) }), "brief"), part, "本机规则")
+          add_task(
+            flow,
+            str(inspect_text({ "text": Json::string(part) }), "brief"),
+            part,
+            "本机规则",
+          )
         }
       }
     }
@@ -1290,7 +1488,11 @@ fn new_flow(input : Json) -> Flow {
     returned_cleared: false,
     stopped: "",
     subject: Json::null(),
-    memory: if str(input, "memory") == "" { "{}" } else { str(input, "memory") },
+    memory: if str(input, "memory") == "" {
+      "{}"
+    } else {
+      str(input, "memory")
+    },
     save: false,
     verdict: "",
     remember: "",
@@ -1324,7 +1526,9 @@ fn desk_local(input : Json) -> Json {
 /// A model answer applied to the list (no follow-up decision).
 fn desk_changes(input : Json) -> Json {
   let flow = new_flow(input)
-  let answer = @json.parse(strip_fence(str(input, "answer"))) catch { _ => Json::null() }
+  let answer = @json.parse(strip_fence(str(input, "answer"))) catch {
+    _ => Json::null()
+  }
   let changes = prop(answer, "changes")
   if flow.user {
     let plan = proposed_edits({
@@ -1333,8 +1537,16 @@ fn desk_changes(input : Json) -> Json {
       "changes": changes,
       "rows": core_rows(flow.list),
     })
-    let writer = if str(input, "writer") == "" { "智能模型" } else { str(input, "writer") }
-    let ops = plan_ops({ "plan": prop(plan, "rows"), "rows": core_rows(flow.list), "writer": Json::string(writer) })
+    let writer = if str(input, "writer") == "" {
+      "智能模型"
+    } else {
+      str(input, "writer")
+    }
+    let ops = plan_ops({
+      "plan": prop(plan, "rows"),
+      "rows": core_rows(flow.list),
+      "writer": Json::string(writer),
+    })
     for op in array_field(ops, "ops") {
       apply_op(flow, op)
     }

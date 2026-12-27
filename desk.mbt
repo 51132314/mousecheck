@@ -13,7 +13,7 @@ priv struct Desk {
   mut recent : String
   mut subject : String
   mut seen : Json
-  mut next_id : Int
+  mut next_id : Int32
   mut paused : Bool
 }
 
@@ -35,7 +35,9 @@ fn desk() -> Desk {
 
 ///|
 fn desk_open(d : Desk) -> Array[Json] {
-  d.items.filter(fn(i) { !flag(i, "done") && !flag(i, "cancelled") && !flag(i, "removed") })
+  d.items.filter(fn(i) {
+    !flag(i, "done") && !flag(i, "cancelled") && !flag(i, "removed")
+  })
 }
 
 ///|
@@ -51,7 +53,12 @@ fn set_field(d : Desk, id : String, key : String, value : Json) -> Unit {
 ///|
 fn desk_aim(d : Desk, picked : Array[Json]) -> Unit {
   let ids = picked
-    .filter(fn(i) { !flag(i, "held") && !flag(i, "done") && !flag(i, "cancelled") && !flag(i, "removed") })
+    .filter(fn(i) {
+      !flag(i, "held") &&
+      !flag(i, "done") &&
+      !flag(i, "cancelled") &&
+      !flag(i, "removed")
+    })
     .map(fn(i) { str(i, "id") })
   d.recent = if ids.length() == 1 { ids[0] } else { "" }
 }
@@ -69,18 +76,20 @@ fn desk_apply(d : Desk, r : Json) -> Unit {
       let verdict = admit({
         "title": prop(op, "title"),
         "raw": Json::string(raw),
-        "existing": Json::array(d.items.map(fn(i) -> Json {
-          {
-            "id": prop(i, "id"),
-            "title": prop(i, "title"),
-            "original": prop(i, "original"),
-            "signature": prop(i, "signature"),
-            "removed": prop(i, "removed"),
-            "manual": prop(i, "manual"),
-            "held": prop(i, "held"),
-            "closed": Json::boolean(flag(i, "done") || flag(i, "cancelled")),
-          }
-        })),
+        "existing": Json::array(
+          d.items.map(fn(i) -> Json {
+            {
+              "id": prop(i, "id"),
+              "title": prop(i, "title"),
+              "original": prop(i, "original"),
+              "signature": prop(i, "signature"),
+              "removed": prop(i, "removed"),
+              "manual": prop(i, "manual"),
+              "held": prop(i, "held"),
+              "closed": Json::boolean(flag(i, "done") || flag(i, "cancelled")),
+            }
+          }),
+        ),
       })
       match str(verdict, "action") {
         "insert" => {
@@ -91,7 +100,11 @@ fn desk_apply(d : Desk, r : Json) -> Unit {
           d.items.push({
             "id": Json::string("t" + d.next_id.to_string()),
             "title": prop(verdict, "title"),
-            "original": if prop(op, "original") is String(o) { Json::string(o) } else { Json::string(raw) },
+            "original": if prop(op, "original") is String(o) {
+              Json::string(o)
+            } else {
+              Json::string(raw)
+            },
             "signature": prop(verdict, "sign"),
             "follow": true,
             "writer": prop(op, "writer"),
@@ -134,9 +147,19 @@ fn desk_apply(d : Desk, r : Json) -> Unit {
       let ids = strings(Json::object(a), "ids")
       let titles = strings(Json::object(a), "titles")
       if ids.length() > 0 {
-        desk_aim(d, d.items.filter(fn(i) { ids.contains(str(i, "id")) && !flag(i, "removed") }))
+        desk_aim(
+          d,
+          d.items.filter(fn(i) {
+            ids.contains(str(i, "id")) && !flag(i, "removed")
+          }),
+        )
       } else if titles.length() > 0 {
-        desk_aim(d, d.items.filter(fn(i) { titles.contains(str(i, "title")) && !flag(i, "removed") }))
+        desk_aim(
+          d,
+          d.items.filter(fn(i) {
+            titles.contains(str(i, "title")) && !flag(i, "removed")
+          }),
+        )
       }
     }
     _ => ()
@@ -170,12 +193,20 @@ fn desk_apply(d : Desk, r : Json) -> Unit {
     })
     d.memory = str(e, "memory")
     let ids = strings(e, "aimIds")
-    desk_aim(d, d.items.filter(fn(i) { ids.contains(str(i, "id")) && !flag(i, "removed") }))
+    desk_aim(
+      d,
+      d.items.filter(fn(i) { ids.contains(str(i, "id")) && !flag(i, "removed") }),
+    )
   }
 }
 
 ///|
-fn desk_input(d : Desk, user : Bool, text : String, now : Double) -> Map[String, Json] {
+fn desk_input(
+  d : Desk,
+  user : Bool,
+  text : String,
+  now : Double,
+) -> Map[String, Json] {
   {
     "user": Json::boolean(user),
     "text": Json::string(text),
@@ -201,9 +232,9 @@ fn desk_send(
   d : Desk,
   user : Bool,
   text : String,
-  again? : Bool = false,
-  now? : Double = 1.0,
-  smart? : Bool = false,
+  again~ : Bool = false,
+  now~ : Double = 1.0,
+  smart~ : Bool = false,
   answer? : String,
 ) -> String {
   if text.has_prefix("[别漏了·收工核对]") {
@@ -253,7 +284,11 @@ fn desk_send(
 ///|
 /// The final review of a finished reply, as the window runs it.
 fn desk_review(d : Desk, text : String, again : Bool) -> String {
-  let assessment = if str(d.seen, "text") == text { prop(d.seen, "assessment") } else { Json::null() }
+  let assessment = if str(d.seen, "text") == text {
+    prop(d.seen, "assessment")
+  } else {
+    Json::null()
+  }
   let review = advance({
     "role": "review",
     "text": Json::string(text),
@@ -265,15 +300,17 @@ fn desk_review(d : Desk, text : String, again : Bool) -> String {
     "sent": Json::boolean(d.returned),
     "continued": Json::boolean(again),
     "paused": Json::boolean(d.paused),
-    "rows": Json::array(desk_open(d).map(fn(i) -> Json {
-      {
-        "id": prop(i, "id"),
-        "title": prop(i, "title"),
-        "manual": prop(i, "manual"),
-        "held": prop(i, "held"),
-        "follow": prop(i, "follow"),
-      }
-    })),
+    "rows": Json::array(
+      desk_open(d).map(fn(i) -> Json {
+        {
+          "id": prop(i, "id"),
+          "title": prop(i, "title"),
+          "manual": prop(i, "manual"),
+          "held": prop(i, "held"),
+          "follow": prop(i, "follow"),
+        }
+      }),
+    ),
   })
   if str(review, "decision") == "block" {
     d.returned = true
@@ -281,7 +318,6 @@ fn desk_review(d : Desk, text : String, again : Bool) -> String {
   }
   ""
 }
-
 
 ///|
 /// The window's default rules: words that open a request, words that mark a
@@ -312,8 +348,20 @@ fn desk_from_state(state : Json) -> Desk {
     d.items.push({
       "id": prop(r, "id"),
       "title": prop(r, "title"),
-      "original": Json::string(if str(r, "original") != "" { str(r, "original") } else { str(r, "title") }),
-      "signature": Json::string(if str(r, "signature") != "" { str(r, "signature") } else { flat_key(str(r, "title")) }),
+      "original": Json::string(
+        if str(r, "original") != "" {
+          str(r, "original")
+        } else {
+          str(r, "title")
+        },
+      ),
+      "signature": Json::string(
+        if str(r, "signature") != "" {
+          str(r, "signature")
+        } else {
+          flat_key(str(r, "title"))
+        },
+      ),
       "proof": prop(r, "proof"),
       "done": Json::boolean(status == "done"),
       "cancelled": Json::boolean(status == "cancelled"),
@@ -322,7 +370,11 @@ fn desk_from_state(state : Json) -> Desk {
       "manual": Json::boolean(flag(r, "manual")),
     })
   }
-  d.memory = if str(state, "memory") == "" { "{}" } else { str(state, "memory") }
+  d.memory = if str(state, "memory") == "" {
+    "{}"
+  } else {
+    str(state, "memory")
+  }
   d.watching = flag(state, "armed")
   d.returned = flag(state, "sent")
   d.stopped = flag(state, "stopped")
@@ -342,27 +394,33 @@ fn desk_to_state(d : Desk, session : String, turn : Json) -> Json {
   {
     "session": Json::string(session),
     "turn": turn,
-    "rows": Json::array(d.items.map(fn(i) -> Json {
-      {
-        "id": prop(i, "id"),
-        "title": prop(i, "title"),
-        "original": prop(i, "original"),
-        "signature": prop(i, "signature"),
-        "proof": if prop(i, "proof") is String(_) { prop(i, "proof") } else { "" },
-        "status": Json::string(
-          if flag(i, "done") {
-            "done"
-          } else if flag(i, "cancelled") || flag(i, "removed") {
-            "cancelled"
+    "rows": Json::array(
+      d.items.map(fn(i) -> Json {
+        {
+          "id": prop(i, "id"),
+          "title": prop(i, "title"),
+          "original": prop(i, "original"),
+          "signature": prop(i, "signature"),
+          "proof": if prop(i, "proof") is String(_) {
+            prop(i, "proof")
           } else {
-            "open"
+            ""
           },
-        ),
-        "follow": Json::boolean(flag(i, "follow", fallback=true)),
-        "held": Json::boolean(flag(i, "held")),
-        "manual": Json::boolean(flag(i, "manual")),
-      }
-    })),
+          "status": Json::string(
+            if flag(i, "done") {
+              "done"
+            } else if flag(i, "cancelled") || flag(i, "removed") {
+              "cancelled"
+            } else {
+              "open"
+            },
+          ),
+          "follow": Json::boolean(flag(i, "follow", fallback=true)),
+          "held": Json::boolean(flag(i, "held")),
+          "manual": Json::boolean(flag(i, "manual")),
+        }
+      }),
+    ),
     "memory": Json::string(d.memory),
     "armed": Json::boolean(d.watching),
     "sent": Json::boolean(d.returned),

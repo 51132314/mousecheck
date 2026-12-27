@@ -24,7 +24,12 @@ test "secrets are masked before text leaves the computer" {
 ///|
 test "review data masks texts and adds the completion check only for replies" {
   let tasks : Json = [
-    { "id": "a", "title": "改标题 token=t0p", "locked": false, "follow": true },
+    {
+      "id": "a",
+      "title": "改标题 token=t0p",
+      "locked": false,
+      "follow": true,
+    },
     { "id": "b", "title": "加按钮", "locked": false, "follow": false },
   ]
   let reply = model_data({
@@ -41,7 +46,9 @@ test "review data masks texts and adds the completion check only for replies" {
   assert_false(str(data, "previous").contains("pw1"))
   let rows = array_field(data, "tasks")
   assert_false(str(rows[0], "title").contains("t0p"))
-  assert_true(str(rows[0], "check") == review_check && str(rows[1], "check") == "")
+  assert_true(
+    str(rows[0], "check") == review_check && str(rows[1], "check") == "",
+  )
   assert_false(flag(rows[1], "follow"))
   // The local provider gets the same data with the prompt inside it.
   inspect(
@@ -49,14 +56,21 @@ test "review data masks texts and adds the completion check only for replies" {
     content="自定义提示",
   )
   assert_false(str(reply, "data").contains("fullGuide"))
-  let user = parsed(str(model_data({ "user": true, "currentTask": "a", "tasks": tasks }), "data"))
+  let user = parsed(
+    str(
+      model_data({ "user": true, "currentTask": "a", "tasks": tasks }),
+      "data",
+    ),
+  )
   inspect(str(user, "role"), content="user")
   inspect(str(user, "currentTask"), content="")
   assert_true(array_field(user, "tasks").every(fn(t) { str(t, "check") == "" }))
   let custom = parsed(
     str(model_data({ "user": false, "custom": true, "tasks": tasks }), "data"),
   )
-  assert_true(array_field(custom, "tasks").every(fn(t) { str(t, "check") == "" }))
+  assert_true(
+    array_field(custom, "tasks").every(fn(t) { str(t, "check") == "" }),
+  )
 }
 
 ///|
@@ -73,8 +87,16 @@ test "request bodies follow each provider and keep a blank custom prompt blank" 
   inspect(str(array_field(openai, "messages")[0], "content"), content="")
   assert_true(prop(openai, "max_completion_tokens") == Json::number(3600.0))
   assert_true(prop(openai, "thinking") == Json::null())
-  let ollama = body({ "kind": 3, "model": "m", "data": "{}", "guide": "只看标题" })
-  inspect(str(array_field(ollama, "messages")[0], "content"), content="只看标题")
+  let ollama = body({
+    "kind": 3,
+    "model": "m",
+    "data": "{}",
+    "guide": "只看标题",
+  })
+  inspect(
+    str(array_field(ollama, "messages")[0], "content"),
+    content="只看标题",
+  )
   assert_true(prop(ollama, "response_format") == Json::null())
   assert_false(flag(ollama, "stream", fallback=true))
 }
@@ -82,20 +104,24 @@ test "request bodies follow each provider and keep a blank custom prompt blank" 
 ///|
 test "only a task list in the agreed shape is accepted from the model" {
   let reply = fn(content : String) -> Json {
-    let envelope : Json = { "choices": [{ "message": { "content": Json::string(content) } }] }
+    let envelope : Json = {
+      "choices": [{ "message": { "content": Json::string(content) } }],
+    }
     model_reply({ "envelope": Json::string(envelope.stringify()) })
   }
   let good = reply(
     "```json\n{\"changes\":[{\"action\":\"done\",\"id\":\"a\",\"quote\":\"已改好\"}],\"review\":\"allow\"}\n```",
   )
   assert_true(flag(good, "ok"))
-  assert_true(str(good, "result").has_prefix("{") && str(good, "result").has_suffix("}"))
+  assert_true(
+    str(good, "result").has_prefix("{") && str(good, "result").has_suffix("}"),
+  )
   for
     bad in [
       "{\"changes\":[],\"review\":\"maybe\"}", "{\"changes\":{},\"review\":\"allow\"}",
       "{\"changes\":[{\"action\":\"delete\",\"quote\":\"x\"}],\"review\":\"allow\"}",
-      "{\"changes\":[{\"action\":\"add\",\"quote\":1}],\"review\":\"allow\"}",
-      "{\"changes\":[\"add\"],\"review\":\"allow\"}", "不是 JSON",
+      "{\"changes\":[{\"action\":\"add\",\"quote\":1}],\"review\":\"allow\"}", "{\"changes\":[\"add\"],\"review\":\"allow\"}",
+      "不是 JSON",
     ] {
     assert_false(flag(reply(bad), "ok"))
   }

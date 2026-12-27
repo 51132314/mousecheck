@@ -106,13 +106,19 @@ fn natural_equivalent(title : String, line : String) -> Bool {
   )
   if swap.length() > 2 {
     let target = regex_escape(swap[2])
-    if rx_exact(line, "(?:改成|换成|改为|换为|改用|换用)了?" + target) {
+    if rx_exact(
+        line,
+        "(?:改成|换成|改为|换为|改用|换用)了?" + target,
+      ) {
       return true
     }
     let subject = swap[1].trim().to_owned()
     if subject.length() >= 2 &&
       line.contains(subject) &&
-      rx_exact(line, "(?:已经是|现在是|已是|变成了?|都是)" + target) {
+      rx_exact(
+        line,
+        "(?:已经是|现在是|已是|变成了?|都是)" + target,
+      ) {
       return true
     }
   }
@@ -124,7 +130,9 @@ fn natural_equivalent(title : String, line : String) -> Bool {
     let object = regex_escape(add[2].trim().to_owned())
     if rx_exact(
         line,
-        object + "(?:也|都)?(?:已经|已)?(?:加上了|加好了|添加好了|添加了|加了|补上了|做好了|上线了)|(?:已经|已)(?:加上|加好|添加|补上)(?:了)?" + object,
+        object +
+        "(?:也|都)?(?:已经|已)?(?:加上了|加好了|添加好了|添加了|加了|补上了|做好了|上线了)|(?:已经|已)(?:加上|加好|添加|补上)(?:了)?" +
+        object,
       ) {
       return true
     }
@@ -168,9 +176,17 @@ fn mark_unique(
 ///|
 /// Like mark_unique, for work named explicitly (codes, quoted items): every
 /// task the sentence names is finished, however many.
-fn mark_named(rows : Array[Row], proof : String, select : (String) -> Bool, manual~ : Bool = false) -> Unit {
+fn mark_named(
+  rows : Array[Row],
+  proof : String,
+  select : (String) -> Bool,
+  manual~ : Bool = false,
+) -> Unit {
   for r in rows {
-    if r.task.state == "待办" && !r.held && (!r.manual || manual) && select(r.task.title) {
+    if r.task.state == "待办" &&
+      !r.held &&
+      (!r.manual || manual) &&
+      select(r.task.title) {
       r.task.state = "完成"
       r.task.proof = proof
     }
@@ -186,7 +202,8 @@ fn grouped_results(rows : Array[Row], text : String) -> Unit {
   for raw in text.split("\n") {
     let line = raw.trim().to_owned()
     if rx(
-        done_words(line), "^(?:我|已经|已|功能|两版|两个版本|都|全部|本次|这次|已全部|两版都|已成功|现在|都已)*(?:做好啦|做好了|完成了|改好了|已完成|完成|启用|上线|安装|已启用|已更新|已安装|已上线)(?:[，,].{0,18}已(?:启用|安装|上线|更新))?[！!:： ]*$",
+        done_words(line),
+        "^(?:我|已经|已|功能|两版|两个版本|都|全部|本次|这次|已全部|两版都|已成功|现在|都已)*(?:做好啦|做好了|完成了|改好了|已完成|完成|启用|上线|安装|已启用|已更新|已安装|已上线)(?:[，,].{0,18}已(?:启用|安装|上线|更新))?[！!:： ]*$",
       ) {
       summary = line
       continue
@@ -264,7 +281,8 @@ fn named_clause(s : String) -> String {
 fn done_words(s : String) -> String {
   let s = sub(s, "(?<=[\\p{Script=Han}A-Za-z0-9])也(?!许)", "")
   let s = sub(
-    s, "(做好|做完|改好|加好|弄好|弄完|搞定|写好|写完|修好|改完|加完|处理好|处理完|换好|删好|装好|调好)啦", "$1了",
+    s, "(做好|做完|改好|加好|弄好|弄完|搞定|写好|写完|修好|改完|加完|处理好|处理完|换好|删好|装好|调好)啦",
+    "$1了",
   )
   let s = sub(
     s, "(^|[，,。；;：:\\s])(?:我们|我)?(已经|已|都)?把(.{1,30}?)(做|改|加|弄|搞|写|修|处理|换|删|补|调|移|放|装|统一|去掉|添加|增加)",
@@ -283,7 +301,8 @@ fn done_words(s : String) -> String {
     )
   }
   let s = sub(
-    s, "(?:全部|都)?(?:做完|弄完|弄好|搞定|写完|写好|处理完)了", "做好了",
+    s, "(?:全部|都)?(?:做完|弄完|弄好|搞定|写完|写好|处理完)了",
+    "做好了",
   )
   let s = sub(s, "(?:全部|都)?改完了", "改好了")
   sub(s, "(?:全部|都)?加完了", "加好了")
@@ -323,14 +342,22 @@ fn cause_stated(text : String) -> String {
   let explains = fn(t : String) {
     han_count(t) >= 6 &&
     !rx(t, unsure) &&
-    !rx(t, "准备|打算|将会|我会|下一步|计划|还在查|没查到|查不到")
+    !rx(
+      t, "准备|打算|将会|我会|下一步|计划|还在查|没查到|查不到",
+    )
   }
   for i, s in sentences {
     // 「为什么又没记」 as a heading or a sentence, answered right after it.
     if rx(s, "为什么|为啥|怎么会") &&
-      !rx(s, "吗|么(?=[？?]|$)|可能|也许|要不要|要我|需要我|查查|查一下|看看") &&
+      !rx(
+        s, "吗|么(?=[？?]|$)|可能|也许|要不要|要我|需要我|查查|查一下|看看",
+      ) &&
       i + 1 < sentences.length() {
-      let next = sub(sentences[i + 1], "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)", "")
+      let next = sub(
+        sentences[i + 1],
+        "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)",
+        "",
+      )
       if explains(next) {
         return s + " " + next
       }
@@ -344,7 +371,10 @@ fn cause_stated(text : String) -> String {
     if because.length() > 1 &&
       han_count(because[1]) >= 6 &&
       explains(s) &&
-      rx(because[1], "没|漏|错|不|无法|失败|问题|缺|少|只(?:认|看|有|要)|太") {
+      rx(
+        because[1],
+        "没|漏|错|不|无法|失败|问题|缺|少|只(?:认|看|有|要)|太",
+      ) {
       return s
     }
     let m = captures(
@@ -368,13 +398,15 @@ fn cause_stated(text : String) -> String {
 }
 
 ///|
-fn han_count(s : String) -> Int {
+fn han_count(s : String) -> Int32 {
   s.to_array().filter(fn(c) { c >= '\u4e00' && c <= '\u9fa5' }).length()
 }
 
 ///|
 fn investigation(title : String) -> Bool {
-  rx(title, "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)|原因|为什么|为啥") &&
+  rx(
+    title, "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)|原因|为什么|为啥",
+  ) &&
   !rx(title, "^(?:修复|修正|修好|修改|解决|修)")
 }
 
@@ -383,10 +415,19 @@ fn investigation(title : String) -> Bool {
 /// or the only one open. None when that is unclear.
 fn diagnosed(rows : Array[Row], proof : String) -> Row? {
   let probes = rows.filter(fn(r) {
-    r.task.state == "待办" && !r.held && !r.manual && investigation(r.task.title)
+    r.task.state == "待办" &&
+    !r.held &&
+    !r.manual &&
+    investigation(r.task.title)
   })
   let named = probes.filter(fn(r) {
-    let what = flat_key(sub(r.task.title, "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)", ""))
+    let what = flat_key(
+      sub(
+        r.task.title,
+        "^(?:排查|查明|查清|查一下|查查|查找|找出|分析|调查)",
+        "",
+      ),
+    )
     what.length() >= 2 && flat_key(proof).contains(what)
   })
   if named.length() == 1 {
@@ -410,7 +451,10 @@ fn stops_doing(title : String, line : String) -> Bool {
     return false
   }
   let wanted = sub(title, "[别不要准许再都也了的又\\s]", "")
-  let said = sub(line, "不会|不再|没有|[不会再都也了现在已经的没有又\\s。！!，,]", "")
+  let said = sub(
+    line, "不会|不再|没有|[不会再都也了现在已经的没有又\\s。！!，,]",
+    "",
+  )
   let chars = wanted.to_array()
   chars.length() >= 2 &&
   chars.all(fn(c) { said.contains_char(c) }) &&
@@ -422,7 +466,9 @@ fn stops_doing(title : String, line : String) -> Bool {
 /// says it is gone or will not appear: 「现在网页里没有红色按钮了」「以后不会再
 /// 出现红色按钮」. A bare 「好的」 or 「还有两个红色按钮」 is not.
 fn absence_done(title : String, line : String) -> Bool {
-  let m = captures(title, "(?:别|不要|不准|不许)(?:再)?(?:出现|显示|弹出|有|看到)(?:任何|所有|一个)?(.{1,20}?)(?:了)?$")
+  let m = captures(
+    title, "(?:别|不要|不准|不许)(?:再)?(?:出现|显示|弹出|有|看到)(?:任何|所有|一个)?(.{1,20}?)(?:了)?$",
+  )
   if m.length() < 2 {
     return false
   }
@@ -443,9 +489,15 @@ fn absence_done(title : String, line : String) -> Bool {
 /// 「首页的按钮改成蓝色」 → 「首页按钮蓝色」.
 fn label_keys(label : String) -> String {
   let t = sub(label, "…$", "")
-  let t = sub(t, "改成|改为|换成|变成|调成|设成|设置成|修改|加上|添加|增加|删掉|删除|去掉|修复|不当|当成", "")
+  let t = sub(
+    t, "改成|改为|换成|变成|调成|设成|设置成|修改|加上|添加|增加|删掉|删除|去掉|修复|不当|当成",
+    "",
+  )
   let t = sub(t, "[^\\p{Script=Han}A-Za-z0-9]", "")
-  sub(t, "[的了是在把将和与及或也都就还会要个一这那些着过吗呢吧啊被让给]", "")
+  sub(
+    t, "[的了是在把将和与及或也都就还会要个一这那些着过吗呢吧啊被让给]",
+    "",
+  )
 }
 
 ///|
@@ -457,7 +509,9 @@ fn label_done(title : String, line : String) -> Bool {
   let m = captures(title, "^[A-Z][0-9]{0,2}：(.+)$")
   if m.length() < 2 ||
     rx(line, "(?<![A-Za-z0-9])[A-Z][0-9]{0,2}(?![A-Za-z0-9])") ||
-    !rx(line, "做好了|改好了|修好了|完成了|弄好了|加好了|搞定了|好了|已经|不再|不会再|现在.{0,24}了|了[。！!～~]*$") ||
+    !rx(
+      line, "做好了|改好了|修好了|完成了|弄好了|加好了|搞定了|好了|已经|不再|不会再|现在.{0,24}了|了[。！!～~]*$",
+    ) ||
     rx(
       line, "还没|尚未|还未|没做|没改|一半|部分|等你|待确认|如果|假如|比如|例如|打算|准备|计划|下一步|明白|知道|收到|了解|需要|应该|要改|要换|会改|会换|得改|[?？]|吗(?:[。！!]|$)",
     ) {
@@ -487,7 +541,11 @@ fn revert_done(title : String, line : String) -> Bool {
   }
   let low = line.to_lower()
   let base = sub(name.to_lower(), "\\.[a-z][a-z0-9]{0,7}$", "")
-  (low.contains(name.to_lower()) || (base.length() >= 3 && low.contains(base)) || rx(line, "那个文件|这个文件")) &&
+  (
+    low.contains(name.to_lower()) ||
+    (base.length() >= 3 && low.contains(base)) ||
+    rx(line, "那个文件|这个文件")
+  ) &&
   rx(
     line,
     if undo.length() > 1 {
@@ -518,7 +576,10 @@ fn changed_as_asked(title : String, line : String, reply : String) -> Bool {
     ("隐藏", "隐藏|藏起来"),
   ]
   let verbs = "放大|缩小|缩短|精简|简化|加粗|居中|隐藏"
-  let ba = captures(title, "^把(.{1,20}?)(" + verbs + ")(?:一点|一些|些)?$")
+  let ba = captures(
+    title,
+    "^把(.{1,20}?)(" + verbs + ")(?:一点|一些|些)?$",
+  )
   let lead = captures(title, "^(" + verbs + ")(.{1,20})$")
   let (obj, verb) = if ba.length() > 2 {
     (ba[1], ba[2])
@@ -534,10 +595,18 @@ fn changed_as_asked(title : String, line : String, reply : String) -> Bool {
     }
   }
   let head = head_noun(obj)
-  let rest = if head != obj && obj.has_prefix(head) { obj[head.length():].to_owned() } else { "" }
+  let rest = if head != obj && obj.has_prefix(head) {
+    obj[head.length():].to_owned()
+  } else {
+    ""
+  }
   let named = line.contains(obj) ||
     (rest.length() >= 2 && line.contains(rest) && reply.contains(head))
-  named && rx(line, "(?:已经|已)(?:" + words + ")|(?:" + words + ")(?:了|好了|完了)")
+  named &&
+  rx(
+    line,
+    "(?:已经|已)(?:" + words + ")|(?:" + words + ")(?:了|好了|完了)",
+  )
 }
 
 ///|
@@ -582,7 +651,10 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     let proof = said
     let s = done_words(s)
     if mark_unique(rows, proof, fn(t) {
-        stops_doing(t, s) || absence_done(t, proof) || revert_done(t, proof) || label_done(t, proof)
+        stops_doing(t, s) ||
+        absence_done(t, proof) ||
+        revert_done(t, proof) ||
+        label_done(t, proof)
       }) {
       continue
     }
@@ -630,10 +702,16 @@ fn apply_evidence(rows : Array[Row], usable : String, input : Json) -> Unit {
     if plain_report(s) {
       for clause in divide(s, "[，,：:；;。！!]") {
         // A part cut from 「A、B 都做好了」 is read strictly.
-        ignore(mark_unique(rows, proof, fn(t) { verb_finished(t, clause, loose=s == said) }))
+        ignore(
+          mark_unique(rows, proof, fn(t) {
+            verb_finished(t, clause, loose=s == said)
+          }),
+        )
       }
       mark_named(rows, proof, fn(t) { reference_done(t, s) }, manual~)
-      ignore(mark_unique(rows, proof, fn(t) { beautified(t, s) || added_like(t, s) }))
+      ignore(
+        mark_unique(rows, proof, fn(t) { beautified(t, s) || added_like(t, s) }),
+      )
     }
     let parts = divide(s, "[，,]|并且|同时|以及|、|和")
     for part in parts {
@@ -791,7 +869,9 @@ fn listed_results(rows : Array[Row], text : String) -> Unit {
 /// A task that asks to check something (「检查一下手机布局」「测试导出」),
 /// not an investigation into a cause.
 fn check_task(title : String) -> Bool {
-  rx(title, "^(?:请|帮我|再|顺便|麻烦|也)*(?:检查|测试|测一下|核对|验证|确认|查看)") &&
+  rx(
+    title, "^(?:请|帮我|再|顺便|麻烦|也)*(?:检查|测试|测一下|核对|验证|确认|查看)",
+  ) &&
   !investigation(title)
 }
 
@@ -840,14 +920,23 @@ fn check_passed(title : String, line : String) -> Bool {
 /// at the start (手机上、页面里) is left out. With no word that marks what is
 /// wrong, the whole problem is the thing and nothing more is needed.
 fn repair_parts(title : String) -> (String, String)? {
-  if !rx(title, "^(?:请|帮我|再|先|麻烦)*(?:修复|修好|修一下|修正|解决|修)") {
+  if !rx(
+      title, "^(?:请|帮我|再|先|麻烦)*(?:修复|修好|修一下|修正|解决|修)",
+    ) {
     return None
   }
-  let p = sub(title, "^(?:请|帮我|再|先|麻烦)*(?:修复|修好|修一下|修正|解决|修)(?:一下|好)?", "")
+  let p = sub(
+    title, "^(?:请|帮我|再|先|麻烦)*(?:修复|修好|修一下|修正|解决|修)(?:一下|好)?",
+    "",
+  )
   let p = sub(p, "(?:的)?(?:问题|bug|毛病|故障)$", "")
-  let p = sub(p, "^(?:在)?[\\p{Script=Han}A-Za-z]{1,4}?(?:上|里|端|中)(?=.{3,})", "")
+  let p = sub(
+    p, "^(?:在)?[\\p{Script=Han}A-Za-z]{1,4}?(?:上|里|端|中)(?=.{3,})", "",
+  )
   let p = sub(flat_key(p), "了$", "")
-  let m = captures(p, "^(.{2,}?)(被|没有|没|不能|不|无法|太|总是|一直|老是|又)(.+)$")
+  let m = captures(
+    p, "^(.{2,}?)(被|没有|没|不能|不|无法|太|总是|一直|老是|又)(.+)$",
+  )
   if m.length() > 3 {
     let thing = sub(m[1], "的$", "")
     let wrong = if m[2] == "被" { m[3] } else { m[2] + m[3] }
@@ -892,18 +981,25 @@ fn repair_settled(title : String, line : String) -> Bool {
 /// of a task followed by 好了 / 完了 / 成功了, with the whole thing the task is
 /// about before it, finishes the task. Checks need their result, repairs the
 /// problem named and investigations their cause, so they keep their own rules.
-fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool {
+fn verb_finished(title : String, clause : String, loose~ : Bool = true) -> Bool {
   if check_task(title) ||
     investigation(title) ||
     repair_parts(title) is Some(_) ||
     prohibition(title) is Some(_) {
     return false
   }
-  let m = captures(clause.trim().to_owned(), "^(.+?)(?:好|完|成功)了(?:啦|呀|哦)?$")
+  let m = captures(
+    clause.trim().to_owned(),
+    "^(.+?)(?:好|完|成功)了(?:啦|呀|哦)?$",
+  )
   if m.length() < 2 {
     return false
   }
-  let task = sub(sub(flat_key(title), "的", ""), "^(?:请|帮我|再|顺便|麻烦|也|还)+", "")
+  let task = sub(
+    sub(flat_key(title), "的", ""),
+    "^(?:请|帮我|再|顺便|麻烦|也|还)+",
+    "",
+  )
   let said = sub(flat_key(m[1]), "的", "")
   let chars = said.to_array()
   for n in [1, 2] {
@@ -912,7 +1008,11 @@ fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool 
     }
     let verb = String::from_array(chars[chars.length() - n:].iter().collect())
     let thing = sub(
-      sub(String::from_array(chars[:chars.length() - n].iter().collect()), "(?:也|都|全部|已经|已)+$", ""),
+      sub(
+        String::from_array(chars[:chars.length() - n].iter().collect()),
+        "(?:也|都|全部|已经|已)+$",
+        "",
+      ),
       "^(?:我们|我|你|现在|这次|已经|已|把|将)+",
       "",
     )
@@ -924,17 +1024,24 @@ fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool 
     if verb == "做" && !task.contains("做") {
       if task_things(title).contains(thing) ||
         (loose && generic_head(thing, task)) ||
-        place_objects(task, "(?:加|改|删|换|写|补|放|修|调|填|插|挪|移|画)").any(fn(c) { same_object(thing, c) }) {
+        place_objects(
+          task, "(?:加|改|删|换|写|补|放|修|调|填|插|挪|移|画)",
+        ).any(fn(c) { same_object(thing, c) }) {
         return true
       }
       continue
     }
     // The thing the task is about: 把 X 改成 Y → X, 发布 X → X, X 改成 Y → X.
-    let object = match captures(task, "^(?:把|将)(.+?)" + regex_escape(verb)) {
+    let object = match
+      captures(task, "^(?:把|将)(.+?)" + regex_escape(verb)) {
       [_, x] => x
       _ =>
         if task.has_prefix(verb) {
-          sub(task[verb.length():].to_owned(), "^(?:一下|一个|个|上|好)+", "")
+          sub(
+            task[verb.length():].to_owned(),
+            "^(?:一下|一个|个|上|好)+",
+            "",
+          )
         } else {
           match captures(task, "^(.+?)" + regex_escape(verb)) {
             [_, x] => x
@@ -945,7 +1052,9 @@ fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool 
     if object.length() >= 2 && thing == object {
       return true
     }
-    if place_objects(task, regex_escape(verb)).any(fn(c) { same_object(thing, c) }) {
+    if place_objects(task, regex_escape(verb)).any(fn(c) {
+        same_object(thing, c)
+      }) {
       return true
     }
     // 「演示视频做好了」 for 「做视频画面」: a general verb after a thing whose
@@ -965,14 +1074,24 @@ fn verb_finished(title : String, clause : String, loose? : Bool = true) -> Bool 
 fn place_objects(task : String, verb : String) -> Array[String] {
   if rx(task, "^(?:参考|按照|照着|仿照|对照|根据)") {
     // 「首页已经参考别人的写法改好了」 keeps the model in the middle.
-    match captures(task, "^((?:参考|按照|照着|仿照|对照|根据).+?)" + verb + "(?:一下|一遍|下)?(.{2,})$") {
+    match
+      captures(
+        task,
+        "^((?:参考|按照|照着|仿照|对照|根据).+?)" +
+        verb +
+        "(?:一下|一遍|下)?(.{2,})$",
+      ) {
       [_, model, r] => [r, r + model]
       _ => []
     }
   } else if task.has_prefix("在") {
-    match captures(
-      task, "^在(.{1,12}?)(?:里面|上面|下面|后面|前面|旁边|底部|顶部|里|上|中|内)?" + verb + "(?:一下|一个|个|一张|张|一段|段|一行|行|一条|条|一句|句|一些|些|点|一遍|下)?(.*)$",
-    ) {
+    match
+      captures(
+        task,
+        "^在(.{1,12}?)(?:里面|上面|下面|后面|前面|旁边|底部|顶部|里|上|中|内)?" +
+        verb +
+        "(?:一下|一个|个|一张|张|一段|段|一行|行|一条|条|一句|句|一些|些|点|一遍|下)?(.*)$",
+      ) {
       [_, p, r] => [p, r, p + r].filter(fn(c) { c.length() >= 2 })
       _ => []
     }
@@ -999,7 +1118,9 @@ fn generic_head(thing : String, task : String) -> Bool {
   let lead = String::from_array(chars[:chars.length() - 2].iter().collect())
   !rx(lead, "^[副主子父大小新旧前后上下左右首尾总分内外]$") &&
   rx(head, "^\\p{Script=Han}{2}$") &&
-  !rx(head, "这个|那个|东西|部分|全部|一下|所有|几个|事情|工作|任务|问题|内容") &&
+  !rx(
+    head, "这个|那个|东西|部分|全部|一下|所有|几个|事情|工作|任务|问题|内容",
+  ) &&
   task.contains(head)
 }
 
@@ -1018,7 +1139,8 @@ fn plain_report(line : String) -> Bool {
 /// P is "" when the task names no place.
 fn add_parts(title : String) -> (String, String)? {
   let m = captures(
-    sub(flat_key(title), "的", ""), "^(?:.{1,24}?(?:时候|时|以后|之后))?(?:请|帮我|再|顺便|麻烦|也|还)*(?:(?:给|在|为)(.{1,12}?))?(?:加上|添加|增加|新增|加|补上)(?:一个|一些|一点|个|点|上)?(.{2,20})$",
+    sub(flat_key(title), "的", ""),
+    "^(?:.{1,24}?(?:时候|时|以后|之后))?(?:请|帮我|再|顺便|麻烦|也|还)*(?:(?:给|在|为)(.{1,12}?))?(?:加上|添加|增加|新增|加|补上)(?:一个|一些|一点|个|点|上)?(.{2,20})$",
   )
   if m.length() > 2 && m[2].length() >= 2 {
     Some((m[1], m[2]))
@@ -1040,7 +1162,11 @@ fn result_described(title : String, line : String) -> Bool {
   let flat = sub(flat_key(line), "的", "")
   flat.contains(thing) &&
   (place == "" || flat.contains(place)) &&
-  rx(flat, "(?:有|多了|多出了?|出现了)(?:一个|一些|个)?" + regex_escape(thing)) &&
+  rx(
+    flat,
+    "(?:有|多了|多出了?|出现了)(?:一个|一些|个)?" +
+    regex_escape(thing),
+  ) &&
   !pending_line(line) &&
   !rx(line, "没|还|会|将|要|能|可以|是否|应该|如果|吗|[？?]")
 }
@@ -1050,21 +1176,33 @@ fn result_described(title : String, line : String) -> Bool {
 /// 搜索框」 → 搜索框, 「把标题改成蓝色」 → 标题, 「写说明文档」 → 说明文档
 /// (a short verb before the rest), and the whole task.
 fn task_things(title : String) -> Array[String] {
-  let task = sub(sub(flat_key(title), "的", ""), "^(?:请|帮我|再|顺便|麻烦|也|还)+", "")
+  let task = sub(
+    sub(flat_key(title), "的", ""),
+    "^(?:请|帮我|再|顺便|麻烦|也|还)+",
+    "",
+  )
   let out = [task]
   match add_parts(title) {
     Some((_, thing)) => out.push(thing)
     None => ()
   }
-  match captures(task, "^(?:把|将)(.{2,20}?)(?:改|换|调|加|删|移|放|写|修|做|设|变|去掉|统一)") {
+  match
+    captures(
+      task, "^(?:把|将)(.{2,20}?)(?:改|换|调|加|删|移|放|写|修|做|设|变|去掉|统一)",
+    ) {
     [_, x] => out.push(x)
     _ => ()
   }
   // A verb of one to three characters before the rest: 写 / 导出 / 重新生成.
   let chars = task.to_array()
-  for n in 1..=3 {
-    if chars.length() > n + 1 && rx(String::from_array(chars[:n].iter().collect()), "^\\p{Script=Han}+$") {
-      let rest = sub(String::from_array(chars[n:].iter().collect()), "^(?:一个|一份|一些|个)", "")
+  for n in 1..<=3 {
+    if chars.length() > n + 1 &&
+      rx(String::from_array(chars[:n].iter().collect()), "^\\p{Script=Han}+$") {
+      let rest = sub(
+        String::from_array(chars[n:].iter().collect()),
+        "^(?:一个|一份|一些|个)",
+        "",
+      )
       if rest.length() >= 2 {
         out.push(rest)
       }
@@ -1081,7 +1219,9 @@ fn task_things(title : String) -> Array[String] {
 fn bare_done(text : String) -> String? {
   let mut verb : String? = None
   for raw in divide(text, "[。！!；;\\n，,]") {
-    let s = done_words(raw.trim(chars=" ～~").to_owned().replace_all(old="**", new=""))
+    let s = done_words(
+      raw.trim(chars=" ～~").to_owned().replace_all(old="**", new=""),
+    )
     if s == "" {
       continue
     }
@@ -1114,14 +1254,22 @@ fn reference_done(title : String, line : String) -> Bool {
   let coded = captures(title, "^([A-Z][0-9]{0,2})：")
   if coded.length() > 1 {
     return rx(line, "(?<![A-Za-z0-9])" + coded[1] + "(?![A-Za-z0-9])") &&
-      rx(line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好") &&
+      rx(
+        line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好",
+      ) &&
       !rx(line, "一半|部分|还差|还剩|只(?:做|改|修)")
   }
   let quoted = captures(title, "^(?:修|改|做|加|删|弄|处理)「(.+)」$")
   if quoted.length() > 1 {
     return line.contains(quoted[1]) &&
-      rx(line.replace(old=quoted[1], new=""), "修好了|改好了|做好了|解决了|已修复|已经修好|都好了|加好了") &&
-      !rx(line.replace(old=quoted[1], new=""), "一半|部分|还差|还剩|没|未")
+      rx(
+        line.replace(old=quoted[1], new=""),
+        "修好了|改好了|做好了|解决了|已修复|已经修好|都好了|加好了",
+      ) &&
+      !rx(
+        line.replace(old=quoted[1], new=""),
+        "一半|部分|还差|还剩|没|未",
+      )
   }
   let m = captures(
     title, "^(?:(?:照|按|依照|按照)着?.{0,8}?(?:修法|方案|改法|做法|办法|思路|步骤|计划))?(?:做|改|修|加|弄|处理)\\s*(.+)$",
@@ -1131,16 +1279,23 @@ fn reference_done(title : String, line : String) -> Bool {
     let codes = referred_keys(title).filter(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") })
     return !codes.is_empty() &&
       codes.all(fn(k) { rx(line, "(?<![A-Za-z0-9])" + k + "(?![A-Za-z0-9])") }) &&
-      rx(line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好") &&
+      rx(
+        line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好",
+      ) &&
       !rx(line, "一半|部分|还差|还剩|只(?:做|改|修)")
   }
   let keys = referred_keys(m[1])
   // 「这两处」 also names 「R、S1 这两处」 when the report counts them.
-  let count = captures(m[1], "(?:这|那)([一二两三四五六七八九十几]+(?:处|点|项|条|件|个))$")
+  let count = captures(
+    m[1],
+    "(?:这|那)([一二两三四五六七八九十几]+(?:处|点|项|条|件|个))$",
+  )
   let named = (!keys.is_empty() && keys.all(fn(k) { line.contains(k) })) ||
     (count.length() > 1 && line.contains(count[1]))
   named &&
-  rx(line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好") &&
+  rx(
+    line, "做好了|改好了|修好了|加好了|完成了|已完成|已做完|已经(?:做|改|修|加)好",
+  ) &&
   !rx(line, "一半|部分|还差|还剩|只(?:做|改|修)")
 }
 
@@ -1152,11 +1307,21 @@ fn reference_done(title : String, line : String) -> Bool {
 fn mark_listed(rows : Array[Row], text : String, manual : Bool) -> Unit {
   let listed = done_list_codes(text)
   for x in listed {
-    mark_named(rows, x.1, fn(t) { reference_done(t, x.0 + " 做好了") }, manual~)
+    mark_named(
+      rows,
+      x.1,
+      fn(t) { reference_done(t, x.0 + " 做好了") },
+      manual~,
+    )
   }
   if listed.length() > 1 {
     let joined = listed.map(fn(x) { x.0 }).join("、") + " 都做好了"
-    mark_named(rows, listed.map(fn(x) { x.1 }).join("\n"), fn(t) { reference_done(t, joined) }, manual~)
+    mark_named(
+      rows,
+      listed.map(fn(x) { x.1 }).join("\n"),
+      fn(t) { reference_done(t, joined) },
+      manual~,
+    )
   }
 }
 
@@ -1185,10 +1350,15 @@ fn done_list_codes(text : String) -> Array[(String, String)] {
       continue
     }
     if rx(t, "^(?:[-*•]|\\d{1,2}[.、)）])\\s") {
-      let item = captures(t, "^(?:[-*•]|\\d{1,2}[.、)）])\\s*([A-Z][0-9]{0,2})(?![A-Za-z0-9])\\s*[：:]\\s*(.*)$")
+      let item = captures(
+        t, "^(?:[-*•]|\\d{1,2}[.、)）])\\s*([A-Z][0-9]{0,2})(?![A-Za-z0-9])\\s*[：:]\\s*(.*)$",
+      )
       if on &&
         item.length() > 2 &&
-        !rx(item[2], "还没|尚未|没做|没改|没有改|等你|一半|部分|未|暂不|先不|待批|待确认|下一步|[？?]") &&
+        !rx(
+          item[2],
+          "还没|尚未|没做|没改|没有改|等你|一半|部分|未|暂不|先不|待批|待确认|下一步|[？?]",
+        ) &&
         !out.any(fn(x) { x.0 == item[1] }) {
         out.push((item[1], t))
       }
@@ -1222,7 +1392,11 @@ fn joint_parts(line : String) -> Array[String] {
     return []
   }
   // With 、 in the list, 和 stays inside an item (「右键改来源和标题」).
-  let separator = if m[1].contains("、") { "、" } else { "和|与|跟|以及" }
+  let separator = if m[1].contains("、") {
+    "、"
+  } else {
+    "和|与|跟|以及"
+  }
   let items : Array[String] = []
   for x in divide(m[1], separator) {
     let item = x.trim(chars=" ，,").to_owned()
@@ -1245,11 +1419,19 @@ fn beautified(title : String, line : String) -> Bool {
     return false
   }
   let thing = sub(title[2:].to_owned(), "的", "")
-  let names = [thing, sub(thing, "(?:字体|颜色|样式|配色|图标|外观)$", ""), sub(thing, "^.*?(?=(?:字体|颜色|样式|配色|图标|外观)$)", "")]
+  let names = [
+    thing,
+    sub(thing, "(?:字体|颜色|样式|配色|图标|外观)$", ""),
+    sub(thing, "^.*?(?=(?:字体|颜色|样式|配色|图标|外观)$)", ""),
+  ]
   let flat = sub(flat_key(line), "的", "")
   names.any(fn(x) {
     x.length() >= 2 &&
-    rx(flat, regex_escape(x) + ".{0,4}?(?:已经|已)?(?:换成了|改成了|换成|改成|换了|改了|美化了|重新设计了|调整了)")
+    rx(
+      flat,
+      regex_escape(x) +
+      ".{0,4}?(?:已经|已)?(?:换成了|改成了|换成|改成|换了|改了|美化了|重新设计了|调整了)",
+    )
   })
 }
 
@@ -1263,19 +1445,31 @@ fn added_like(title : String, line : String) -> Bool {
     None => return false
   }
   let plain = sub(line, "的", "")
-  let got = match captures(plain, "(?:加了|加上了|配上了|添加了)(?:一个|一些|一点|个|点)?([\\p{Script=Han}A-Za-z]{2,12}?)(?=[^\\p{Script=Han}A-Za-z]|$)") {
+  let got = match
+    captures(
+      plain, "(?:加了|加上了|配上了|添加了)(?:一个|一些|一点|个|点)?([\\p{Script=Han}A-Za-z]{2,12}?)(?=[^\\p{Script=Han}A-Za-z]|$)",
+    ) {
     [_, x] => x
     _ =>
-      match captures(plain, "([\\p{Script=Han}A-Za-z]{2,12})(?:也|都)?(?:已经|已)?(?:加好了|加上了|配好了|配上了|加了)") {
+      match
+        captures(
+          plain, "([\\p{Script=Han}A-Za-z]{2,12})(?:也|都)?(?:已经|已)?(?:加好了|加上了|配好了|配上了|加了)",
+        ) {
         [_, x] => x
         _ => return false
       }
   }
   let tail = fn(x : String) {
     let c = x.to_array()
-    if c.length() < 2 { "" } else { String::from_array(c[c.length() - 2:].iter().collect()) }
+    if c.length() < 2 {
+      ""
+    } else {
+      String::from_array(c[c.length() - 2:].iter().collect())
+    }
   }
-  tail(got) != "" && tail(got) == tail(wanted) && !rx(tail(got), "^(?:一下|一个|东西|部分)$")
+  tail(got) != "" &&
+  tail(got) == tail(wanted) &&
+  !rx(tail(got), "^(?:一下|一个|东西|部分)$")
 }
 
 ///|
@@ -1284,14 +1478,24 @@ fn added_like(title : String, line : String) -> Bool {
 fn check_answered(title : String, line : String) -> Bool {
   // 「核对：有没有按照比赛规则做」 is done when a sentence names the rules and
   // says whether the work kept to them.
-  let rules = captures(title, "^核对：有没有按照(.+?)(?:做|改|写|办|来)$")
+  let rules = captures(
+    title, "^核对：有没有按照(.+?)(?:做|改|写|办|来)$",
+  )
   if rules.length() > 1 {
-    return sub(flat_key(line), "的", "").contains(sub(flat_key(rules[1]), "的", "")) &&
-      rx(line, "做到了|按照|照着|符合|遵守|没有|没|已经|都|跟上|没跟上") &&
+    return sub(flat_key(line), "的", "").contains(
+        sub(flat_key(rules[1]), "的", ""),
+      ) &&
+      rx(
+        line, "做到了|按照|照着|符合|遵守|没有|没|已经|都|跟上|没跟上",
+      ) &&
       !rx(line, "[？?]|吗(?=[，,。！!]|$)|如果|假如")
   }
-  let a = captures(title, "^核对：有没有把(.+?)(放上去|放进去|放上|放进|传上去|上传|推送|发布|提交|删掉|删了|加上|加进去|改掉|装上|关掉|打开)$")
-  let b = captures(title, "^核对：(.+?)有没有(上传|推送|发布|提交|加|改|做|修|删|放)(?:好|完)$")
+  let a = captures(
+    title, "^核对：有没有把(.+?)(放上去|放进去|放上|放进|传上去|上传|推送|发布|提交|删掉|删了|加上|加进去|改掉|装上|关掉|打开)$",
+  )
+  let b = captures(
+    title, "^核对：(.+?)有没有(上传|推送|发布|提交|加|改|做|修|删|放)(?:好|完)$",
+  )
   let (thing, verb) = if a.length() > 2 {
     (a[1], a[2])
   } else if b.length() > 2 {
@@ -1299,7 +1503,11 @@ fn check_answered(title : String, line : String) -> Bool {
   } else {
     return false
   }
-  let core = if rx(verb, "^(?:上传|推送|发布|提交)") { verb[:2].to_owned() } else { verb[:1].to_owned() }
+  let core = if rx(verb, "^(?:上传|推送|发布|提交)") {
+    verb[:2].to_owned()
+  } else {
+    verb[:1].to_owned()
+  }
   let flat = sub(flat_key(line), "的", "")
   flat.contains(sub(flat_key(thing), "的", "")) &&
   rx(line, core) &&

@@ -129,7 +129,8 @@ test "ignore untrusted roles, inactive turns and assistant requests for authorit
   inspect(hook("invalid", "{}", 0), content="{}")
   inspect(
     hook(
-      "{\"session_id\":\"b\",\"hook_event_name\":\"Stop\"}", "{\"session\":\"a\"}", 0,
+      "{\"session_id\":\"b\",\"hook_event_name\":\"Stop\"}", "{\"session\":\"a\"}",
+      0,
     ),
     content="{}",
   )
@@ -207,7 +208,10 @@ test "a question, a progress check or small talk keeps unfinished work followed"
     ask in [
       "为什么导出会这么慢？", "做好了吗？", "谢谢", "我只是问问，这个按钮放哪里好？",
     ] {
-    let a = end_turn(seed(), "已完成：添加搜索按钮。准备导出 CSV。")
+    let a = end_turn(
+      seed(),
+      "已完成：添加搜索按钮。准备导出 CSV。",
+    )
     inspect(str(a, "decision"), content="block")
     let q = user_turn(a, ask)
     assert_true(flag(q, "armed"))
@@ -225,7 +229,10 @@ test "a bare dismissal drops only the task just discussed" {
   let two = seed()
   let one = user_turn(two, "把标题改成蓝色")
   inspect(decode_rows(one).length(), content="3")
-  for word in ["算了", "不用管了", "好吧，算了", "那个不用管了！"] {
+  for
+    word in [
+      "算了", "不用管了", "好吧，算了", "那个不用管了！",
+    ] {
     let d = user_turn(one, word)
     let rows = decode_rows(d)
     let gone = rows.filter(fn(r) { r.task.state == "取消" })
@@ -247,7 +254,10 @@ test "a bare dismissal drops only the task just discussed" {
 
 ///|
 test "explicit stop words still pause, and cancel-all still cancels" {
-  for word in ["停", "先暂停", "别做了", "先别做", "算了，我自己来", "STOP"] {
+  for
+    word in [
+      "停", "先暂停", "别做了", "先别做", "算了，我自己来", "STOP",
+    ] {
     let s = user_turn(seed(), word)
     assert_false(flag(s, "armed"))
     assert_true(flag(s, "stopped"))
