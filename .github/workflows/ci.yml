@@ -17,9 +17,12 @@ jobs:
         run: |
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-      - name: MoonBit check and tests
+      - name: MoonBit version
+        run: moon version --all
+      - name: MoonBit check, format and tests
         run: |
-          moon check
+          moon check --deny-warn
+          moon fmt --check
           moon test
       - name: JavaScript builds and checks
         run: |
