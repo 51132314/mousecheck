@@ -4,7 +4,7 @@ test "README: audit a short conversation" {
   let chat =
     #|用户：1. 标题居中 2. 导出 CSV
     #|助手：标题已经居中。导出 CSV 还没做好。
-  let result = @mousecheck.audit(chat)
+  let result = @mousecheck.checklist(chat)
   // One line per task: status, title, evidence, separated by tabs.
   inspect(
     result,

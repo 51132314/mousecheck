@@ -1,5 +1,6 @@
 const fs = require('node:fs')
-const {audit,report} = require('./_build/js/debug/build/mousecheck.js')
+// The same reading as the Windows window (checklist.mbt).
+const {checklist:audit,checklist_report:report} = require('./_build/js/debug/build/mousecheck.js')
 const flags = new Set(process.argv.slice(2).filter(s=>s.startsWith('--')))
 const files = process.argv.slice(2).filter(s=>!s.startsWith('--'))
 function run(){
