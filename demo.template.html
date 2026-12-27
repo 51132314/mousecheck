@@ -17,7 +17,7 @@ function draw(){
  const lines=chat.value.trimEnd().split('\n'), step=get('step')
  const index=Math.max(1,Math.min(+step.value||lines.length,lines.length))
  get('position').textContent=index+' / '+lines.length
- const rows=exports.audit(lines.slice(0,index).join('\n')).split('\n').filter(Boolean).map(r=>r.split('\t'))
+ const rows=exports.checklist(lines.slice(0,index).join('\n')).split('\n').filter(Boolean).map(r=>r.split('\t'))
  const left=rows.filter(r=>r[0]==='待办').length
  get('summary').textContent=rows.length?'剩余 '+left+' 项　/　共 '+rows.length+' 项':'还没有识别到要求'
  get('progress').max=rows.length||1;get('progress').value=rows.length-left

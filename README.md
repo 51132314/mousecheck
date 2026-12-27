@@ -136,7 +136,7 @@ MoonBit 约 1.3 万行（另有约 6800 行测试），C# 约 4100 行。主要�
 | `model.mbt`、`advisor.mbt` | 智能模式的请求和回复检查 |
 | `bridge.mbt`、`hook.mbt` | 各工具的接入配置和通知格式 |
 | `panel.mbt`、`manager.mbt` | 小窗清单和对话管理 |
-| `audit.mbt` | 旧的简化读法，网页回放页还在用 |
+| `audit.mbt` | 旧的简化读法（`audit`、`report` 仍可调用） |
 | `cmd/example`、`examples/` | 可直接运行的示例 |
 | `windows/` | C# 外壳：画窗口、读写文件、调用引擎 |
 

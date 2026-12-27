@@ -27,3 +27,7 @@ assert.equal(nodes.tasks.children.length,1)
 nodes.filter.onclick()
 assert.equal(nodes.tasks.children.length,3)
 console.log("timeline and filter passed")
+nodes.chat.value='用户：1. 标题居中 2. 加一个搜索框\n用户：搜索框不要了\n助手：标题已经居中。'
+nodes.chat.oninput()
+assert.deepEqual(nodes.tasks.children.map(li=>li.children[0].textContent+' '+li.children[1]),['完成 标题居中','取消 加一个搜索框'])
+console.log('cancelled items show as 取消')
