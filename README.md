@@ -1,7 +1,7 @@
 # mousecheck · 别漏了
 
 [![CI](https://github.com/51132314/mousecheck/actions/workflows/ci.yml/badge.svg)](https://github.com/51132314/mousecheck/actions/workflows/ci.yml)
-MoonBit 包：[51132314/mousecheck](https://mooncakes.io/docs/51132314/mousecheck)（mooncakes 暂时只收 0 开头的版本号，那里的 0.1.0 就是 v1.0.1）
+MoonBit 包：[51132314/mousecheck](https://mooncakes.io/docs/51132314/mousecheck)（mooncakes 暂时只收 0 开头的版本号，那里的 0.1.1 就是 v1.0.2）
 
 > **mousecheck** keeps a checklist of what you asked an AI coding assistant to do, checks each item against the assistant's final reply, and asks it to finish what it skipped before it stops. Every decision is made by one MoonBit engine, used by a Windows floating window, a command-line hook for Codex, Claude Code and other tools, and a browser demo. The rule-based mode reads Chinese; use the model-based mode for English chats.
 
@@ -46,7 +46,7 @@ MoonBit 包：[51132314/mousecheck](https://mooncakes.io/docs/51132314/mousechec
 
 ## 下载与使用（Windows）
 
-[下载 mousecheck v1.0.1 完整包](https://github.com/51132314/mousecheck/releases/download/v1.0.1/mousecheck.zip)
+[下载 mousecheck v1.0.2 完整包](https://github.com/51132314/mousecheck/releases/download/v1.0.2/mousecheck.zip)
 
 1. Windows 10 / 11 上先装 Node.js 20 或更新版本（默认位置）。解压，双击「别漏了.exe」。
 2. 点「接入编程工具」，选工具和项目。普通模式直接能用，智能模式要先配置模型。
