@@ -1,0 +1,5 @@
+import {
+  "51132314/mousecheck",
+}
+
+pkgtype(kind: "executable")

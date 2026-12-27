@@ -1,5 +1,5 @@
-# Only the MoonBit engine goes to mooncakes.io: no Windows shell, web pages,
-# Node scripts, demo data or images.
+# Only the MoonBit engine, its examples and README go to mooncakes.io: no
+# Windows shell, web pages, Node scripts or images.
 _build/
 target/
 .mooncakes/
@@ -7,5 +7,3 @@ windows/
 docs/
 *.cjs
 *.html
-demo.txt
-sessions.jsonl

@@ -27,21 +27,22 @@ MoonBit 包：[51132314/mousecheck](https://mooncakes.io/docs/51132314/mousechec
    ```sh
    git clone https://github.com/51132314/mousecheck.git
    cd mousecheck
-   moon test                    # 全部 MoonBit 测试
+   moon test                          # 全部 MoonBit 测试
    moon build --target js
-   node check.cjs demo.txt      # 核对一段示例对话
+   node check.cjs examples/demo.txt   # 核对一段示例对话
+   moon run cmd/example               # 不用 Node 脚本，直接用 MoonBit 跑几段示例
    ```
 
-   `demo.txt` 里提了四件事，助手只做好了三件，「导出 CSV」留在待办（每行：状态、标题、完成依据）：
+   `examples/demo.txt` 里提了四件事，助手只做好了三件，「导出 CSV」留在待办（每行：状态、标题、完成依据）：
 
    ```text
-   完成	标题居中	标题已经居中
+   完成	标题居中	标题已经居中，按钮已缩小
    完成	按钮变小	按钮已缩小
    待办	导出 CSV
-   完成	再加上来源筛选	已加上来源筛选
+   完成	加上来源筛选	已加上来源筛选
    ```
 
-   在 demo.txt 末尾加一行 `助手：已完成导出 CSV` 再跑一次，「导出 CSV」就变成完成。
+   在 `examples/demo.txt` 末尾加一行 `助手：已完成导出 CSV` 再跑一次，「导出 CSV」就变成完成。命令行和小窗用的是同一套读法。中途取消、一句话两件事、改口、多个对话的例子见 [examples](https://github.com/51132314/mousecheck/tree/main/examples)。
 3. **模拟接入**：`moon build --target js --release` 后运行 `node hook-test.cjs`，用模拟通知走一遍：中途把 CSV 改成 PDF，第一次收工只催 PDF，补上后全部勾选。不需要账号或模型密钥。
 
 ## 下载与使用（Windows）
@@ -86,12 +87,12 @@ moon add 51132314/mousecheck
 let chat =
   #|用户：1. 标题居中 2. 导出 CSV
   #|助手：标题已经居中。导出 CSV 还没做好。
-println(@mousecheck.audit(chat))
+println(@mousecheck.checklist(chat))
 // 完成	标题居中	标题已经居中
 // 待办	导出 CSV
 ```
 
-`report` 返回同样结果的 JSON（含计数）；`hook`、`live` 是接入用的入口，传入一条通知和当前清单，返回新清单和要不要催。只支持 JS 后端。这个例子也写在 `readme_test.mbt` 里，CI 每次都跑。
+`checklist` 用和小窗相同的读法核对一段对话；`checklist_report` 返回同样结果的 JSON（含计数）；`hook`、`live` 是接入用的入口，传入一条通知和当前清单，返回新清单和要不要催。只支持 JS 后端。这个例子也写在 `readme_test.mbt` 里，CI 每次都跑。
 
 ## 在 Mac / Linux 上使用
 
@@ -129,18 +130,20 @@ MoonBit 约 1.3 万行（另有约 6800 行测试），C# 约 4100 行。主要�
 | 文件 | 做什么 |
 | --- | --- |
 | `pipeline.mbt` | 每条消息的处理顺序，三种用法共用 |
-| `audit.mbt`、`live.mbt` | 记录、改口、取消；核对回复，决定催不催 |
+| `live.mbt`、`checklist.mbt` | 记录、改口、取消；核对回复，决定催不催；把一整段对话按小窗的读法核对（命令行和 MoonBit 调用） |
 | `intake.mbt`、`requests.mbt`、`lists.mbt` | 普通模式读中文要求 |
 | `turns.mbt`、`files.mbt` | 听懂「这个」「第二个」「那个文件」 |
 | `model.mbt`、`advisor.mbt` | 智能模式的请求和回复检查 |
 | `bridge.mbt`、`hook.mbt` | 各工具的接入配置和通知格式 |
 | `panel.mbt`、`manager.mbt` | 小窗清单和对话管理 |
+| `audit.mbt` | 旧的简化读法，网页回放页还在用 |
+| `cmd/example`、`examples/` | 可直接运行的示例 |
 | `windows/` | C# 外壳：画窗口、读写文件、调用引擎 |
 
 ## 测试和持续集成
 
-- 208 个 MoonBit 测试：记录、改口、取消、核对、催办、指代、接入配置和小窗清单，还有一批用整段对话模拟小窗自检。
-- CI 每次推送：打印 MoonBit 版本，`moon check --deny-warn`、`moon fmt --check`、`moon test`，构建 JS，再跑 4 个 Node 脚本（模拟接入、命令行核对、网页回放）。
+- 214 个 MoonBit 测试：记录、改口、取消、核对、催办、指代、接入配置和小窗清单，还有一批用整段对话模拟小窗自检。
+- CI 每次推送：打印 MoonBit 版本，`moon check --deny-warn`、`moon fmt --check`、`moon test`，构建 JS，跑 `moon run cmd/example`，再跑 5 个 Node 脚本（模拟接入、命令行核对、examples 里每段对话的结果比对、网页回放）。
 - 小窗本身用 `node windows/smoke.cjs` 自检（需要 Windows）。
 
 ## 接入范围

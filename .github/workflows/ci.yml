@@ -28,7 +28,9 @@ jobs:
         run: |
           moon build --target js
           moon build --target js --release
+          moon run cmd/example
           node hook-test.cjs
           node cli-test.cjs
+          node examples-test.cjs
           node demo.cjs
           node demo-test.cjs
