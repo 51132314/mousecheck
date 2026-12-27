@@ -1,0 +1,11 @@
+# Only the MoonBit engine goes to mooncakes.io: no Windows shell, web pages,
+# Node scripts, demo data or images.
+_build/
+target/
+.mooncakes/
+windows/
+docs/
+*.cjs
+*.html
+demo.txt
+sessions.jsonl
