@@ -729,3 +729,21 @@ test "「漏了」 in a proposed plan line is about the program, not an admissio
     ),
   )
 }
+
+///|
+test "「导出改成 PDF」 keeps the action and changes the thing after it (B1)" {
+  for
+    said in [
+      "导出改成 PDF", "不对，导出改成 PDF", "把导出改成 PDF",
+    ] {
+    inspect(talk([(true, "导出 CSV"), (true, said)]), content="○导出 PDF")
+  }
+  inspect(
+    talk([
+      (true, "导出 CSV"),
+      (true, "导出改成 PDF"),
+      (false, "已经导出成 PDF 了。"),
+    ]),
+    content="✔导出 PDF",
+  )
+}

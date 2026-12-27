@@ -299,7 +299,28 @@ fn request(tasks : Array[Task], msg : String) -> Unit {
         t.state == "待办" && matches(old.to_owned(), t.title)
       })
       if found.length() == 1 && next.length() > 0 {
-        found[0].title = found[0].title.replace(old~, new=next)
+        let title = found[0].title
+        // 「导出 CSV」 then 「导出改成 PDF」: the action stays and the thing
+        // after it changes (B1).
+        found[0].title = if title.has_prefix(old.to_owned()) &&
+          title.length() > old.length() &&
+          rx(
+            old.to_owned(),
+            "^(?:" +
+            work_verbs +
+            "|导出|导入|生成|保存|下载|上传|显示|打开|发布|推送|提交|做|写|加|改)$",
+          ) &&
+          !rx(next.trim().to_owned(), "^(?:" + work_verbs + ")") {
+          let rest = title.unsafe_substring(
+            start=old.length(),
+            end=title.length(),
+          )
+          old.to_owned() +
+          (if rx(rest, "^\\s") { " " } else { "" }) +
+          next.trim().to_owned()
+        } else {
+          title.replace(old~, new=next)
+        }
         continue
       }
     }
@@ -440,17 +461,16 @@ fn reconcile(tasks : Array[Task], reply : String) -> Unit {
 }
 
 ///|
-/// Preserve multiline messages while isolating untrusted blocks of code.
-fn replay(transcript : String) -> Array[Task] {
-  let tasks : Array[Task] = []
+/// The messages of a transcript, in order, as (role, text): multiline
+/// messages are kept whole and untrusted blocks of code are left out.
+fn transcript_messages(transcript : String) -> Array[(String, String)] {
+  let out : Array[(String, String)] = []
   let mut speaker = ""
   let mut lines : Array[String] = []
   let mut fenced = false
   let flush = fn() {
-    match speaker {
-      "user" => request(tasks, lines.join("\n"))
-      "assistant" => reconcile(tasks, lines.join("\n"))
-      _ => ()
+    if speaker == "user" || speaker == "assistant" {
+      out.push((speaker, lines.join("\n")))
     }
   }
   for raw in transcript.split("\n") {
@@ -492,6 +512,20 @@ fn replay(transcript : String) -> Array[Task] {
     }
   }
   flush()
+  out
+}
+
+///|
+/// Preserve multiline messages while isolating untrusted blocks of code.
+fn replay(transcript : String) -> Array[Task] {
+  let tasks : Array[Task] = []
+  for m in transcript_messages(transcript) {
+    if m.0 == "user" {
+      request(tasks, m.1)
+    } else {
+      reconcile(tasks, m.1)
+    }
+  }
   tasks
 }
 

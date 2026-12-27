@@ -235,7 +235,24 @@ fn desktop_capture(input : Json) -> Json {
     if swap.length() > 0 &&
       !rx(v, "^(?:别|不要)") &&
       find_edit(rows, swap[1], true) is Some(row) {
-      let name = if row.task.title.contains(swap[1]) {
+      // 「导出 CSV」 then 「导出改成 PDF」: the action stays and the thing after
+      // it changes (B1), instead of 「 PDF CSV」.
+      let name = if row.task.title.has_prefix(swap[1]) &&
+        row.task.title.length() > swap[1].length() &&
+        rx(
+          swap[1],
+          "^(?:" +
+          work_verbs +
+          "|导出|导入|生成|保存|下载|上传|显示|打开|发布|推送|提交|做|写|加|改)$",
+        ) &&
+        !rx(swap[2], "^(?:" + work_verbs + ")") {
+        let rest = row.task.title.unsafe_substring(
+          start=swap[1].length(),
+          end=row.task.title.length(),
+        )
+        let gap = if rx(rest, "^\\s") { " " } else { "" }
+        swap[1] + gap + swap[2].trim().to_owned()
+      } else if row.task.title.contains(swap[1]) {
         row.task.title.replace_all(old=swap[1], new=swap[2])
       } else {
         brief(swap[2])
