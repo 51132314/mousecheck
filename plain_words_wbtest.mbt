@@ -703,3 +703,29 @@ test "「按上面这样……，可以吗？」 keeps only the work in the titl
     content="○导出改成 CSV | ○加一个搜索框",
   )
 }
+
+///|
+test "「漏了」 in a proposed plan line is about the program, not an admission (Q2)" {
+  let plan = "找到原因了：标题开头多出来的「按上面这样」挡住了打勾。\n\n- **Q1 改法**：记标题时去掉开头的指代。别的地方本来就会去掉这些，这里漏了。\n\n按 Q1 改，可以吗？"
+  inspect(
+    talk([
+      (true, "你已经说了都发好了 为什么不打勾呢"),
+      (false, plan),
+    ]),
+    content=(
+      #|✔排查待办未自动勾选
+    ),
+  )
+  // A miss outside the plan, or without a question, still keeps the task.
+  inspect(
+    talk([
+      (true, "把导出改成 CSV 再加一个搜索框"),
+      (
+        false, "导出改成 CSV 了，搜索框加好了。\n\n这里漏了：搜索框没加到手机页面。\n\n要我补上吗？",
+      ),
+    ]),
+    content=(
+      #|✔把导出改成 CSV | ○加一个搜索框
+    ),
+  )
+}

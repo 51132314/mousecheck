@@ -514,8 +514,29 @@ fn admission_targets(rows : Array[Row], input : Json, text : String) -> Json {
   let mut fallback = ""
   let mut vague = false
   let keys = rows.map(fn(r) { admission_key(r.task.title) })
+  // Q2: while the reply asks whether to go ahead, the lines of the plan it
+  // proposes (「- **Q1 改法**：……这里漏了」) tell what is wrong with the
+  // program, not what the assistant left undone.
+  let asking = closing_questions(text).length() > 0
+  let mut in_plan = false
   for raw in text.split("\n") {
     let line = raw.trim().to_owned()
+    let plan_head = rx(
+        line, "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)?(?:\\*\\*)?\\s*(?:[A-Z][0-9]{0,2}\\s*)?(?:改法|方案|修法|做法)",
+      ) ||
+      rx(
+        line, "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*)?\\*\\*\\s*[A-Z][0-9]{0,2}(?![A-Za-z0-9])[^*]{0,12}\\*\\*\\s*[：:]",
+      )
+    in_plan = plan_head ||
+      (
+        in_plan &&
+        (line == "" || rx(line, "^(?:[-*•]\\s+|\\d{1,2}[.、)）]\\s*)"))
+      )
+    if asking && in_plan && !fenced {
+      previous = ""
+      pending = ""
+      continue
+    }
     if line.has_prefix("\u0060\u0060\u0060") || line.has_prefix("~~~") {
       fenced = !fenced
       previous = ""
