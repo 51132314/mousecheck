@@ -712,6 +712,10 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
   let reported = rx(
     first, "做好了|改好了|弄好了|搞定了|完成了|已完成|都好了|做完了|改完了|修好了",
   )
+  // 「改完我会先跑测试，再把新 README 发给你看。……要不要我按 M2 改？」:
+  // while the reply still asks whether to go ahead, 「X完 / X好（后）我会……」
+  // tells what happens after a yes. It is not a promise yet.
+  let asking = closing_questions(text).length() > 0
   let mut fenced = false
   for raw in text.split("\n") {
     // A quoted sentence that itself speaks as 我 is an example, not a promise;
@@ -744,6 +748,13 @@ fn commitments(text : String, rows : Array[Row], topic : String) -> Array[Json] 
         rx(
           match_parts[1],
           "说|问|让|教|建议|希望|以为|之前|记得|要求|不是|以为|当时",
+        ) {
+        continue
+      }
+      if asking &&
+        rx(
+          match_parts[1].trim(chars=" ，,：:").to_owned(),
+          "\\p{Script=Han}(?:完|好)(?:之后|以后|后)?$",
         ) {
         continue
       }

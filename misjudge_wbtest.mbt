@@ -829,3 +829,45 @@ test "the proof shows the assistant's words in full, quoted done words included"
   inspect(str(row, "status"), content="done")
   assert_true(str(row, "proof").contains("「已完成：改成短名字」"))
 }
+
+///|
+test "「改完我会……」 before a question asking to go ahead is not a promise" {
+  let promised = fn(t : String) {
+    commitments(t, [], "").map(fn(p) { str(p, "title") }).join(" | ")
+  }
+  let reply =
+    #|接下来是改仓库。还是之前那几项，都还没动：
+    #|
+    #|- **M2**：编译器版本证据。
+    #|- **R1**：README 简化。
+    #|
+    #|改完我会先跑测试，再把新 README 发给你看。你看过说可以，我再推送、发布。
+    #|
+    #|要不要我按 M2、R1 改 mousecheck 仓库，跑完测试把新 README 给你看？O1、R2 做不做，也告诉我。
+  inspect(promised(reply), content="")
+  inspect(
+    promised(
+      "修好后我会检查导出路径。\n\n要我顺便改颜色吗？",
+    ),
+    content="",
+  )
+  // No question: still a promise. 「改完了」 is work done; 我会 alone stays.
+  inspect(
+    promised("改完我会再检查导出路径。"),
+    content="检查导出路径",
+  )
+  inspect(
+    promised(
+      "改完了我会再检查导出路径。\n\n要我顺便改颜色吗？",
+    ),
+    content="检查导出路径",
+  )
+  inspect(
+    promised("我会修复导出按钮。\n\n要不要顺便改颜色？"),
+    content="修复导出按钮",
+  )
+  inspect(
+    promised("然后我会修复导出按钮。\n\n要不要顺便改颜色？"),
+    content="修复导出按钮",
+  )
+}
