@@ -1,7 +1,7 @@
 # mousecheck · 别漏了
 
 [![CI](https://github.com/51132314/mousecheck/actions/workflows/ci.yml/badge.svg)](https://github.com/51132314/mousecheck/actions/workflows/ci.yml)
-MoonBit 包：[51132314/mousecheck](https://mooncakes.io/docs/51132314/mousecheck)
+MoonBit 包：[51132314/mousecheck](https://mooncakes.io/docs/51132314/mousecheck)（mooncakes 暂时只收 0 开头的版本号，那里的 0.1.0 就是 v1.0.1）
 
 > **mousecheck** keeps a checklist of what you asked an AI coding assistant to do, checks each item against the assistant's final reply, and asks it to finish what it skipped before it stops. Every decision is made by one MoonBit engine, used by a Windows floating window, a command-line hook for Codex, Claude Code and other tools, and a browser demo. The rule-based mode reads Chinese; use the model-based mode for English chats.
 

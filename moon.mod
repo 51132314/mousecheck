@@ -1,6 +1,6 @@
 name = "51132314/mousecheck"
 
-version = "1.0.1"
+version = "0.1.0"
 
 license = "MIT"
 
