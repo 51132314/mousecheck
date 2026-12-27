@@ -1460,9 +1460,16 @@ fn tail_ask(
         return each
       }
     }
-    return asked_work(before[1])
-  }
-  if !rx(
+    let work = asked_work(before[1])
+    // 「按上面的方案改，可以吗？」 names no work: the plan above says what it is.
+    if work.length() > 0 ||
+      !rx(
+        before[1],
+        "^(?:照|按|依照|按照)着?.{0,10}(?:修法|方案|改法|做法|办法|思路|步骤|计划|这样|那样)(?:来|去)?(?:做|改|修|弄|办)?$",
+      ) {
+      return work
+    }
+  } else if !rx(
       q,
       "^(?:那|那么|好|所以)?[，,]?\\s*(?:" + tail_asks + ")[？?]\\s*$",
     ) {
@@ -1522,6 +1529,14 @@ fn asked_work(raw : String) -> Array[String] {
     )
     .trim(chars=" ，,")
     .to_owned()
+  // 「按上面这样发 v1.0.2」: the reference says how, the rest is the work (Q1).
+  let x = sub(
+    x,
+    "^(?:照|按|就|依照|按照)着?(?:上面|刚才|刚刚|前面|上述|以上|你说的|我说的)?(?:这样|那样|说的|列的|写的)?的?(?:修法|方案|改法|做法|办法|思路|步骤|计划)?来?[，,、]?\\s*(?=(?:把|给|" +
+    work_verbs +
+    "))",
+    "",
+  )
   if x.length() < 2 ||
     rx(
       x, "(?<!为)了(?!解)|已经?|搞定|完成|理解|意思|是说|是指|对吧|没错|[？?]",

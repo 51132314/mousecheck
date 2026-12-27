@@ -679,3 +679,27 @@ test "a lead-in before the colon is not part of the agreed plan" {
     content="○照这个方案和顺序做",
   )
 }
+
+///|
+test "「按上面这样……，可以吗？」 keeps only the work in the title (Q1)" {
+  inspect(
+    talk([
+      (
+        false, "建议发。\n\n按上面这样发 v1.0.2 和 mooncakes 0.1.1，可以吗？",
+      ),
+      (true, "可以"),
+      (false, "v1.0.2 和 mooncakes 0.1.1 都发好了。"),
+    ]),
+    content="✔发 v1.0.2 和 mooncakes 0.1.1",
+  )
+  // Naming only the plan reads the plan above.
+  inspect(
+    talk([
+      (
+        false, "改法：导出改成 CSV，再加一个搜索框。\n\n按上面的方案改，可以吗？",
+      ),
+      (true, "好"),
+    ]),
+    content="○导出改成 CSV | ○加一个搜索框",
+  )
+}
