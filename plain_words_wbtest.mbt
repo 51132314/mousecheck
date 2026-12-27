@@ -615,3 +615,67 @@ test "a question ending with 告诉我 asks; a yes after a report still agrees" 
     ),
   )
 }
+
+///|
+test "「……，可以吗？」「照这样做吗？」「同意吗？」「通过吗？」 then 好 / ok records the plan" {
+  let out : Array[String] = []
+  for
+    c in [
+      (
+        "mooncakes 的版本号按 0.1.0 改、README 加那句说明，然后推送并发布到 mooncakes，可以吗？",
+        "ok",
+      ),
+      ("把按钮改成蓝色、标题居中，照这样做吗？", "好"),
+      (
+        "改法：导出改成 CSV，再加一个搜索框。同意吗？", "同意",
+      ),
+      ("我觉得应该把搜索框挪到右上角。这样行吗？", "可以"),
+      ("我打算把首页标题改短，这样行吗？", "通过"),
+      ("导出那里我建议先做「统一顺序」。可以吗？", "好"),
+      // Work already done, understanding, and words that ask for nothing.
+      ("这一轮改了标题和按钮颜色。通过吗？", "通过"),
+      ("改好了，通过吗？", "好"),
+      ("我理解的是先改 README 再推送，可以吗？", "可以"),
+      ("你先休息一下，好吗？", "好"),
+    ] {
+    out.push(c.1 + " " + talk([(false, "先看看。\n\n" + c.0), (true, c.1)]))
+  }
+  inspect(
+    out.join("\n"),
+    content=(
+      #|ok ○mooncakes 的版本号按 0.1.0 改 | ○README 加那句说明 | ○推送并发布到 mooncakes
+      #|好 ○把按钮改成蓝色 | ○标题居中
+      #|同意 ○导出改成 CSV | ○加一个搜索框
+      #|可以 ○把搜索框挪到右上角
+      #|通过 ○把首页标题改短
+      #|好 ○做统一顺序
+      #|通过 
+      #|好 
+      #|可以 
+      #|好 
+    ),
+  )
+  // Codes in the question are the work their lines define.
+  inspect(
+    talk([
+      (
+        false, "**改法：**\n- **Z1**：问话前面的事记下来。\n- **Z2**：单独的问话记上面的改法。\n\n按 Z1、Z2 改，可以吗？",
+      ),
+      (true, "可以"),
+    ]),
+    content="○Z1：问话前面的事记下来 | ○Z2：单独的问话记上面的改法",
+  )
+}
+
+///|
+test "a lead-in before the colon is not part of the agreed plan" {
+  inspect(
+    talk([
+      (
+        false, "请你定两件事：照这个方案和顺序做，可以吗？A4、A5 要不要加？",
+      ),
+      (true, "可以，可选的两项先不加"),
+    ]),
+    content="○照这个方案和顺序做",
+  )
+}

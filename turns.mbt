@@ -1340,7 +1340,8 @@ fn asked_actions(
     .join("、")
   let concrete : Array[String] = []
   for i, q in questions {
-    let acts = split_actions(permission_action(q))
+    let named = split_actions(permission_action(q))
+    let acts = if named.is_empty() { tail_ask(text, q, labels) } else { named }
     for a in acts {
       if !concrete.contains(a) {
         concrete.push(a)
@@ -1427,6 +1428,136 @@ fn asked_actions(
   } else {
     []
   }
+}
+
+///|
+/// The question endings that ask whether to go ahead with what was just said:
+/// 「可以吗」「行吗」「好吗」「这样行吗」「照这样做吗」「同意吗」「通过吗」.
+let tail_asks = "(?:你看|你觉得)?(?:这样|这么|就这样|照这样|按这样)?(?:做|改|办|来)?(?:可以|行|好|同意|通过)(?:吗|么|不)|(?:照|按)(?:这样|这个|上面这样)(?:做|改|办|来)(?:吗|么)|(?:这样|这么)(?:做|改|办)(?:吗|么)"
+
+///|
+/// What a yes agrees to when the question asks only whether to go ahead.
+/// 「把按钮改成蓝色、标题居中，照这样做吗？」 agrees to what comes before the
+/// question (Z1). A question that stands alone (「改法：……。同意吗？」) agrees
+/// to the plan above it, or else to the sentence just before it (Z2). Work
+/// already done (「改好了，通过吗？」) and a check of understanding (「我理解得
+/// 对吗？」) agree to nothing.
+fn tail_ask(
+  text : String,
+  question : String,
+  labels : Map[String, String],
+) -> Array[String] {
+  let q = sub(question.trim().to_owned(), "\\*\\*", "")
+  let before = captures(
+    q,
+    "^(.{2,90}?)[，,]\\s*(?:" + tail_asks + ")[？?]\\s*$",
+  )
+  if before.length() > 1 {
+    // 「按 Z1、Z2、Z3 改，可以吗？」: each code is the work its line defines.
+    if referred_keys(before[1]).any(fn(k) { rx(k, "^[A-Z][0-9]{0,2}$") }) {
+      let each = each_referred(text, q, before[1], labels~)
+      if each.length() > 0 {
+        return each
+      }
+    }
+    return asked_work(before[1])
+  }
+  if !rx(
+      q,
+      "^(?:那|那么|好|所以)?[，,]?\\s*(?:" + tail_asks + ")[？?]\\s*$",
+    ) {
+    return []
+  }
+  let planned : Array[String] = []
+  for item in plan_items(text, labels) {
+    for t in split_work(item) {
+      if !planned.contains(t) {
+        planned.push(t)
+      }
+    }
+  }
+  if planned.length() > 0 {
+    return planned
+  }
+  // What the reply recommends, or marks just before the question, as before.
+  let advised = recommended(text)
+  if advised != "" {
+    return [advised]
+  }
+  let marked = marked_before(text, question)
+  if marked != "" {
+    return [marked]
+  }
+  let all = captures_all_sentences(text)
+  let mut at = -1
+  for i, s in all {
+    if sub(s, "\\*\\*", "") == q {
+      at = i
+    }
+  }
+  if at <= 0 ||
+    rx(all[at - 1], "^(?:[-*•]\\s*|\\d{1,2}[.、)）]\\s*|#)|[：:]$") {
+    return []
+  }
+  asked_work(all[at - 1])
+}
+
+///|
+/// The work a sentence asks for, one task per action: 「mooncakes 的版本号按
+/// 0.1.0 改、README 加那句说明，然后推送并发布」 gives three. [] for work
+/// already done, a check of understanding, or a sentence without an action.
+fn asked_work(raw : String) -> Array[String] {
+  // 「请你定两件事：照 A1–A3 这个方案做」: the lead-in only says a question
+  // is coming; 「README：加一段说明」 keeps its place.
+  let x = sub(
+      sub(raw, "\\*\\*|[「」『』“”\"]", ""),
+      "^[^：:]{0,16}(?:你|事|问题)[^：:]{0,6}[：:]\\s*",
+      "",
+    )
+    .trim(chars=" ，,。.！!；;")
+    .to_owned()
+  let x = sub(
+      x, "^(?:那么?|所以|接下来|然后|那就|好)?[，,]?\\s*(?:我们|咱们|我)?(?:觉得|认为)?(?:打算|准备|想|建议|应该|可以|会|先|就|来)?",
+      "",
+    )
+    .trim(chars=" ，,")
+    .to_owned()
+  if x.length() < 2 ||
+    rx(
+      x, "(?<!为)了(?!解)|已经?|搞定|完成|理解|意思|是说|是指|对吧|没错|[？?]",
+    ) ||
+    !rx(x, "把|给|" + work_verbs) {
+    return []
+  }
+  split_work(x)
+}
+
+///|
+/// Actions that make a piece of work by themselves, 把 and 给 aside.
+let work_verbs = "加|改|删|修|补|做|写|换|调|添加|增加|去掉|检查|测试|更新|整理|发布|推送|上传|提交|打包|部署|合并|装|挂|放|发|移|拆|统一|恢复|还原|保留|关掉|打开|重做|重写|居中|对齐|放大|缩小|变大|变小|变短|变长|隐藏|显示|加粗|置顶"
+
+///|
+/// One task per action: after the usual split, 「、」 parts that each carry
+/// an action are apart too (「按钮改成蓝色、标题居中」), while 「把按钮、标题
+/// 改成蓝色」 stays one.
+fn split_work(x : String) -> Array[String] {
+  let out : Array[String] = []
+  for part in split_actions(x) {
+    let pieces = divide(part, "\\s*、\\s*")
+    let each = if pieces.length() > 1 &&
+      pieces.iter().all(fn(p) { rx(p, work_verbs) }) {
+      pieces.iter().collect()
+    } else {
+      [part]
+    }
+    for e in each {
+      let t = e.trim(chars=" ，,。").to_owned()
+      if t.length() >= 2 && !out.contains(t) {
+        out.push(t)
+      }
+    }
+  }
+  out
 }
 
 ///|
@@ -1957,7 +2088,7 @@ fn all_yes(text : String) -> Int32 {
 fn short_yes(text : String) -> Bool {
   rx(
     text.trim().to_owned(),
-    "^(?:(?:刚才|刚刚)(?:的|那个|那些)?(?:问题|改法|几处|那个)?|这个|那个|这些|那些|那就|那|都|就)?[，, ]*(?:可以|好|好的|行|嗯|嗯嗯|做吧|改吧|来吧|搞吧|ok|(?:就)?(?:按|照)你说的(?:改|修|弄|做|来|办)?|就这么(?:办|做)|就照这个来|没问题)[吧呀啊啦哈！!。~～ ]*$",
+    "^(?:(?:刚才|刚刚)(?:的|那个|那些)?(?:问题|改法|几处|那个)?|这个|那个|这些|那些|那就|那|都|就)?[，, ]*(?:可以|好|好的|行|嗯|嗯嗯|做吧|改吧|来吧|搞吧|ok|同意|通过|(?:就)?(?:按|照)你说的(?:改|修|弄|做|来|办)?|就这么(?:办|做)|就照这个来|没问题)[吧呀啊啦哈！!。~～ ]*$",
   )
 }
 
